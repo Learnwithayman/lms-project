@@ -88,6 +88,8 @@ router.get('/admin/class-info/:eventId', protect, adminOnly, R.getAdminClassInfo
 router.get('/admin/student/:id/manage', protect, adminOnly, R.getAdminStudentManage);
 router.post('/admin/grant-credit', protect, adminOnly, R.adminGrantCredit);
 router.post('/admin/book-class', protect, adminOnly, R.adminBookClass);
+router.get('/admin/actions', protect, adminOnly, R.getAdminActions); // ↩️ Step 31: recent admin actions
+router.post('/admin/actions/:id/undo', protect, adminOnly, R.undoAdminAction); // ↩️ Step 31: undo one
 router.get('/message-logs', protect, adminOnly, getMessageLogs); 
 
 // ✨ NEW: Route for Timezone Sync

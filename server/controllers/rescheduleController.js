@@ -4,6 +4,7 @@ const ClassChange = require('../models/ClassChange');
 const { sendMessage } = require('../utils/whatsappBot');
 const A = require('../utils/availability');
 const M = require('../utils/rescheduleMessages');
+const U = require('../utils/adminUndo'); // ↩️ Step 31: admin actions can be undone; their messages wait 1 minute
 const { parseEventStudent, eventTeacherCodes, eventGroupLinks, classBelongsToStudent, classBelongsToTeacher, classIsStudents } = require('../utils/classMatch');
 
 // ==========================================
@@ -44,14 +45,18 @@ const send = async (target, text) => {
 };
 // 🔗 Group fix: send to the invite link written in the Google Calendar class first (like the older messages),
 // then to the link saved in the LMS
-const toStudent = (student, text, ev) => {
+// ctx (admin actions only): the message is held for 1 minute and remembered for Undo
+const toStudent = (student, text, ev, ctx) => {
   const fromClass = ev && ev.description ? eventGroupLinks(ev).student : null;
-  return send(fromClass || (student && student.studentGroupId), text);
+  const to = fromClass || (student && student.studentGroupId);
+  return ctx ? U.heldSend(ctx, to, text) : send(to, text);
 };
-const toTeacher = (teacher, text, ev) => {
+const toTeacher = (teacher, text, ev, ctx) => {
   const fromClass = ev && ev.description && classBelongsToTeacher(eventTeacherCodes(ev), teacher) ? eventGroupLinks(ev).teacher : null;
-  return send(fromClass || (teacher && teacher.teacherGroupId), text);
+  const to = fromClass || (teacher && teacher.teacherGroupId);
+  return ctx ? U.heldSend(ctx, to, text) : send(to, text);
 };
+const undoNote = (act) => (act && act.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '');
 
 const studentTz = (ev) => (ev && ev.start && ev.start.timeZone) || A.STUDENT_TZ;
 const cairo = (date) => A.fmtTime(date, A.CAIRO_TZ);
@@ -402,20 +407,29 @@ const adminPostpone = handle(async (req, res) => {
   const oldStart = A.eventStart(ev);
   const tz = studentTz(ev);
   const base = { by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher && teacher._id, teacherName: teacher && teacher.name, eventId: ev.id, title: ev.summary, oldStart, reason: reason || '' };
+  const ctx = U.newAction(req, 'postpone', { student }); // ↩️ Step 31
+  ctx.undo.studentId = student._id;
+  ctx.undo.title = ev.summary;
 
   // 1) Let the student choose
   if (mode === 'student') {
     const fresh = !!teacher && A.isFresh(teacher);
+    ctx.undo.event = U.snapshot(ev);
     await A.deleteEvent(ev.id);
-    addCredit(student, { source: 'admin-postpone', teacher, ev, reason: reason || 'Postponed by admin', waiting: !!teacher && !fresh });
+    const credit = addCredit(student, { source: 'admin-postpone', teacher, ev, reason: reason || 'Postponed by admin', waiting: !!teacher && !fresh });
+    ctx.undo.creditAddedId = credit._id;
     await student.save();
-    logChange({ ...base, action: 'postpone', credit: true });
-    await toStudent(student, M.studentPostponed(student, A.fmtTime(oldStart, tz)), ev);
+    const ch = await logChange({ ...base, action: 'postpone', credit: true });
+    ctx.undo.changeId = ch && ch._id;
+    ctx.label = `Postponed ${student.name}'s class (${cairo(oldStart)} Cairo)`;
+    ctx.undo.correction = `✅ The class on ${A.fmtTime(oldStart, tz)} stays as it was.`;
+    await toStudent(student, M.studentPostponed(student, A.fmtTime(oldStart, tz)), ev, ctx);
     if (teacher) {
-      if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'postponed by the admin. The student will book a new time from your free hours'), ev);
-      else await toTeacher(teacher, M.teacherUpdateNow(teacher, student.name, cairo(oldStart)), ev);
+      if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'postponed by the admin. The student will book a new time from your free hours'), ev, ctx);
+      else await toTeacher(teacher, M.teacherUpdateNow(teacher, student.name, cairo(oldStart)), ev, ctx);
     }
-    return res.status(200).json({ message: fresh ? 'Postponed. The student can choose a new time now.' : "Postponed. The teacher was asked to update their schedule first; the student will be told when they can choose." });
+    const act = await U.saveAction(ctx);
+    return res.status(200).json({ message: (fresh ? 'Postponed. The student can choose a new time now.' : "Postponed. The teacher was asked to update their schedule first; the student will be told when they can choose.") + undoNote(act), actionId: act.actionId });
   }
 
   const durationMin = A.eventMinutes(ev);
@@ -427,11 +441,18 @@ const adminPostpone = handle(async (req, res) => {
 
   // 2) Admin picks the new time
   if (mode === 'time') {
+    ctx.kind = 'move';
+    ctx.undo.eventId = ev.id;
+    ctx.undo.before = { start: ev.start, end: ev.end };
     await A.patchEvent(ev.id, when);
-    logChange({ ...base, action: 'move', newStart: start });
-    await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), null), ev);
-    if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), `moved to *${cairo(start)} Cairo*`), ev);
-    return res.status(200).json({ message: 'Class moved and both sides notified.' });
+    const ch = await logChange({ ...base, action: 'move', newStart: start });
+    ctx.undo.changeId = ch && ch._id;
+    ctx.label = `Moved ${student.name}'s class from ${cairo(oldStart)} to ${cairo(start)} Cairo`;
+    ctx.undo.correction = `✅ The class stays at its original time: ${A.fmtTime(oldStart, tz)}.`;
+    await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), null), ev, ctx);
+    if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), `moved to *${cairo(start)} Cairo*`), ev, ctx);
+    const act = await U.saveAction(ctx);
+    return res.status(200).json({ message: 'Class moved and both sides notified.' + undoNote(act), actionId: act.actionId });
   }
 
   // 3) Move to another teacher (same time unless a new time is chosen)
@@ -440,12 +461,19 @@ const adminPostpone = handle(async (req, res) => {
     throw new HttpError(400, 'Choose a teacher who has a group link saved.');
   }
   const description = A.swapTeacherLink(ev.description || '', eventTeacherCodes(ev), newTeacher);
+  ctx.kind = 'move';
+  ctx.undo.eventId = ev.id;
+  ctx.undo.before = { start: ev.start, end: ev.end, description: ev.description || '' };
   await A.patchEvent(ev.id, { ...when, description });
-  logChange({ ...base, action: 'teacher-change', newStart: start, newTeacher: newTeacher._id, newTeacherName: newTeacher.name });
-  await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), newTeacher.name), ev);
-  if (teacher && String(teacher._id) !== String(newTeacher._id)) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'moved to another teacher'), ev);
-  await toTeacher(newTeacher, M.teacherBooked(newTeacher, student.name, cairo(start), { byAdmin: true }), { description });
-  res.status(200).json({ message: `Class moved to ${newTeacher.name}. Please check the meeting link in Google Calendar.` });
+  const ch = await logChange({ ...base, action: 'teacher-change', newStart: start, newTeacher: newTeacher._id, newTeacherName: newTeacher.name });
+  ctx.undo.changeId = ch && ch._id;
+  ctx.label = `Moved ${student.name}'s class (${cairo(oldStart)} Cairo) to ${newTeacher.name}`;
+  ctx.undo.correction = `✅ The class stays as it was: ${A.fmtTime(oldStart, tz)}${teacher ? ` with ${teacher.name}` : ''}.`;
+  await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), newTeacher.name), ev, ctx);
+  if (teacher && String(teacher._id) !== String(newTeacher._id)) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'moved to another teacher'), ev, ctx);
+  await toTeacher(newTeacher, M.teacherBooked(newTeacher, student.name, cairo(start), { byAdmin: true }), { description }, ctx);
+  const act = await U.saveAction(ctx);
+  res.status(200).json({ message: `Class moved to ${newTeacher.name}. Please check the meeting link in Google Calendar.` + undoNote(act), actionId: act.actionId });
 });
 
 // @route POST /api/schedule/admin-cancel { eventId, cancelledBy, giveCredit, payTeacher, reason } (Admin)
@@ -468,13 +496,17 @@ const adminCancel = handle(async (req, res) => {
   const start = A.eventStart(ev);
   const durationMin = A.eventMinutes(ev);
 
+  const ctx = U.newAction(req, 'cancel', { student }); // ↩️ Step 31
+  ctx.undo.studentId = student ? student._id : null;
+  ctx.undo.title = ev.summary;
+  ctx.undo.event = U.snapshot(ev);
   await A.deleteEvent(ev.id); // no reminders, the time is free again
 
   let countedUsed = false;
   if (student) {
     if (giveCredit) {
-      addCredit(student, { source: 'cancel', teacher, ev, reason: reason || `Cancelled by ${cancelledBy}` });
-    } else if (student.subscription && student.subscription.status === 'active') {
+      ctx.undo.creditAddedId = addCredit(student, { source: 'cancel', teacher, ev, reason: reason || `Cancelled by ${cancelledBy}` })._id;
+    } else if(student.subscription && student.subscription.status === 'active') {
       // No credit → counted from the package, like Absent
       student.subscription.classesUsed = (student.subscription.classesUsed || 0) + 1;
       // 🔄 Step 17: no more "expired" here; the cycle always renews on its PayPal date (classes are calculated)
@@ -483,7 +515,8 @@ const adminCancel = handle(async (req, res) => {
     await student.save();
   }
 
-  await ClassSession.create({
+  ctx.undo.countedUsed = countedUsed;
+  const session = await ClassSession.create({
     teacher: teacher ? teacher._id : req.user._id,
     student: student ? student._id : null,
     subject: ev.summary || 'Google Calendar Lesson',
@@ -494,12 +527,17 @@ const adminCancel = handle(async (req, res) => {
     studentGroupName: parseEventStudent(ev).name || (student && student.name) || ''
   });
 
-  logChange({ action: 'cancel', by: 'admin', byUser: req.user._id, cancelledBy, student: student && student._id, studentName: student ? student.name : (parseEventStudent(ev).name || ''), teacher: teacher && teacher._id, teacherName: teacher && teacher.name, eventId: ev.id, title: ev.summary, oldStart: start, reason: reason || '', credit: giveCredit && !!student, countedUsed, teacherPaid: payTeacher && !!teacher });
+  ctx.undo.sessionId = session && session._id;
+  const ch = await logChange({ action: 'cancel', by: 'admin', byUser: req.user._id, cancelledBy,student: student && student._id, studentName: student ? student.name : (parseEventStudent(ev).name || ''), teacher: teacher && teacher._id, teacherName: teacher && teacher.name, eventId: ev.id, title: ev.summary, oldStart: start, reason: reason || '', credit: giveCredit && !!student, countedUsed, teacherPaid: payTeacher && !!teacher });
 
-  if (student) await toStudent(student, M.studentCancelled(student, A.fmtTime(start, studentTz(ev)), giveCredit), ev);
-  if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student ? student.name : (parseEventStudent(ev).name || 'the student'), cairo(start), 'cancelled'), ev);
+  ctx.undo.changeId = ch && ch._id;
+  ctx.label = `Cancelled ${student ? student.name : (ev.summary || 'the')}'s class (${cairo(start)} Cairo)`;
+  ctx.undo.correction = `✅ The class on ${A.fmtTime(start, studentTz(ev))} is NOT cancelled; it stays as planned.`;
+  if (student) await toStudent(student, M.studentCancelled(student, A.fmtTime(start, studentTz(ev)), giveCredit), ev, ctx);
+  if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student ? student.name : (parseEventStudent(ev).name || 'the student'), cairo(start), 'cancelled'), ev, ctx);
 
-  res.status(200).json({ message: 'Class cancelled and removed from Google Calendar.', credit: giveCredit && !!student, countedUsed, teacherPaid: payTeacher && !!teacher });
+  const act = await U.saveAction(ctx);
+  res.status(200).json({ message: 'Class cancelled and removed from Google Calendar.' + undoNote(act), actionId: act.actionId, credit: giveCredit && !!student, countedUsed, teacherPaid: payTeacher && !!teacher });
 });
 
 // ------------------------------------------------------------
@@ -566,10 +604,18 @@ const adminGrantCredit = handle(async (req, res) => {
   }
   await student.save();
 
-  logChange({ action: 'credit', by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher && teacher._id, teacherName: teacher && teacher.name, oldStart: credit.originalClassDate, reason, credit: true });
-  const sentStudent = await toStudent(student, M.studentCreditGranted(student, fmtDayOnly(credit.expirationDate), req.body.reason ? reason : ''), credit.template);
-  const sentTeacher = teacher ? await toTeacher(teacher, M.teacherCreditGranted(teacher, student.name), credit.template) : false;
-  res.status(200).json({ message: `Makeup credit added (valid until ${fmtDayOnly(credit.expirationDate)}).${sentStudent ? ' Student notified.' : ' Student NOT notified (no group link).'}${teacher ? (sentTeacher ? ' Teacher notified.' : ' Teacher NOT notified (no group link).') : ' No teacher found to notify.'}` });
+  const ctx = U.newAction(req, 'credit', { student }); // ↩️ Step 31
+  ctx.undo.studentId = student._id;
+  ctx.undo.creditAddedId = credit._id;
+  ctx.undo.title = 'a makeup credit';
+  ctx.undo.correction = 'The makeup credit mentioned was not added.';
+  ctx.label = `Added a makeup credit for ${student.name}`;
+  const ch = await logChange({ action: 'credit', by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher && teacher._id, teacherName: teacher && teacher.name, oldStart: credit.originalClassDate, reason, credit: true });
+  ctx.undo.changeId = ch && ch._id;
+  const sentStudent = await toStudent(student, M.studentCreditGranted(student, fmtDayOnly(credit.expirationDate), req.body.reason ? reason : ''), credit.template, ctx);
+  const sentTeacher = teacher ? await toTeacher(teacher, M.teacherCreditGranted(teacher, student.name), credit.template, ctx) : false;
+  const act = await U.saveAction(ctx);
+  res.status(200).json({ message: `Makeup credit added (valid until ${fmtDayOnly(credit.expirationDate)}).${sentStudent ? ' Student will be notified.' : ' Student NOT notified (no group link).'}${teacher ? (sentTeacher ? ' Teacher will be notified.' : ' Teacher NOT notified (no group link).') : ' No teacher found to notify.'}` + undoNote(act), actionId: act.actionId });
 });
 
 // @route POST /api/schedule/admin/book-class { studentId, teacherId, start, useCredit, creditId?, durationMinutes? } (Admin)
@@ -634,12 +680,37 @@ const adminBookClass = handle(async (req, res) => {
     credit.waitingTeacherUpdate = false;
     await student.save();
   }
-  logChange({ action: 'book', by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: created.id, title: summary, oldStart: credit ? credit.originalClassDate : undefined, newStart: start, reason: credit ? 'Makeup booked by the admin' : 'Extra class booked by the admin', credit: !!credit });
+  const ctx = U.newAction(req, 'book', { student }); // ↩️ Step 31
+  ctx.undo.studentId = student._id;
+  ctx.undo.createdEventId = created.id;
+  ctx.undo.creditUsedId = credit ? credit._id : null;
+  ctx.undo.title = summary;
+  ctx.undo.correction = `The class on ${A.fmtTime(start, timeZone)} is NOT booked.`;
+  ctx.label = `Booked ${credit ? 'a makeup' : 'an extra class'} for ${student.name} (${cairo(start)} Cairo, ${teacher.name})`;
+  const ch = await logChange({ action: 'book', by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: created.id, title: summary,oldStart: credit ? credit.originalClassDate : undefined, newStart: start, reason: credit ? 'Makeup booked by the admin' : 'Extra class booked by the admin', credit: !!credit });
 
+  ctx.undo.changeId = ch && ch._id;
   const studentText = credit ? M.studentMakeupBooked(student, A.fmtTime(start, timeZone), teacher.name) : M.studentClassBooked(student, A.fmtTime(start, timeZone), teacher.name);
-  await toStudent(student, studentText, created);
-  await toTeacher(teacher, M.teacherBooked(teacher, student.name, cairo(start), { makeup: !!credit, byAdmin: true, oldTime: credit && (credit.source === 'postpone' || credit.source === 'admin-postpone') ? cairo(credit.originalClassDate) : null }), created);
-  res.status(200).json({ message: `${credit ? 'Makeup' : 'Extra class'} booked for ${cairo(start)} Cairo with ${teacher.name}. Student and teacher notified.${template ? '' : ' (No earlier class to copy: please add the Zoom link in Google Calendar.)'}`, eventId: created.id });
+  await toStudent(student, studentText, created, ctx);
+  await toTeacher(teacher, M.teacherBooked(teacher, student.name, cairo(start), { makeup: !!credit, byAdmin: true, oldTime: credit && (credit.source === 'postpone' || credit.source === 'admin-postpone') ? cairo(credit.originalClassDate) : null }), created, ctx);
+  const act = await U.saveAction(ctx);
+  res.status(200).json({ message: `${credit ? 'Makeup' : 'Extra class'} booked for ${cairo(start)} Cairo with ${teacher.name}. Student and teacher will be notified.${template ? '' : ' (No earlier class to copy: please add the Zoom link in Google Calendar.)'}` + undoNote(act), eventId: created.id, actionId: act.actionId });
+});
+
+// ↩️ Step 31: recent admin actions (with Undo) + undo one
+// @route GET /api/schedule/admin/actions?studentId= (Admin)
+const getAdminActions = handle(async (req, res) => {
+  res.status(200).json(await U.recentActions({ studentId: req.query.studentId }));
+});
+// @route POST /api/schedule/admin/actions/:id/undo (Admin)
+const undoAdminAction = handle(async (req, res) => {
+  try {
+    const out = await U.undoAction(req.params.id);
+    res.status(200).json({ message: out.message });
+  } catch (error) {
+    if (error instanceof U.UndoError) throw new HttpError(error.status, error.message);
+    throw error;
+  }
 });
 
 // @route GET /api/users/:id/class-changes (Admin) — 📜 Class changes in the student profile
@@ -653,5 +724,6 @@ module.exports = {
   getMakeupInfo, getStudentFreeSlots, studentPostpone, bookMakeup,
   getAdminFreeSlots, getAdminClassInfo, adminPostpone, adminCancel, getClassChanges,
   getAdminStudentManage, adminGrantCredit, adminBookClass, // 🛠️ Step 11
+  getAdminActions, undoAdminAction, // ↩️ Step 31
   notifyWaitingStudents
 };

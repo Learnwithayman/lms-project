@@ -2,6 +2,7 @@ const User = require('../models/User');
 const { calendar } = require('./scheduleController');
 const { groupCode, userGroupCodes, classIsStudents, codesMatch, eventTeacherCodes, classBelongsToTeacher } = require('../utils/classMatch'); // 👪 22 Nov: sibling-safe match
 const { sendMessage } = require('../utils/whatsappBot'); // ⏸️ Step 30: tell the teachers + the student group
+const U = require('../utils/adminUndo'); // ↩️ Step 31: "Remove classes" can be undone; its messages wait 1 minute
 
 // ==========================================
 // ⏸️ STUDENT PAUSE (Step 3)
@@ -169,6 +170,7 @@ const findFutureClasses = async (user, { all = false } = {}) => {
       startTime: event.start.dateTime || event.start.date,
       teacherCodes: eventTeacherCodes(event),
       seriesId: event.recurringEventId || null,
+      body: { summary: event.summary, description: event.description, location: event.location, colorId: event.colorId, start: event.start, end: event.end }, // ↩️ Step 31
       shared: students.some((o) => String(o._id) !== String(user._id) && classIsStudents(event, o, students))
     }));
 };
@@ -176,16 +178,18 @@ const findFutureClasses = async (user, { all = false } = {}) => {
 // Stop a weekly series from now on (past classes stay); a series that has not started yet is deleted
 const endSeriesNow = async (seriesId) => {
   const master = (await calendar.events.get({ calendarId: CALENDAR_ID, eventId: seriesId })).data;
-  if (!master || master.status === 'cancelled') return;
+  if (!master || master.status === 'cancelled') return null;
   if (new Date(master.start.dateTime || master.start.date).getTime() > Date.now()) {
     await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: seriesId });
-    return;
+    return { id: seriesId, deleted: U.snapshot(master) }; // ↩️ Step 31: to put it back
   }
+  const before = { id: seriesId, recurrence: master.recurrence || [] }; // ↩️ Step 31: to put it back
   const until = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const recurrence = (master.recurrence || []).map((line) => (/^RRULE:/i.test(line)
     ? `${line.replace(/;(UNTIL|COUNT)=[^;]*/gi, '')};UNTIL=${until}`
     : line));
   await calendar.events.patch({ calendarId: CALENDAR_ID, eventId: seriesId, requestBody: { recurrence } });
+  return before;
 };
 
 // @desc    List the student's future classes during a full pause (for the confirm button)
@@ -226,14 +230,17 @@ const removePauseClasses = async (req, res) => {
     const chosen = eventIds.map((id) => byId.get(id)).filter(Boolean);
     eventIds.filter((id) => !byId.has(id)).forEach((id) => failed.push(id));
     // 28 Nov: weekly series are stopped from now on (so no class comes back later), single classes are deleted
+    const ctx = U.newAction(req, 'pause-remove', { student: user }); // ↩️ Step 31
+    ctx.undo = { studentId: user._id, series: [], singles: [], count: 0, title: 'paused classes', correction: '✅ The classes continue as before; nothing is paused.', firstTell: !user.pause.teachersToldAt };
     const series = new Set(chosen.filter((c) => !c.shared && c.seriesId).map((c) => c.seriesId));
     for (const s of series) {
-      try { await endSeriesNow(s); } catch (err) { console.error(`Pause: could not stop series ${s}:`, err.message); }
+      try { const before = await endSeriesNow(s); if (before) ctx.undo.series.push(before); } catch (err) { console.error(`Pause: could not stop series ${s}:`, err.message); }
     }
     for (const c of chosen) {
       if (c.shared) { keptShared.push(c); continue; }
       try {
         await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: c.id });
+        ctx.undo.singles.push({ id: c.id, recurringEventId: c.seriesId, body: c.body }); // deleted on its own: put back on undo
       } catch (err) {
         const code = err && (err.code || (err.response && err.response.status));
         if (code !== 404 && code !== 410) { // 404 / 410 = already gone with its stopped series
@@ -257,16 +264,20 @@ const removePauseClasses = async (req, res) => {
       const first = removedClasses.reduce((a, c) => (new Date(c.startTime) < new Date(a.startTime) ? c : a)).startTime;
       const told = [];
       for (const { teacher, first: tFirst } of await teachersOfClasses(removedClasses)) {
-        if (await send(teacher.teacherGroupId, teacherPausedMessage(user.name, cairoDay(tFirst), until, extended))) told.push(teacher.name);
+        if (await U.heldSend(ctx, teacher.teacherGroupId, teacherPausedMessage(user.name, cairoDay(tFirst), until, extended))) told.push(teacher.name);
       }
-      const studentTold = await send(user.studentGroupId, studentPausedMessage(user.name, cairoDay(first), until, extended));
+      const studentTold = await U.heldSend(ctx, user.studentGroupId, studentPausedMessage(user.name, cairoDay(first), until, extended));
       if (told.length) user.pause.teachersToldAt = new Date();
       if (studentTold) user.pause.studentToldAt = new Date();
       note = ` Teachers told: ${told.length ? told.join(', ') : 'none (no teacher found for these classes)'}. Student group: ${studentTold ? 'told' : 'NOT told (no group link saved)'}.`;
     }
     await user.save();
     const sharedNote = keptShared.length ? ` Kept ${keptShared.length} shared class(es) (they also belong to another student): ${[...new Set(keptShared.map((c) => c.title))].join(', ')}.` : '';
-    res.status(200).json({ message: `🗑️ Removed ${removed} class(es) from Google Calendar${series.size ? ` (${series.size} weekly series stopped)` : ''}.${failed.length ? ` ${failed.length} could not be removed.` : ''}${sharedNote}${note}`, removed, failed, user });
+    ctx.undo.count = removed;
+    ctx.label = `Removed ${removed} class(es) of ${user.name} for the pause`;
+    const act = removed ? await U.saveAction(ctx) : { actionId: null };
+    const undoNote = act.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '';
+    res.status(200).json({ message: `🗑️ Removed ${removed} class(es) from Google Calendar${series.size ? ` (${series.size} weekly series stopped)` : ''}.${failed.length ? ` ${failed.length} could not be removed.` : ''}${sharedNote}${note}${undoNote}`, removed, failed, user, actionId: act.actionId });
   } catch (error) {
     console.error('Error removing pause classes:', error);
     res.status(500).json({ message: 'Server error while removing the classes.' });

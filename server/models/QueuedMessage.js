@@ -11,7 +11,10 @@ const queuedMessageSchema = mongoose.Schema(
     recipient: { type: String, required: true },
     messageBody: { type: String, required: true },
     urgent: { type: Boolean, default: false },
-    status: { type: String, enum: ['pending', 'done', 'lost'], default: 'pending' } // 'done' = an attempt was made (see MessageLog for sent/failed); 'lost' = too old on restart, reported instead of resent
+    status: { type: String, enum: ['pending', 'done', 'lost', 'held', 'cancelled'], default: 'pending' }, // 'done' = an attempt was made (see MessageLog for sent/failed); 'lost' = too old on restart, reported instead of resent
+    // ↩️ Step 31: messages of an admin action wait ('held') until releaseAt, so an Undo in time cancels them ('cancelled')
+    actionId: { type: String, default: null },
+    releaseAt: { type: Date, default: null }
   },
   { timestamps: true }
 );

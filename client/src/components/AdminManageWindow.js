@@ -69,11 +69,18 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
   // book a class
   const [book, setBook] = useState({ teacherId: '', useCredit: true, creditId: '', durationMinutes: 60, newStart: '', manualTime: '' });
   const [bookSlots, setBookSlots] = useState(null);
+  const [actions, setActions] = useState([]); // ↩️ Step 31: recent admin actions (Undo for 10 minutes)
 
   const errText = (e, fallback) => e.response?.data?.message || fallback;
 
+  // ↩️ Step 31: recent actions of this student
+  const loadActions = async (id) => {
+    if (!id) return;
+    try { const res = await axios.get(`${apiUrl}/api/schedule/admin/actions?studentId=${id}`, auth()); setActions(res.data || []); } catch (e) { setActions([]); }
+  };
   const loadOverview = useCallback(async (id) => {
     if (!id) return;
+    loadActions(id);
     try {
       const res = await axios.get(`${apiUrl}/api/schedule/admin/student/${id}/manage`, auth());
       setData(res.data);
@@ -101,6 +108,19 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
       }
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ↩️ Step 31: undo one action
+  const undo = async (a) => {
+    if (!window.confirm(`Undo: ${a.label}?\n\nEverything goes back (calendar, credit). If the messages already went out, the same groups get a short correction.`)) return;
+    setBusy(true);
+    try {
+      const res = await axios.post(`${apiUrl}/api/schedule/admin/actions/${a.id}/undo`, {}, auth());
+      alert(res.data.message);
+      await loadOverview(studentId);
+      if (onChanged) onChanged();
+    } catch (e) { alert(`❌ ${errText(e, 'Could not undo.')}`); await loadActions(studentId); }
+    finally { setBusy(false); }
+  };
 
   const changed = async (message) => {
     alert(`✅ ${message}`);
@@ -137,14 +157,25 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
     setBusy(true);
     try {
       let res;
+      // ✅ Step 31 (C): say exactly what will happen before doing it
+      const who = data?.student?.name || a.cls.title || 'this student';
+      const after = '\n\n💬 WhatsApp messages go out in 1 minute.\n↩️ You can undo this for 10 minutes (Recent actions).';
       if (a.type === 'cancel') {
         if (!a.cancelledBy) return alert('Please choose who cancelled.');
         if (a.giveCredit === null) return alert('Please choose whether to give a makeup credit.');
+        if (!window.confirm(`CANCEL ${who}'s class on ${when(a.cls.startTime)}?\n\n• Removed from Google Calendar\n• ${a.giveCredit ? 'The student gets a makeup credit' : 'No credit: counted as a used class'}\n• Teacher ${a.payTeacher ? 'IS paid' : 'is NOT paid'} for it\n• Messages to: the student group + the teacher${after}`)) return;
         res = await axios.post(`${apiUrl}/api/schedule/admin-cancel`, { eventId: a.cls.id, cancelledBy: a.cancelledBy, giveCredit: a.giveCredit, payTeacher: a.payTeacher, reason: a.reason, studentId: studentId || undefined }, auth());
       } else {
         const newStart = a.manualTime ? new Date(a.manualTime).toISOString() : a.newStart;
         if (a.mode === 'time' && !newStart) return alert('Please choose the new time.');
         if (a.mode === 'teacher' && !a.newTeacherId) return alert('Please choose the new teacher.');
+        const newTeacher = (a.info?.teachers || []).find((x) => String(x.id) === String(a.newTeacherId));
+        const what = a.mode === 'student'
+          ? `POSTPONE ${who}'s class on ${when(a.cls.startTime)}?\n\n• Removed from Google Calendar\n• The student gets a makeup credit and chooses a new time`
+          : a.mode === 'time'
+            ? `MOVE ${who}'s class\nfrom ${when(a.cls.startTime)}\nto ${when(newStart)}?`
+            : `MOVE ${who}'s class on ${when(a.cls.startTime)} to ${newTeacher ? newTeacher.name : 'another teacher'}${newStart ? ` at ${when(newStart)}` : ' (same time)'}?`;
+        if (!window.confirm(`${what}\n• Messages to: the student group + the teacher(s)${after}`)) return;
         res = await axios.post(`${apiUrl}/api/schedule/admin-postpone`, { eventId: a.cls.id, mode: a.mode, newStart: newStart || undefined, newTeacherId: a.newTeacherId || undefined, reason: a.reason, studentId: studentId || undefined }, auth());
       }
       await changed(res.data.message);
@@ -155,7 +186,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
 
   // ---------- 🎒 grant a credit ----------
   const submitGrant = async () => {
-    if (!window.confirm(`Add a makeup credit for ${data.student.name}?\n\nThe student and the teacher will get a WhatsApp message.`)) return;
+    if (!window.confirm(`ADD a makeup credit for ${data.student.name}?\n\n• Valid 90 days\n• Messages to: the student group + the teacher (in 1 minute)\n↩️ You can undo this for 10 minutes (Recent actions).`)) return;
     setBusy(true);
     try {
       const res = await axios.post(`${apiUrl}/api/schedule/admin/grant-credit`, { studentId, ...grant }, auth());
@@ -189,7 +220,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
     if (!book.teacherId) return alert('Please choose the teacher.');
     if (!start) return alert('Please choose a time.');
     const teacher = (data.teachers || []).find((t) => t.id === book.teacherId);
-    if (!window.confirm(`Book ${book.useCredit ? 'a makeup (uses a credit)' : 'an extra class (no credit)'} for ${data.student.name} with ${teacher ? teacher.name : 'the teacher'} on ${when(start)}?\n\nIt goes on Google Calendar and both groups get a WhatsApp message.`)) return;
+    if (!window.confirm(`BOOK ${book.useCredit ? 'a makeup (uses 1 credit)' : 'an extra class (no credit used)'} for ${data.student.name}\nwith ${teacher ? teacher.name : 'the teacher'} on ${when(start)}?\n\n• Added to Google Calendar\n• Messages to: the student group + the teacher (in 1 minute)\n↩️ You can undo this for 10 minutes (Recent actions).`)) return;
     setBusy(true);
     try {
       const res = await axios.post(`${apiUrl}/api/schedule/admin/book-class`, { studentId, teacherId: book.teacherId, start, useCredit: book.useCredit, creditId: book.creditId || undefined, durationMinutes: book.useCredit ? undefined : book.durationMinutes }, auth());
@@ -395,6 +426,21 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
             <button onClick={submitBook} disabled={busy || !book.teacherId || (book.useCredit && data.credits.length === 0)} style={{ ...btn(busy || !book.teacherId || (book.useCredit && data.credits.length === 0) ? '#b2bec3' : '#0984e3'), width: '100%', marginTop: '12px', padding: '10px' }}>
               {busy ? 'Working...' : (book.newStart || book.manualTime) ? `✅ Book ${when(book.manualTime ? new Date(book.manualTime) : book.newStart)}` : 'Choose a time'}
             </button>
+          </div>
+        )}
+
+        {/* ↩️ Step 31: recent actions with Undo (10 minutes) */}
+        {hasStudent && actions.length > 0 && (
+          <div style={{ marginTop: '10px', fontSize: '13px', backgroundColor: '#fff8e6', border: '1px solid #f6d58e', borderRadius: '6px', padding: '8px 10px' }}>
+            <b>↩️ Recent actions</b>
+            {actions.slice(0, 6).map((a) => (
+              <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '5px 0', borderBottom: '1px solid #f1e3c0' }}>
+                <span style={{ flex: '1 1 220px', color: a.undone ? '#b2bec3' : '#2d3436', textDecoration: a.undone ? 'line-through' : 'none' }}>{when(a.at)} · {a.label}</span>
+                {a.undone ? <span style={{ color: '#636e72' }}>undone</span>
+                  : a.canUndo ? <button type="button" disabled={busy} onClick={() => undo(a)} style={{ backgroundColor: '#e17055', color: 'white', border: 'none', borderRadius: '5px', padding: '4px 10px', cursor: 'pointer', fontWeight: 'bold' }}>↩️ Undo</button>
+                    : <span style={{ color: '#b2bec3' }}>undo time over</span>}
+              </div>
+            ))}
           </div>
         )}
 

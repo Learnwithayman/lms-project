@@ -154,6 +154,42 @@ const sendMessage = (remoteJid, text) => {
     });
 };
 
+// ↩️ STEP 31 (28 Nov): messages of an admin action (postpone, cancel, book, credit, pause) wait HOLD_MS before they
+// join the queue, so an Undo within that minute sends nothing. Saved as 'held' (a restart keeps them); release and
+// cancel are both single database updates on status 'held', so a message is never both sent and cancelled.
+const HOLD_MS = 60 * 1000;
+const holdTimers = new Map(); // actionId → [timeouts]
+const releaseHeld = async (id) => {
+    try {
+        const row = await QueuedMessage.findOneAndUpdate({ _id: id, status: 'held' }, { status: 'pending' }, { new: true });
+        if (row) enqueue({ remoteJid: row.recipient, text: row.messageBody, urgent: row.urgent, logId: row._id });
+    } catch (dbError) {
+        console.error('📨 Could not release a held message:', dbError.message);
+    }
+};
+const sendMessageHeld = async (remoteJid, text, actionId, holdMs = HOLD_MS) => {
+    const safeText = (text || '').trim() + '\n\n';
+    const isUrgent = safeText.includes('Late') || safeText.includes('Absent') || safeText.includes('Reminder') || safeText.includes('Alert');
+    let row;
+    try {
+        row = await QueuedMessage.create({ recipient: remoteJid || 'Unknown', messageBody: safeText, urgent: isUrgent, status: 'held', actionId: String(actionId), releaseAt: new Date(Date.now() + holdMs) });
+    } catch (dbError) {
+        console.error('📨 Could not hold the message, sending it now:', dbError.message);
+        sendMessage(remoteJid, text);
+        return true;
+    }
+    const timer = setTimeout(() => releaseHeld(row._id), holdMs);
+    holdTimers.set(String(actionId), [...(holdTimers.get(String(actionId)) || []), timer]);
+    return true;
+};
+// Undo: cancel the messages of an action that are still waiting. Returns how many were stopped.
+const cancelHeld = async (actionId) => {
+    (holdTimers.get(String(actionId)) || []).forEach(clearTimeout);
+    holdTimers.delete(String(actionId));
+    const r = await QueuedMessage.updateMany({ actionId: String(actionId), status: 'held' }, { status: 'cancelled' });
+    return r.modifiedCount || 0;
+};
+
 // 📨 Step 14: on startup, pick up anything left "pending" from before a restart.
 // Recent ones are resumed in their original order; anything too old to resend sensibly is
 // reported to the admin instead (never resent blindly, never silently dropped).
@@ -164,6 +200,17 @@ const resumePendingQueue = async () => {
     } catch (dbError) {
         console.error('📨 Could not check for messages left over from before a restart:', dbError.message);
         return;
+    }
+    // ↩️ Step 31: held messages: release when due (now, if the minute passed during the restart)
+    try {
+        const held = await QueuedMessage.find({ status: 'held' });
+        held.forEach((m) => {
+            const wait = Math.max(0, new Date(m.releaseAt || 0).getTime() - Date.now());
+            const timer = setTimeout(() => releaseHeld(m._id), wait);
+            if (m.actionId) holdTimers.set(m.actionId, [...(holdTimers.get(m.actionId) || []), timer]);
+        });
+    } catch (dbError) {
+        console.error('📨 Could not check held messages:', dbError.message);
     }
     if (!pending.length) return;
 
@@ -202,4 +249,4 @@ const client = {
     }
 };
 
-module.exports = { client, sendMessage };
+module.exports = { client, sendMessage, sendMessageHeld, cancelHeld, HOLD_MS }; // ↩️ Step 31: held messages
