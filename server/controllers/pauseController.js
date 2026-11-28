@@ -138,22 +138,54 @@ const setPause = async (req, res) => {
   }
 };
 
-// Student's future classes from now until the return date
-const findFutureClasses = async (user) => {
+// Student's future classes. Away: until the return date (or 90 days). Full pause (all: true): ALL future classes,
+// up to a year ahead (28 Nov, Ayman: a full pause removes every class; a new time is booked when they are back).
+// Every calendar page is read (before, only the first 250 events, about 3½ weeks, were checked).
+// shared = the class also belongs to another student (e.g. "Celia Dahir  Saber Dahir"): never removed by the pause.
+const findFutureClasses = async (user, { all = false } = {}) => {
   const now = new Date();
-  const until = user.pause?.returnDate ? new Date(user.pause.returnDate) : new Date(now.getTime() + 90 * DAY_MS);
-  const response = await calendar.events.list({
-    calendarId: CALENDAR_ID,
-    timeMin: now.toISOString(),
-    timeMax: until.toISOString(),
-    singleEvents: true,
-    orderBy: 'startTime',
-    maxResults: 250
-  });
+  const until = all ? new Date(now.getTime() + 366 * DAY_MS) : (user.pause?.returnDate ? new Date(user.pause.returnDate) : new Date(now.getTime() + 90 * DAY_MS));
+  const items = [];
+  let pageToken;
+  do {
+    const response = await calendar.events.list({
+      calendarId: CALENDAR_ID,
+      timeMin: now.toISOString(),
+      timeMax: until.toISOString(),
+      singleEvents: true,
+      orderBy: 'startTime',
+      maxResults: 2500,
+      pageToken
+    });
+    items.push(...(response.data.items || []));
+    pageToken = response.data.nextPageToken;
+  } while (pageToken);
   const students = await User.find({ role: 'student' }, 'name studentGroupId legacyGroupIds whatsappGroupId'); // 👪 siblings sharing one link
-  return (response.data.items || [])
+  return items
     .filter((event) => classIsStudents(event, user, students))
-    .map((event) => ({ id: event.id, title: event.summary, startTime: event.start.dateTime || event.start.date, teacherCodes: eventTeacherCodes(event) }));
+    .map((event) => ({
+      id: event.id,
+      title: event.summary,
+      startTime: event.start.dateTime || event.start.date,
+      teacherCodes: eventTeacherCodes(event),
+      seriesId: event.recurringEventId || null,
+      shared: students.some((o) => String(o._id) !== String(user._id) && classIsStudents(event, o, students))
+    }));
+};
+
+// Stop a weekly series from now on (past classes stay); a series that has not started yet is deleted
+const endSeriesNow = async (seriesId) => {
+  const master = (await calendar.events.get({ calendarId: CALENDAR_ID, eventId: seriesId })).data;
+  if (!master || master.status === 'cancelled') return;
+  if (new Date(master.start.dateTime || master.start.date).getTime() > Date.now()) {
+    await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: seriesId });
+    return;
+  }
+  const until = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const recurrence = (master.recurrence || []).map((line) => (/^RRULE:/i.test(line)
+    ? `${line.replace(/;(UNTIL|COUNT)=[^;]*/gi, '')};UNTIL=${until}`
+    : line));
+  await calendar.events.patch({ calendarId: CALENDAR_ID, eventId: seriesId, requestBody: { recurrence } });
 };
 
 // @desc    List the student's future classes during a full pause (for the confirm button)
@@ -164,7 +196,7 @@ const getPauseClasses = async (req, res) => {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'Student not found' });
     if (user.pause?.kind !== 'full') return res.status(400).json({ message: 'Classes are only removed for a Full pause.' });
-    const classes = await findFutureClasses(user);
+    const classes = await findFutureClasses(user, { all: true }); // 28 Nov: a full pause removes ALL future classes
     res.status(200).json({ classes });
   } catch (error) {
     console.error('Error listing pause classes:', error);
@@ -184,22 +216,34 @@ const removePauseClasses = async (req, res) => {
     if (!user) return res.status(404).json({ message: 'Student not found' });
     if (user.pause?.kind !== 'full') return res.status(400).json({ message: 'Classes are only removed for a Full pause.' });
 
-    // Safety: only delete classes that still belong to this student in this pause window
-    const future = await findFutureClasses(user);
-    const allowed = new Set(future.map((c) => c.id));
+    // Safety: only classes that still belong to this student (never a class shared with another student)
+    const future = await findFutureClasses(user, { all: true });
+    const byId = new Map(future.map((c) => [c.id, c]));
     let removed = 0;
     const failed = [];
+    const keptShared = [];
     const removedClasses = []; // ⏸️ Step 30: to tell their teachers
-    for (const id of eventIds) {
-      if (!allowed.has(id)) { failed.push(id); continue; }
+    const chosen = eventIds.map((id) => byId.get(id)).filter(Boolean);
+    eventIds.filter((id) => !byId.has(id)).forEach((id) => failed.push(id));
+    // 28 Nov: weekly series are stopped from now on (so no class comes back later), single classes are deleted
+    const series = new Set(chosen.filter((c) => !c.shared && c.seriesId).map((c) => c.seriesId));
+    for (const s of series) {
+      try { await endSeriesNow(s); } catch (err) { console.error(`Pause: could not stop series ${s}:`, err.message); }
+    }
+    for (const c of chosen) {
+      if (c.shared) { keptShared.push(c); continue; }
       try {
-        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: id });
-        removed++;
-        removedClasses.push(future.find((c) => c.id === id));
+        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: c.id });
       } catch (err) {
-        console.error(`Pause: could not delete event ${id}:`, err.message);
-        failed.push(id);
+        const code = err && (err.code || (err.response && err.response.status));
+        if (code !== 404 && code !== 410) { // 404 / 410 = already gone with its stopped series
+          console.error(`Pause: could not delete event ${c.id}:`, err.message);
+          failed.push(c.id);
+          continue;
+        }
       }
+      removed++;
+      removedClasses.push(c);
     }
 
     user.pause.classesRemovedAt = new Date();
@@ -221,7 +265,8 @@ const removePauseClasses = async (req, res) => {
       note = ` Teachers told: ${told.length ? told.join(', ') : 'none (no teacher found for these classes)'}. Student group: ${studentTold ? 'told' : 'NOT told (no group link saved)'}.`;
     }
     await user.save();
-    res.status(200).json({ message: `🗑️ Removed ${removed} class(es) from Google Calendar.${failed.length ? ` ${failed.length} could not be removed.` : ''}${note}`, removed, failed, user });
+    const sharedNote = keptShared.length ? ` Kept ${keptShared.length} shared class(es) (they also belong to another student): ${[...new Set(keptShared.map((c) => c.title))].join(', ')}.` : '';
+    res.status(200).json({ message: `🗑️ Removed ${removed} class(es) from Google Calendar${series.size ? ` (${series.size} weekly series stopped)` : ''}.${failed.length ? ` ${failed.length} could not be removed.` : ''}${sharedNote}${note}`, removed, failed, user });
   } catch (error) {
     console.error('Error removing pause classes:', error);
     res.status(500).json({ message: 'Server error while removing the classes.' });

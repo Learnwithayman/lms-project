@@ -419,7 +419,9 @@ function UserList() {
 
   const handleRemovePauseClasses = async () => {
     if (!pauseClasses || !pauseClasses.length) return;
-    if (!window.confirm(`Remove ${pauseClasses.length} class(es) of ${selectedStudent.name} from Google Calendar? This cannot be undone automatically.\n\nTheir teacher(s) and the student group will get a WhatsApp message that the classes are paused.`)) return;
+    const toRemove = pauseClasses.filter(c => !c.shared).length;
+    if (!toRemove) return alert('These classes are shared with another student, so they are kept.');
+    if (!window.confirm(`Remove ALL ${toRemove} future class(es) of ${selectedStudent.name} from Google Calendar? Weekly series are stopped; a new time is booked when they come back. This cannot be undone automatically.\n\nTheir teacher(s) and the student group will get a WhatsApp message that the classes are paused.`)) return;
     setIsPauseBusy(true);
     try {
       const data = await pauseRequest('post', '/pause/remove-classes', { eventIds: pauseClasses.map(c => c.id) });
@@ -1002,19 +1004,19 @@ function UserList() {
                     <div style={{ marginBottom: '10px' }}>
                       {pauseClasses === null ? (
                         <button type="button" onClick={handleLoadPauseClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#e67e22', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                          🔎 Show future classes to remove (until the return date)
+                          🔎 Show ALL future classes to remove (a new time is booked when they are back)
                         </button>
                       ) : pauseClasses.length === 0 ? (
-                        <p style={{ fontSize: '13px', color: '#636e72', margin: 0 }}>✅ No future classes found in Google Calendar before the return date.</p>
+                        <p style={{ fontSize: '13px', color: '#636e72', margin: 0 }}>✅ No future classes found in Google Calendar for this student.</p>
                       ) : (
                         <div>
                           <div style={{ maxHeight: '150px', overflowY: 'auto', backgroundColor: 'white', border: '1px solid #ddd', borderRadius: '5px', padding: '8px', marginBottom: '8px', fontSize: '13px' }}>
                             {pauseClasses.map(c => (
-                              <div key={c.id}>📅 {new Date(c.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: {c.title}</div>
+                              <div key={c.id} style={{ color: c.shared ? '#b2bec3' : 'inherit' }}>📅 {new Date(c.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: {c.title}{c.shared ? ' (shared with another student: kept)' : ''}{c.seriesId && !c.shared ? ' 🔁' : ''}</div>
                             ))}
                           </div>
                           <button type="button" onClick={handleRemovePauseClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#c0392b', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                            🗑️ Remove {pauseClasses.length} future class(es) ({new Date(pauseClasses[0].startTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} to {new Date(pauseClasses[pauseClasses.length - 1].startTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})
+                            🗑️ Remove {pauseClasses.filter(c => !c.shared).length} future class(es){pauseClasses.some(c => c.seriesId && !c.shared) ? ' and stop the weekly series 🔁' : ''}
                           </button>
                         </div>
                       )}
