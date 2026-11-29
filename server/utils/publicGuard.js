@@ -15,7 +15,8 @@
 // --- 1. how many requests one internet address may send -----------------------------------------
 const WINDOW_MS = 60 * 60 * 1000; // one hour
 const MAX_PER_WINDOW = 5;         // a real parent needs 1; 5 leaves room for mistakes and retries
-const hits = new Map();           // internet address -> [times of its recent requests]
+const MAX_READS_PER_WINDOW = 60;  // 🎁 W2 Phase B: just LOOKING at the free times writes nothing
+const hits = new Map();           // "which door|internet address" -> [times of its recent requests]
 
 // Render sits behind a proxy, so the real address is in x-forwarded-for (first one in the list).
 const clientIp = (req) => {
@@ -26,14 +27,16 @@ const clientIp = (req) => {
 
 // true = this address has asked too many times in the last hour. Old times are dropped as we go,
 // so the map cannot grow for ever.
-const tooManyFrom = (ip, now = Date.now()) => {
-  const recent = (hits.get(ip) || []).filter((t) => now - t < WINDOW_MS);
-  if (recent.length >= MAX_PER_WINDOW) {
-    hits.set(ip, recent);
+// `bucket` keeps the doors apart: looking at the times does not use up the booking allowance.
+const tooManyFrom = (ip, max = MAX_PER_WINDOW, bucket = 'write', now = Date.now()) => {
+  const key = `${bucket}|${ip}`;
+  const recent = (hits.get(key) || []).filter((t) => now - t < WINDOW_MS);
+  if (recent.length >= max) {
+    hits.set(key, recent);
     return true;
   }
   recent.push(now);
-  hits.set(ip, recent);
+  hits.set(key, recent);
   if (hits.size > 5000) { // housekeeping: forget addresses that went quiet
     for (const [key, times] of hits) {
       if (!times.some((t) => now - t < WINDOW_MS)) hits.delete(key);
@@ -83,23 +86,28 @@ const secretOk = (req) => {
 // --- the guard the routes use -------------------------------------------------------------------
 // Put this in front of a public route. A bot that filled the hidden field gets a normal-looking
 // "thank you" and nothing happens, so it does not learn that it was caught.
-const publicGuard = (req, res, next) => {
+const makeGuard = ({ bucket = 'write', max = MAX_PER_WINDOW, honeypot = true } = {}) => (req, res, next) => {
   if (!secretOk(req) || !originOk(req)) {
     return res.status(403).json({ message: 'This request did not come from our website.' });
   }
-  if (isHoneypot(req)) {
+  if (honeypot && isHoneypot(req)) {
     console.log(`🛡️ Trial form: hidden field was filled in (bot) from ${clientIp(req)}. Ignored.`);
     return res.status(201).json({ message: 'Thank you! We received your request.' });
   }
-  if (tooManyFrom(clientIp(req))) {
-    console.log(`🛡️ Trial form: too many requests from ${clientIp(req)}. Refused.`);
+  if (tooManyFrom(clientIp(req), max, bucket)) {
+    console.log(`🛡️ Public ${bucket}: too many requests from ${clientIp(req)}. Refused.`);
     return res.status(429).json({ message: 'Too many requests. Please try again later, or message us on WhatsApp.' });
   }
   return next();
 };
 
+// The form and the booking: they write, send WhatsApp and put a class on the calendar.
+const publicGuard = makeGuard();
+// Only looking at the free times: nothing is written, so a family may look often.
+const publicReadGuard = makeGuard({ bucket: 'read', max: MAX_READS_PER_WINDOW, honeypot: false });
+
 module.exports = {
-  WINDOW_MS, MAX_PER_WINDOW, HONEYPOT_FIELD, OUR_HOSTS,
-  clientIp, tooManyFrom, isHoneypot, originOk, secretOk, publicGuard,
+  WINDOW_MS, MAX_PER_WINDOW, MAX_READS_PER_WINDOW, HONEYPOT_FIELD, OUR_HOSTS,
+  clientIp, tooManyFrom, isHoneypot, originOk, secretOk, makeGuard, publicGuard, publicReadGuard,
   _resetForTests: () => hits.clear()
 };

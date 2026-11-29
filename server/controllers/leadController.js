@@ -22,7 +22,7 @@ const askedAlreadyToday = async (whatsappNumber) => {
 // @access  Public (WordPress will hit this securely)
 const captureTrialLead = asyncHandler(async (req, res) => {
   // 1. Extract the data sent by WordPress
-  const { fullName, email, whatsappNumber, studentAge, preferredSubjects, referral } = req.body;
+  const { fullName, email, whatsappNumber, studentAge, preferredSubjects, referral, classKind, studentLevel, preferredTimes } = req.body;
 
   if (!fullName || !whatsappNumber) {
     res.status(400);
@@ -36,14 +36,32 @@ const captureTrialLead = asyncHandler(async (req, res) => {
     throw new Error('We already have your trial request. Our team will message you on WhatsApp very soon.');
   }
 
+  // 🛟 26 Nov: the form may send no subjects at all, or one subject as plain text instead of a
+  // list. Either used to crash this endpoint with a 500 when the alert was built.
+  const subjects = Array.isArray(preferredSubjects)
+    ? preferredSubjects.map((s) => String(s).trim()).filter(Boolean)
+    : (preferredSubjects ? [String(preferredSubjects).trim()] : []);
+
+  // 👥 W6-G: the website form now asks whether the family wants a one-to-one class or a
+  // group class, and for a group it also asks the level and the times that suit them.
+  const kindRaw = String(classKind || '').trim().toLowerCase();
+  const kind = kindRaw.startsWith('group') ? 'group'
+    : kindRaw.startsWith('one') ? 'one-to-one'
+    : kindRaw ? 'not sure' : '';
+  const level = String(studentLevel || '').trim();
+  const times = String(preferredTimes || '').trim();
+
   // 2. Save the lead to your MongoDB database
   const newLead = await Lead.create({
     fullName,
     email,
     whatsappNumber,
     studentAge,
-    preferredSubjects,
-    referral // 🎁 W5: "Who told you about us?" (optional, empty when they skip it)
+    preferredSubjects: subjects,
+    referral, // 🎁 W5: "Who told you about us?" (optional, empty when they skip it)
+    classKind: kind,       // 👥 W6-G: '', 'one-to-one', 'group' or 'not sure'
+    studentLevel: level,   // 👥 W6-G: only filled in for a group class
+    preferredTimes: times  // 👥 W6-G: only filled in for a group class
   });
 
   // 3. ✨ AUTOMATION: Send the immediate WhatsApp Welcome Message
@@ -54,7 +72,11 @@ const captureTrialLead = asyncHandler(async (req, res) => {
 
   // 4. Alert the Admin (You)
   const referralLine = referral && String(referral).trim() ? `\n*Told about us by:* ${String(referral).trim()}` : '';
-  const adminAlert = `🚨 *New Trial Request!*\n\n*Name:* ${fullName}\n*Phone:* ${whatsappNumber}\n*Subjects:* ${preferredSubjects.join(', ')}${referralLine}\n\nPlease check the dashboard to schedule them.`;
+  // 👥 W6-G: a group request needs the age, the level and the times to place the child in a group.
+  const groupLines = kind === 'group'
+    ? `\n*Wants:* a GROUP class${studentAge ? ` · age ${String(studentAge).trim()}` : ''}${level ? `\n*Level:* ${level}` : ''}${times ? `\n*Times that suit them:* ${times}` : ''}`
+    : (kind === 'not sure' ? '\n*Wants:* not sure yet (asked us to advise)' : '');
+  const adminAlert = `🚨 *New Trial Request!*\n\n*Name:* ${fullName}\n*Phone:* ${whatsappNumber}\n*Subjects:* ${subjects.join(', ') || 'not said'}${groupLines}${referralLine}\n\nPlease check the dashboard to schedule them.`;
   await sendMessage(ADMIN_GROUP_TARGET, adminAlert);
 
   res.status(201).json({ message: 'Lead captured and welcome message sent!', lead: newLead });

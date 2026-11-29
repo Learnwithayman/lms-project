@@ -28,6 +28,11 @@ const app = express();
 // Middleware Configuration — Robust CORS Configuration
 const allowedOrigins = [
   'https://lms.learnwithayman.com',
+  // 🎁 W2 26 Nov: the public website posts the free-trial form and books the trial class, so it
+  // must be allowed too. Only the public /api/leads routes are open to it; everything else still
+  // needs a login token.
+  'https://learnwithayman.com',
+  'https://www.learnwithayman.com',
   'http://localhost:3000' // Keeps it working for local tests too!
 ];
 
