@@ -59,6 +59,20 @@ const toTeacher = (teacher, text, ev, ctx) => {
 const undoNote = (act) => (act && act.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '');
 
 const studentTz = (ev) => (ev && ev.start && ev.start.timeZone) || A.STUDENT_TZ;
+
+// 🎥 30 Nov: a class booked / moved for a teacher uses THAT teacher's own Zoom room (Manage Users → Edit teacher),
+// not the Zoom of the class it was copied from. No room saved for the teacher → the copied Zoom stays.
+const ZOOM_RE = /https:\/\/[^\s"<]*zoom\.us\/j\/\d+[^\s"<]*/g;
+const withTeacherZoom = (description, teacher) => {
+  const link = String((teacher && teacher.zoomLink) || '').trim();
+  if (!link) return description || '';
+  const d = description || '';
+  return new RegExp(ZOOM_RE.source).test(d) ? d.replace(new RegExp(ZOOM_RE.source, 'g'), () => link) : `${d}${d ? '\n' : ''}Zoom Link: ${link}`;
+};
+const zoomLocation = (location, teacher) => {
+  const link = String((teacher && teacher.zoomLink) || '').trim();
+  return link && /zoom\.us/i.test(location || '') ? link : location;
+};
 const cairo = (date) => A.fmtTime(date, A.CAIRO_TZ);
 
 const activeCredits = (student, now = new Date()) =>
@@ -316,6 +330,7 @@ const bookMakeup = handle(async (req, res) => {
   let description = template.description || '';
   const oldCodes = eventTeacherCodes({ description });
   if (!classBelongsToTeacher(oldCodes, teacher)) description = A.swapTeacherLink(description, oldCodes, teacher);
+  description = withTeacherZoom(description, teacher); // 🎥 30 Nov: the booked teacher's Zoom room
   const summary = (template.summary || student.name).startsWith('🎒 Makeup') ? template.summary : `🎒 Makeup: ${template.summary || student.name}`;
   const timeZone = template.timeZone || A.STUDENT_TZ;
 
@@ -324,7 +339,7 @@ const bookMakeup = handle(async (req, res) => {
     description,
     start: { dateTime: start.toISOString(), timeZone },
     end: { dateTime: new Date(start.getTime() + durationMin * A.MIN).toISOString(), timeZone },
-    ...(template.location ? { location: template.location } : {}),
+    ...(template.location ? { location: zoomLocation(template.location, teacher) } : {}),
     ...(template.colorId ? { colorId: template.colorId } : {})
   });
 
@@ -460,7 +475,7 @@ const adminPostpone = handle(async (req, res) => {
   if (!newTeacher || !(newTeacher.teacherGroupId || '').trim()) {
     throw new HttpError(400, 'Choose a teacher who has a group link saved.');
   }
-  const description = A.swapTeacherLink(ev.description || '', eventTeacherCodes(ev), newTeacher);
+  const description = withTeacherZoom(A.swapTeacherLink(ev.description || '', eventTeacherCodes(ev), newTeacher), newTeacher); // 🎥 30 Nov: the new teacher's Zoom room
   ctx.kind = 'move';
   ctx.undo.eventId = ev.id;
   ctx.undo.before = { start: ev.start, end: ev.end, description: ev.description || '' };
@@ -660,6 +675,7 @@ const adminBookClass = handle(async (req, res) => {
   } else { // no class to copy: the saved links (no Zoom link)
     description = `TeacherGroupLink: ${teacher.teacherGroupId}\nStudentGroupLink: ${student.studentGroupId || ''}\nStudentGroupName: ${student.name}`;
   }
+  description = withTeacherZoom(description, teacher); // 🎥 30 Nov: the booked teacher's Zoom room
   const baseTitle = (template && template.summary ? template.summary : student.name).replace(/^🎒 Makeup:\s*/, '');
   const summary = credit ? `🎒 Makeup: ${baseTitle}` : baseTitle;
   const timeZone = (template && template.timeZone) || A.STUDENT_TZ;
@@ -669,7 +685,7 @@ const adminBookClass = handle(async (req, res) => {
     description,
     start: { dateTime: start.toISOString(), timeZone },
     end: { dateTime: end.toISOString(), timeZone },
-    ...(template && template.location ? { location: template.location } : {}),
+    ...(template && template.location ? { location: zoomLocation(template.location, teacher) } : {}),
     ...(template && template.colorId ? { colorId: template.colorId } : {})
   });
 
