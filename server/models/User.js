@@ -35,6 +35,7 @@ const userSchema = mongoose.Schema(
     // --- CALENDAR & BOT LINKING ---
     teacherGroupId: { type: String, default: '' }, 
     studentGroupId: { type: String, default: '' },
+    classroomLink: { type: String, default: '' }, // 📅 Step 33: the student's Google Classroom (welcome message + new weekly classes)
     legacyGroupIds: [{ type: String }], // 🔗 old WhatsApp group IDs (1203…@g.us) kept after "Fix group links", still used to match classes
     
     // --- TEACHER PAYROLL ---

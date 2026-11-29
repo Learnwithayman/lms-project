@@ -90,6 +90,7 @@ router.post('/admin/grant-credit', protect, adminOnly, R.adminGrantCredit);
 router.post('/admin/book-class', protect, adminOnly, R.adminBookClass);
 router.get('/admin/actions', protect, adminOnly, R.getAdminActions); // ↩️ Step 31: recent admin actions
 router.post('/admin/actions/:id/undo', protect, adminOnly, R.undoAdminAction); // ↩️ Step 31: undo one
+router.post('/admin/student/:id/weekly-classes', protect, adminOnly, R.adminSetupWeekly); // 📅 Step 33: set up weekly classes + welcome
 router.get('/message-logs', protect, adminOnly, getMessageLogs); 
 
 // ✨ NEW: Route for Timezone Sync

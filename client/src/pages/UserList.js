@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import '../App.css';
 import AdminManageWindow from '../components/AdminManageWindow'; // 🛠️ Step 11
+import WeeklyClassesForm, { emptyWeekly, saveWeeklyClasses } from '../components/WeeklyClassesForm'; // 📅 Step 33
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 
@@ -17,6 +18,9 @@ function UserList() {
   // Create User State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const [newWeekly, setNewWeekly] = useState(emptyWeekly()); // 📅 Step 33: weekly classes for a new student
+  const [profileWeekly, setProfileWeekly] = useState(emptyWeekly()); // 📅 Step 33: weekly classes from the profile
+  const [isSettingUp, setIsSettingUp] = useState(false);
   const [newUser, setNewUser] = useState({
     name: '',
     email: '',
@@ -135,11 +139,23 @@ function UserList() {
       const token = localStorage.getItem('token');
       const config = { headers: { Authorization: `Bearer ${token}` } };
 
-      await axios.post(`${API_URL}/api/users`, newUser, config);
-      alert(`✅ ${newUser.role.toUpperCase()} "${newUser.name}" created successfully!`);
-      
+      const isStudent = newUser.role === 'student';
+      const created = await axios.post(`${API_URL}/api/users`, { ...newUser, useSharedPassword: isStudent && newUser.useSharedPassword !== false }, config);
+      let note = `✅ ${newUser.role.toUpperCase()} "${newUser.name}" created successfully!`;
+      // 📅 Step 33: set up the weekly classes + welcome right away
+      if (isStudent && newWeekly.teacherId && created.data?._id) {
+        try {
+          const out = await saveWeeklyClasses(API_URL, created.data._id, newWeekly, newUser.timezone);
+          note += `\n\n${out.message}`;
+        } catch (err) {
+          note += `\n\n⚠️ The account was created, but the weekly classes were NOT: ${err.response?.data?.message || 'error'}. Set them up from the student's 💳 profile.`;
+        }
+      }
+      alert(note);
+
       setIsCreateModalOpen(false);
-      setNewUser({ name: '', email: '', password: '', role: 'student', whatsappNumber: '', studentGroupId: '', timezone: 'America/New_York' });
+      setNewUser({ name: '', email: '', password: '', role: 'student', whatsappNumber: '', studentGroupId: '', timezone: 'America/New_York', classroomLink: '', useSharedPassword: true });
+      setNewWeekly(emptyWeekly());
       fetchUsers();
     } catch (error) {
       console.error('Error creating user:', error);
@@ -551,6 +567,7 @@ function UserList() {
       zoomLink: user.zoomLink || '', // 🆔 Step 21: the teacher's Zoom room
       zoomMeetingId: user.zoomMeetingId || '',
       zoomPasscode: user.zoomPasscode || '',
+      classroomLink: user.classroomLink || '', // 📅 Step 33
       gender: user.gender || '', // 🎁 W2: female / male, and whether this teacher is offered for free trials
       trialsOpen: !!user.trialsOpen,
       password: '', // 🔐 empty = keep the current password
@@ -745,7 +762,14 @@ function UserList() {
 
               <div>
                 <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Password:</label>
-                <input type="password" required value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #dfe6e9', marginTop: '4px', boxSizing: 'border-box' }} />
+                {newUser.role === 'student' && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', margin: '4px 0', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={newUser.useSharedPassword !== false} onChange={(e) => setNewUser({ ...newUser, useSharedPassword: e.target.checked })} /> Use the shared student password (sent in the welcome message)
+                  </label>
+                )}
+                {!(newUser.role === 'student' && newUser.useSharedPassword !== false) && (
+                  <input type="password" required value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #dfe6e9', marginTop: '4px', boxSizing: 'border-box' }} />
+                )}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -776,15 +800,21 @@ function UserList() {
 
               {newUser.role === 'student' && (
                 <div>
-                  <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Student WhatsApp Group ID (Optional):</label>
-                  <input type="text" placeholder="e.g. 120363012345678@g.us" value={newUser.studentGroupId} onChange={(e) => setNewUser({ ...newUser, studentGroupId: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #dfe6e9', marginTop: '4px', boxSizing: 'border-box' }} />
+                  <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Student WhatsApp group link:</label>
+                  <input type="text" placeholder="https://chat.whatsapp.com/..." value={newUser.studentGroupId} onChange={(e) => setNewUser({ ...newUser, studentGroupId: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #dfe6e9', marginTop: '4px', boxSizing: 'border-box' }} />
+                  {/* 📅 Step 33 */}
+                  <label style={{ fontWeight: 'bold', fontSize: '13px', display: 'block', marginTop: '10px' }}>Google Classroom link:</label>
+                  <input type="text" placeholder="https://classroom.google.com/c/..." value={newUser.classroomLink || ''} onChange={(e) => setNewUser({ ...newUser, classroomLink: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #dfe6e9', marginTop: '4px', boxSizing: 'border-box' }} />
+                  <div style={{ marginTop: '10px' }}>
+                    <WeeklyClassesForm value={newWeekly} onChange={setNewWeekly} teachers={allTeachers} timeZone={newUser.timezone} />
+                  </div>
                 </div>
               )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '15px' }}>
                 <button type="button" onClick={() => setIsCreateModalOpen(false)} style={{ padding: '10px 15px', border: '1px solid #b2bec3', borderRadius: '6px', backgroundColor: 'transparent', cursor: 'pointer' }}>Cancel</button>
                 <button type="submit" disabled={isCreatingUser} style={{ padding: '10px 15px', backgroundColor: '#00b894', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>
-                  {isCreatingUser ? 'Creating...' : 'Create Account'}
+                  {isCreatingUser ? 'Creating...' : (newUser.role === 'student' && newWeekly.teacherId ? '✅ Create & schedule' : 'Create Account')}
                 </button>
               </div>
             </form>
@@ -836,6 +866,9 @@ function UserList() {
                   </label>
                 )}
               </div>
+              {editForm.role === 'student' && (
+                <div><label style={{ fontWeight: 'bold', fontSize: '14px' }}>📚 Google Classroom link:</label><input type="text" placeholder="https://classroom.google.com/c/..." value={editForm.classroomLink || ''} onChange={(e) => setEditForm({...editForm, classroomLink: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #ccc', boxSizing: 'border-box' }} /></div>
+              )}
               <div><label style={{ fontWeight: 'bold', fontSize: '14px' }}>WhatsApp / Student Group ID:</label><input type="text" placeholder="e.g. 120363305478886477@g.us" value={editForm.studentGroupId} onChange={(e) => setEditForm({...editForm, studentGroupId: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #ccc', boxSizing: 'border-box' }} /></div>
               {editForm.role === 'teacher' && (
                 <>
@@ -975,6 +1008,29 @@ function UserList() {
               ))}
               {cycleInfo && (
                 <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#777' }}>Saved counter (old way): {cycleInfo.savedUsed} / {cycleInfo.savedTotal}, status {String(cycleInfo.savedStatus || 'none').toUpperCase()}</p>
+              )}
+            </div>
+
+            {/* 📅 STEP 33: set up weekly classes from the LMS (+ welcome message) */}
+            <div style={{ backgroundColor: '#eef6ff', padding: '16px', borderRadius: '8px', marginBottom: '20px', borderLeft: '4px solid #0984e3' }}>
+              <h3 style={{ margin: '0 0 8px 0', color: '#0984e3', fontSize: '16px' }}>📅 Set up weekly classes</h3>
+              {!selectedStudent.classroomLink && <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#d35400' }}>⚠️ No Google Classroom link saved yet (✏️ Edit to add it, so it goes in the classes and the welcome).</p>}
+              <WeeklyClassesForm value={profileWeekly} onChange={setProfileWeekly} teachers={allTeachers} timeZone={selectedStudent.timezone || 'America/New_York'} />
+              {profileWeekly.teacherId && (
+                <button type="button" disabled={isSettingUp} onClick={async () => {
+                  const t = allTeachers.find((x) => x._id === profileWeekly.teacherId);
+                  if (!window.confirm(`Create ${profileWeekly.slots.length} weekly class(es) for ${selectedStudent.name} with ${t ? t.name : 'the teacher'} in Google Calendar?${profileWeekly.sendWelcome !== false ? '\n\nThe welcome message goes to the student group' : ''}, and the teacher's group is told (in 1 minute). ↩️ Undo for 10 minutes in the Manage window.`)) return;
+                  setIsSettingUp(true);
+                  try {
+                    const out = await saveWeeklyClasses(API_URL, selectedStudent._id, profileWeekly, selectedStudent.timezone || 'America/New_York');
+                    alert(out.message);
+                    setProfileWeekly(emptyWeekly());
+                    fetchUsers();
+                  } catch (err) { alert(`❌ ${err.response?.data?.message || 'Could not create the classes.'}`); }
+                  finally { setIsSettingUp(false); }
+                }} style={{ width: '100%', marginTop: '10px', padding: '10px', backgroundColor: isSettingUp ? '#95a5a6' : '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: isSettingUp ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                  {isSettingUp ? 'Creating...' : '✅ Create the weekly classes'}
+                </button>
               )}
             </div>
 

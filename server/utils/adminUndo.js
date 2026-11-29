@@ -98,6 +98,12 @@ const undoAction = async (actionId) => {
       const c = student.makeupBank.id(u.creditUsedId);
       if (c) { c.isUsed = false; c.usedAt = undefined; c.usedForEventId = undefined; done.push('credit returned'); }
     }
+  } else if (a.kind === 'setup') { // 📅 Step 33: remove the weekly classes created; un-assign the teacher if it was added
+    for (const id of u.createdSeries || []) {
+      try { await A().deleteEvent(id); } catch (e) { if (!goneOk(e)) throw e; }
+    }
+    if (u.assignedAdded && student) student.assignedTeachers = (student.assignedTeachers || []).filter((x) => String(x) !== String(u.teacherId));
+    done.push(`${(u.createdSeries || []).length} weekly class(es) removed`);
   } else if (a.kind === 'pause-remove') {
     for (const s of u.series || []) {
       if (s.deleted) await restoreEvent(s.deleted);

@@ -22,7 +22,9 @@ const calendar = google.calendar({ version: 'v3', auth });
 
 // @desc    Register new user
 const registerUser = asyncHandler(async (req, res) => {
-  const { name, email, password, role, whatsappNumber, teacherGroupId, studentGroupId, hourlyRate, currency, assignedTeachers } = req.body; 
+  const { name, email, role, whatsappNumber, teacherGroupId, studentGroupId, hourlyRate, currency, assignedTeachers } = req.body;
+  // 📅 Step 33: a student can be created with the shared student password (nothing to type)
+  const password = req.body.useSharedPassword ? require('../utils/studentLogin').STUDENT_PASSWORD : req.body.password;
 
   if (!name || !email || !password) {
     res.status(400);
@@ -45,7 +47,9 @@ const registerUser = asyncHandler(async (req, res) => {
     studentGroupId: studentGroupId || '',
     hourlyRate: hourlyRate || 3.0,
     currency: currency || 'USD',
-    assignedTeachers: assignedTeachers || [] 
+    assignedTeachers: assignedTeachers || [],
+    ...(req.body.timezone ? { timezone: req.body.timezone } : {}),                 // 📅 Step 33
+    ...(req.body.classroomLink ? { classroomLink: String(req.body.classroomLink).trim() } : {})
   });
 
   if (user) {

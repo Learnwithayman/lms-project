@@ -713,6 +713,123 @@ const adminBookClass = handle(async (req, res) => {
   res.status(200).json({ message: `${credit ? 'Makeup' : 'Extra class'} booked for ${cairo(start)} Cairo with ${teacher.name}. Student and teacher will be notified.${template ? '' : ' (No earlier class to copy: please add the Zoom link in Google Calendar.)'}` + undoNote(act), eventId: created.id, actionId: act.actionId });
 });
 
+// ------------------------------------------------------------
+// 📅 STEP 33 (30 Nov): SET UP A STUDENT'S WEEKLY CLASSES FROM THE LMS (+ welcome message)
+// ------------------------------------------------------------
+// The admin chooses the teacher and the weekly slots (day + time in the student's time zone + length). Each slot
+// becomes a weekly class in Google Calendar already filled the way the reminders and dashboards read it (Classroom,
+// teacher + student WhatsApp links, student name, the teacher's Zoom). The teacher is assigned. The student group gets
+// a welcome (teacher, schedule, Zoom, Classroom, LMS login) and the teacher's group a short note. Messages wait
+// 1 minute; the whole set-up can be undone for 10 minutes.
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const isHm = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s || ''));
+const validTz = (tz) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; } };
+const addDaysStr = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const weekdayOfDay = (day) => new Date(`${day}T12:00:00Z`).getUTCDay();
+const localEnd = (day, hm, minutes) => {
+  const [h, m] = hm.split(':').map(Number);
+  const total = h * 60 + m + minutes;
+  return `${addDaysStr(day, Math.floor(total / 1440))}T${String(Math.floor((total % 1440) / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}:00`;
+};
+const firstSlotDay = (weekday, hm, tz, fromDay) => {
+  let day = fromDay;
+  for (let i = 0; i < 7 && weekdayOfDay(day) !== weekday; i++) day = addDaysStr(day, 1);
+  if (A.zonedToUtc(day, hm, tz).getTime() <= Date.now()) day = addDaysStr(day, 7);
+  return day;
+};
+const hm12 = (hm) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const welcomeMessage = async (student, teacher, slots, tz, firstStart) => {
+  const { zoomLines } = require('../utils/zoomInfo');
+  const { loginBlock } = require('../utils/studentLogin');
+  const first = String(student.name || '').trim().split(/\s+/)[0] || 'there';
+  const zoom = String(teacher.zoomLink || '').trim();
+  const lines = slots.map((s) => `• ${WEEKDAYS[s.weekday]} ${hm12(s.time)}${s.minutes !== 60 ? ` (${s.minutes} min)` : ''}`).join('\n');
+  return `السلام عليكم / Assalamu Alaikum 🌙
+
+🌟 *Welcome to Learn With Ayman, ${first}!* 🌟
+We're so happy to have you with us. Here is everything you need:
+
+👩‍🏫 *Your teacher:* ${teacher.name}
+📅 *Your weekly classes* (${tz.replace(/_/g, ' ')} time):
+${lines}
+⏭️ *First class:* ${A.fmtTime(firstStart, tz)}
+${zoom ? `
+🎥 *Join on Zoom:*
+${zoom}${await zoomLines(zoom)}` : ''}${student.classroomLink ? `
+
+📚 *Google Classroom* (homework & materials):
+${student.classroomLink}` : ''}
+
+💻 *Your LMS account* (schedule, progress & reports):
+${loginBlock(student)}
+If you have any question, just reply here. We look forward to learning together, in shā’ Allāh! 💚
+
+*Learn With Ayman Team*`;
+};
+
+// @route POST /api/schedule/admin/student/:id/weekly-classes { teacherId, timeZone, slots: [{ weekday, time, minutes }], startDate?, sendWelcome } (Admin)
+const adminSetupWeekly = handle(async (req, res) => {
+  const student = await User.findById(req.params.id);
+  if (!student || student.role !== 'student') throw new HttpError(404, 'Student not found.');
+  if (!(student.studentGroupId || '').trim()) throw new HttpError(400, `${student.name} has no WhatsApp group link saved. Add it first (Edit).`);
+  const teacher = await User.findById(req.body.teacherId);
+  if (!teacher || teacher.role !== 'teacher' || !(teacher.teacherGroupId || '').trim()) throw new HttpError(400, 'Choose a teacher who has a group link saved.');
+  const tz = String(req.body.timeZone || student.timezone || A.STUDENT_TZ);
+  if (!validTz(tz)) throw new HttpError(400, 'That time zone is not valid.');
+  const slots = (Array.isArray(req.body.slots) ? req.body.slots : []).map((s) => ({ weekday: Number(s.weekday), time: String(s.time || '').trim(), minutes: Number(s.minutes) || 60 }));
+  if (!slots.length || slots.length > 7) throw new HttpError(400, 'Add 1 to 7 weekly classes.');
+  if (slots.some((s) => !(s.weekday >= 0 && s.weekday <= 6) || !isHm(s.time) || s.minutes < 15 || s.minutes > 240)) throw new HttpError(400, 'Each class needs a day, a time (HH:MM) and a length of 15 to 240 minutes.');
+  const today = A.dayIn(new Date(), tz);
+  const fromDay = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.startDate || '')) && req.body.startDate > today ? req.body.startDate : today;
+
+  const description = [
+    student.classroomLink ? `classroom: ${student.classroomLink}` : null, // first: the dashboards take the first link after a "classroom/link" label
+    `TeacherGroupLink: ${teacher.teacherGroupId}`,
+    `StudentGroupLink: ${student.studentGroupId}`,
+    `StudentGroupName: ${student.name}`,
+    teacher.zoomLink ? `Zoom Link: ${teacher.zoomLink}` : null
+  ].filter(Boolean).join('\n');
+
+  const ctx = U.newAction(req, 'setup', { student });
+  ctx.undo = { studentId: student._id, teacherId: teacher._id, createdSeries: [], assignedAdded: false, title: `${student.name}'s weekly classes`, correction: 'The weekly classes in that message were set up by mistake and are not booked.' };
+  const created = [];
+  try {
+    for (const s of slots) {
+      const day = firstSlotDay(s.weekday, s.time, tz, fromDay);
+      const ev = await A.insertEvent({
+        summary: student.name,
+        description,
+        start: { dateTime: `${day}T${s.time}:00`, timeZone: tz },
+        end: { dateTime: localEnd(day, s.time, s.minutes), timeZone: tz },
+        recurrence: ['RRULE:FREQ=WEEKLY']
+      });
+      ctx.undo.createdSeries.push(ev.id);
+      created.push({ ...s, start: A.zonedToUtc(day, s.time, tz) });
+    }
+  } catch (error) {
+    for (const id of ctx.undo.createdSeries) { try { await A.deleteEvent(id); } catch (e) {} } // nothing half done
+    throw new HttpError(500, `Google Calendar refused the classes (${error.message}). Nothing was created.`);
+  }
+
+  if (!(student.assignedTeachers || []).some((x) => String(x) === String(teacher._id))) {
+    student.assignedTeachers = [...(student.assignedTeachers || []), teacher._id];
+    ctx.undo.assignedAdded = true;
+  }
+  if (req.body.timeZone) student.timezone = tz;
+  await student.save();
+
+  const firstStart = created.reduce((a, c) => (c.start < a ? c.start : a), created[0].start);
+  ctx.label = `Set up ${created.length} weekly class(es) for ${student.name} with ${teacher.name}`;
+  const sentStudent = req.body.sendWelcome !== false ? await U.heldSend(ctx, student.studentGroupId, await welcomeMessage(student, teacher, slots, tz, firstStart)) : null;
+  const cairoList = created.map((c) => `• ${A.fmtTime(c.start, A.CAIRO_TZ)} Cairo, then every week (${c.minutes} min)`).join('\n');
+  const sentTeacher = await U.heldSend(ctx, teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n📅 *New weekly classes*\n👤 *Student:* ${student.name}\n${cairoList}${student.classroomLink ? `\n📚 *Classroom:* ${student.classroomLink}` : ''}\n\nThey are on your dashboard now.\n\n*Learn With Ayman Admin Team*`);
+  const act = await U.saveAction(ctx);
+  res.status(200).json({
+    message: `📅 ${created.length} weekly class(es) created for ${student.name} with ${teacher.name}; first class ${A.fmtTime(firstStart, tz)} (${tz}).${sentStudent === null ? ' No welcome message (unticked).' : sentStudent ? ' Welcome message will go to the student group.' : ' Welcome NOT sent (no group link).'}${sentTeacher ? ' Teacher will be told.' : ''}${!teacher.zoomLink ? ' ⚠️ The teacher has no Zoom room saved: add it in Manage Users, then in the classes.' : ''}${!student.classroomLink ? ' ⚠️ No Classroom link saved for the student.' : ''}${undoNote(act)}`,
+    actionId: act.actionId
+  });
+});
+
 // ↩️ Step 31: recent admin actions (with Undo) + undo one
 // @route GET /api/schedule/admin/actions?studentId= (Admin)
 const getAdminActions = handle(async (req, res) => {
@@ -741,5 +858,6 @@ module.exports = {
   getAdminFreeSlots, getAdminClassInfo, adminPostpone, adminCancel, getClassChanges,
   getAdminStudentManage, adminGrantCredit, adminBookClass, // 🛠️ Step 11
   getAdminActions, undoAdminAction, // ↩️ Step 31
+  adminSetupWeekly, // 📅 Step 33
   notifyWaitingStudents
 };
