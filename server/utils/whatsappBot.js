@@ -12,6 +12,13 @@ const SEND_GAP_MS = 20000;
 // 📨 Step 14: how old a "left waiting" message can be and still be resumed after a restart.
 // Older than this → reported to the admin instead of being sent out of context.
 const RESUME_MAX_AGE_MS = 3 * 60 * 60 * 1000; // 3 hours
+
+// 🔁 30 Nov: when the phone service refuses a message (5xx, e.g. 503) or cannot be reached, the phone was NOT
+// triggered, so the message is tried ONCE more after this wait. Other errors (timeouts) may have reached the
+// phone, so they are not retried (no double messages).
+const RETRY_AFTER_MS = 60000;
+const isRetryable = (error) => (error && error.response && error.response.status >= 500)
+    || ['ENOTFOUND', 'ECONNREFUSED', 'EAI_AGAIN'].includes(error && error.code);
 const ADMIN_GROUP_TARGET = process.env.ADMIN_WHATSAPP_NUMBER || 'https://chat.whatsapp.com/BYFE1IPRs2KGJNhGaxvpJd';
 
 // 🚦 THE UNIVERSAL MESSAGE QUEUE SYSTEM
@@ -44,7 +51,7 @@ const processQueue = async () => {
             await sleep(waitMs);
         }
 
-        const { remoteJid, text, resolve, logId } = messageQueue.shift();
+        const { remoteJid, text, resolve, logId, retried } = messageQueue.shift();
 
         let cleanTarget = remoteJid ? remoteJid.replace(/@s\.whatsapp\.net/gi, '').replace(/@g\.us/gi, '').trim() : '';
 
@@ -102,12 +109,18 @@ const processQueue = async () => {
             lastSendAt = Date.now(); // ✨ NEW: be safe, the phone may have been triggered anyway
 
             console.error('❌ Failed to trigger physical phone automation:', error.message);
+            // 🔁 30 Nov: first refusal → try again in 1 minute (the durable copy stays 'pending', so a restart resumes it)
+            if (!retried && isRetryable(error)) {
+                console.log(`🔁 Phone service refused (${error.message}). Trying again in ${RETRY_AFTER_MS / 1000}s.`);
+                setTimeout(() => enqueue({ remoteJid, text, urgent: false, logId, resolve, retried: true }), RETRY_AFTER_MS);
+                continue;
+            }
             try {
                 await MessageLog.create({
                     recipient: cleanTarget,
                     messageBody: text || 'No text provided',
                     status: 'failed',
-                    errorMessage: `Phone Error: ${error.message}`
+                    errorMessage: `Phone Error: ${error.message}${retried ? ' (also failed when tried again 1 minute later)' : ''}`
                 });
             } catch (dbError) {}
             await markQueuedDone(logId);
@@ -121,12 +134,12 @@ const processQueue = async () => {
 // Adds one message to the in-memory queue (urgent jumps to the front) and starts the queue.
 // `resolve` may be a no-op when resuming a message left over from before a restart (its original
 // caller is long gone by then).
-const enqueue = ({ remoteJid, text, urgent, logId, resolve = () => {} }) => {
+const enqueue = ({ remoteJid, text, urgent, logId, resolve = () => {}, retried = false }) => {
     if (urgent) {
         console.log('🚨 URGENT MESSAGE DETECTED: Jumping to the front of the queue.');
-        messageQueue.unshift({ remoteJid, text, resolve, logId });
+        messageQueue.unshift({ remoteJid, text, resolve, logId, retried });
     } else {
-        messageQueue.push({ remoteJid, text, resolve, logId });
+        messageQueue.push({ remoteJid, text, resolve, logId, retried });
     }
     processQueue();
 };
