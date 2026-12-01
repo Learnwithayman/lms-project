@@ -66,7 +66,11 @@ const restoreEvent = async (snap) => {
 };
 const goneOk = (err) => { const code = err && (err.code || (err.response && err.response.status)); return code === 404 || code === 410; };
 
-const correctionText = (a) => `↩️ *Correction*\n\nPlease ignore our previous message about *${(a.undo && a.undo.title) || 'the class'}*: it was sent by mistake.${a.undo && a.undo.correction ? `\n${a.undo.correction}` : ''}\n\n*Learn With Ayman Admin Team*`;
+// 🕒 Item 9 (2 Dec): a teacher's group gets the correction in Cairo time (correctionTeacher), the student's group in the student's time
+const correctionText = (a, forTeacher = false) => {
+  const line = a.undo && ((forTeacher && a.undo.correctionTeacher) || a.undo.correction);
+  return `↩️ *Correction*\n\nPlease ignore our previous message about *${(a.undo && a.undo.title) || 'the class'}*: it was sent by mistake.${line ? `\n${line}` : ''}\n\n*Learn With Ayman Admin Team*`;
+};
 
 // Undo one action
 const undoAction = async (actionId) => {
@@ -130,7 +134,7 @@ const undoAction = async (actionId) => {
   const released = await QueuedMessage.find({ actionId: String(a._id), status: { $in: ['pending', 'done'] } }).distinct('recipient');
   let corrected = 0;
   for (const t of released) {
-    try { await sendMessage(t, correctionText(a)); corrected += 1; } catch (e) { console.error('Correction failed:', e.message); }
+    try { await sendMessage(t, correctionText(a, (u.teacherTargets || []).includes(t))); corrected += 1; } catch (e) { console.error('Correction failed:', e.message); }
   }
   a.undone = true;
   a.undoneAt = new Date();

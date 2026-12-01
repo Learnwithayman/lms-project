@@ -330,7 +330,9 @@ const cancelGroupClass = handle(async (req, res) => {
     const newText = A.fmtTime(newStart, group.timeZone);
     const msg = `🔁 *Group class moved*\n👥 *Group:* ${group.name}\n\n❌ *Was:* ${oldText}\n✅ *New time:* ${newText} (${group.timeZone})${reason ? `\n📝 *Reason:* ${reason}` : ''}`;
     const sentCourse = await toCourse(group, msg);
-    const sentTeacher = await toTeacher(group.teacher, `${msg}\n🕒 *Cairo time:* ${A.fmtTime(newStart, A.CAIRO_TZ)}`);
+    // 🕒 Item 9 (2 Dec): the teacher's copy is in Cairo time only
+    const teacherMsg = `🔁 *Group class moved*\n👥 *Group:* ${group.name}\n\n❌ *Was:* ${A.fmtTime(oldStart, A.CAIRO_TZ)} Cairo\n✅ *New time:* ${A.fmtTime(newStart, A.CAIRO_TZ)} Cairo${reason ? `\n📝 *Reason:* ${reason}` : ''}`;
+    const sentTeacher = await toTeacher(group.teacher, teacherMsg);
     return res.status(200).json({ message: `Moved to ${newText} (${group.timeZone}). ${sentCourse ? 'Course group notified.' : 'Course group NOT notified (no link).'} ${sentTeacher ? 'Teacher notified.' : 'Teacher NOT notified.'}` });
   }
 
@@ -338,7 +340,8 @@ const cancelGroupClass = handle(async (req, res) => {
   await A.deleteEvent(ev.id);
   const msg = `🚫 *No group class this week*\n👥 *Group:* ${group.name}\n📅 *Class:* ${oldText} (${group.timeZone})${reason ? `\n📝 *Reason:* ${reason}` : ''}\n\nSee you next week, in shā’ Allāh.`;
   const sentCourse = await toCourse(group, msg);
-  const sentTeacher = await toTeacher(group.teacher, msg);
+  // 🕒 Item 9 (2 Dec): the teacher's copy is in Cairo time
+  const sentTeacher = await toTeacher(group.teacher, `🚫 *No group class this week*\n👥 *Group:* ${group.name}\n📅 *Class:* ${A.fmtTime(oldStart, A.CAIRO_TZ)} Cairo${reason ? `\n📝 *Reason:* ${reason}` : ''}\n\nSee you next week, in shā’ Allāh.`);
   const paying = payingMembers(group, oldStart);
   let billingNote = '';
   if (paying.length) {

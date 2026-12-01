@@ -54,6 +54,8 @@ const toStudent = (student, text, ev, ctx) => {
 const toTeacher = (teacher, text, ev, ctx) => {
   const fromClass = ev && ev.description && classBelongsToTeacher(eventTeacherCodes(ev), teacher) ? eventGroupLinks(ev).teacher : null;
   const to = fromClass || (teacher && teacher.teacherGroupId);
+  // 🕒 Item 9 (2 Dec): remember the teacher groups, so an Undo correction to them uses Cairo time
+  if (ctx && to && to.trim()) { ctx.undo.teacherTargets = ctx.undo.teacherTargets || []; if (!ctx.undo.teacherTargets.includes(to.trim())) ctx.undo.teacherTargets.push(to.trim()); }
   return ctx ? U.heldSend(ctx, to, text) : send(to, text);
 };
 const undoNote = (act) => (act && act.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '');
@@ -438,6 +440,7 @@ const adminPostpone = handle(async (req, res) => {
     ctx.undo.changeId = ch && ch._id;
     ctx.label = `Postponed ${student.name}'s class (${cairo(oldStart)} Cairo)`;
     ctx.undo.correction = `✅ The class on ${A.fmtTime(oldStart, tz)} stays as it was.`;
+    ctx.undo.correctionTeacher = `✅ The class on ${cairo(oldStart)} Cairo stays as it was.`;
     await toStudent(student, M.studentPostponed(student, A.fmtTime(oldStart, tz)), ev, ctx);
     if (teacher) {
       if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'postponed by the admin. The student will book a new time from your free hours'), ev, ctx);
@@ -464,6 +467,7 @@ const adminPostpone = handle(async (req, res) => {
     ctx.undo.changeId = ch && ch._id;
     ctx.label = `Moved ${student.name}'s class from ${cairo(oldStart)} to ${cairo(start)} Cairo`;
     ctx.undo.correction = `✅ The class stays at its original time: ${A.fmtTime(oldStart, tz)}.`;
+    ctx.undo.correctionTeacher = `✅ The class stays at its original time: ${cairo(oldStart)} Cairo.`;
     await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), null), ev, ctx);
     if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), `moved to *${cairo(start)} Cairo*`), ev, ctx);
     const act = await U.saveAction(ctx);
@@ -484,6 +488,7 @@ const adminPostpone = handle(async (req, res) => {
   ctx.undo.changeId = ch && ch._id;
   ctx.label = `Moved ${student.name}'s class (${cairo(oldStart)} Cairo) to ${newTeacher.name}`;
   ctx.undo.correction = `✅ The class stays as it was: ${A.fmtTime(oldStart, tz)}${teacher ? ` with ${teacher.name}` : ''}.`;
+  ctx.undo.correctionTeacher = `✅ The class stays as it was: ${cairo(oldStart)} Cairo${teacher ? ` with ${teacher.name}` : ''}.`;
   await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), newTeacher.name), ev, ctx);
   if (teacher && String(teacher._id) !== String(newTeacher._id)) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'moved to another teacher'), ev, ctx);
   await toTeacher(newTeacher, M.teacherBooked(newTeacher, student.name, cairo(start), { byAdmin: true }), { description }, ctx);
@@ -548,6 +553,7 @@ const adminCancel = handle(async (req, res) => {
   ctx.undo.changeId = ch && ch._id;
   ctx.label = `Cancelled ${student ? student.name : (ev.summary || 'the')}'s class (${cairo(start)} Cairo)`;
   ctx.undo.correction = `✅ The class on ${A.fmtTime(start, studentTz(ev))} is NOT cancelled; it stays as planned.`;
+  ctx.undo.correctionTeacher = `✅ The class on ${cairo(start)} Cairo is NOT cancelled; it stays as planned.`;
   if (student) await toStudent(student, M.studentCancelled(student, A.fmtTime(start, studentTz(ev)), giveCredit), ev, ctx);
   if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student ? student.name : (parseEventStudent(ev).name || 'the student'), cairo(start), 'cancelled'), ev, ctx);
 
@@ -702,6 +708,7 @@ const adminBookClass = handle(async (req, res) => {
   ctx.undo.creditUsedId = credit ? credit._id : null;
   ctx.undo.title = summary;
   ctx.undo.correction = `The class on ${A.fmtTime(start, timeZone)} is NOT booked.`;
+  ctx.undo.correctionTeacher = `The class on ${cairo(start)} Cairo is NOT booked.`;
   ctx.label = `Booked ${credit ? 'a makeup' : 'an extra class'} for ${student.name} (${cairo(start)} Cairo, ${teacher.name})`;
   const ch = await logChange({ action: 'book', by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: created.id, title: summary,oldStart: credit ? credit.originalClassDate : undefined, newStart: start, reason: credit ? 'Makeup booked by the admin' : 'Extra class booked by the admin', credit: !!credit });
 
