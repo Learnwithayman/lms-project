@@ -75,6 +75,7 @@ function UserList() {
   const [classChanges, setClassChanges] = useState(null);
   // 🔄 Step 17: calculated cycle (student profile)
   const [cycleInfo, setCycleInfo] = useState(null);
+  const [profileClasses, setProfileClasses] = useState(null); // 📅 the weekly classes this student already has
 
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [assignStudent, setAssignStudent] = useState(null);
@@ -521,6 +522,20 @@ function UserList() {
     setIsWalletOpen(true);
     loadClassChanges(student._id);
     loadCycle(student._id);
+    loadProfileClasses(student._id);
+  };
+
+  // 📅 The classes this student already has (next 30 days, same source as the Manage window)
+  const loadProfileClasses = async (studentId) => {
+    setProfileClasses(null);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get(`${API_URL}/api/schedule/admin/student/${studentId}/manage`, { headers: { Authorization: `Bearer ${token}` } });
+      setProfileClasses(res.data.classes || []);
+    } catch (error) {
+      console.error('Failed to load the student classes:', error);
+      setProfileClasses([]);
+    }
   };
 
   // 🔄 Step 17: classes done / remaining from the PayPal date + calendar pattern
@@ -1015,6 +1030,34 @@ function UserList() {
             <div style={{ backgroundColor: '#eef6ff', padding: '16px', borderRadius: '8px', marginBottom: '20px', borderLeft: '4px solid #0984e3' }}>
               <h3 style={{ margin: '0 0 8px 0', color: '#0984e3', fontSize: '16px' }}>📅 Set up weekly classes</h3>
               {!selectedStudent.classroomLink && <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#d35400' }}>⚠️ No Google Classroom link saved yet (✏️ Edit to add it, so it goes in the classes and the welcome).</p>}
+              {/* 📅 What this student already has, so the empty form below is never mistaken for "nothing saved" */}
+              {(() => {
+                const tz = selectedStudent.timezone || 'America/New_York';
+                if (profileClasses === null) return <p style={{ margin: '0 0 10px 0', fontSize: '13px', color: '#777' }}>Reading the calendar...</p>;
+                if (!profileClasses.length) return <p style={{ margin: '0 0 10px 0', fontSize: '13px', color: '#777' }}>No classes on the calendar for the next 30 days.</p>;
+                const seen = new Map();
+                profileClasses.slice().sort((a, b) => new Date(a.startTime) - new Date(b.startTime)).forEach((c) => {
+                  const d = new Date(c.startTime);
+                  const day = d.toLocaleDateString('en-US', { timeZone: tz, weekday: 'long' });
+                  const time = d.toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+                  const key = `${day} ${time} ${c.teacherName || ''} ${c.durationMinutes}`;
+                  if (seen.has(key)) seen.get(key).count += 1;
+                  else seen.set(key, { day, time, teacherName: c.teacherName, minutes: c.durationMinutes, first: d, count: 1 });
+                });
+                const rows = [...seen.values()];
+                return (
+                  <div style={{ backgroundColor: '#fff', border: '1px solid #d6e4f7', borderRadius: '6px', padding: '10px 12px', marginBottom: '10px' }}>
+                    <p style={{ margin: '0 0 6px 0', fontSize: '12px', fontWeight: 'bold', color: '#0984e3', textTransform: 'uppercase' }}>Already set up ({tz.replace(/_/g, ' ')})</p>
+                    {rows.map((r, i) => (
+                      <p key={i} style={{ margin: '0 0 4px 0', fontSize: '14px', color: '#2d3436' }}>
+                        • <strong>{r.day} {r.time}</strong>{r.teacherName ? ` · ${r.teacherName}` : ''} · {r.minutes} min
+                        <span style={{ color: '#777' }}> · next {r.first.toLocaleDateString('en-US', { timeZone: tz, month: 'short', day: 'numeric' })}</span>
+                      </p>
+                    ))}
+                    <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#777' }}>{profileClasses.length} class(es) in the next 30 days. The form below <strong>adds more</strong>; it never shows what is already there.</p>
+                  </div>
+                );
+              })()}
               <WeeklyClassesForm value={profileWeekly} onChange={setProfileWeekly} teachers={allTeachers} timeZone={selectedStudent.timezone || 'America/New_York'} />
               {profileWeekly.teacherId && (
                 <button type="button" disabled={isSettingUp} onClick={async () => {
@@ -1025,6 +1068,7 @@ function UserList() {
                     const out = await saveWeeklyClasses(API_URL, selectedStudent._id, profileWeekly, selectedStudent.timezone || 'America/New_York');
                     alert(out.message);
                     setProfileWeekly(emptyWeekly());
+                    loadProfileClasses(selectedStudent._id);
                     fetchUsers();
                   } catch (err) { alert(`❌ ${err.response?.data?.message || 'Could not create the classes.'}`); }
                   finally { setIsSettingUp(false); }
@@ -1345,7 +1389,7 @@ function UserList() {
           apiUrl={API_URL}
           studentId={manageStudentId}
           onClose={() => setManageStudentId(null)}
-          onChanged={() => { fetchUsers(); if (isWalletOpen && selectedStudent && selectedStudent._id === manageStudentId) { loadClassChanges(manageStudentId); loadCycle(manageStudentId); } }}
+          onChanged={() => { fetchUsers(); if (isWalletOpen && selectedStudent && selectedStudent._id === manageStudentId) { loadClassChanges(manageStudentId); loadCycle(manageStudentId); loadProfileClasses(manageStudentId); } }}
         />
       )}
 
