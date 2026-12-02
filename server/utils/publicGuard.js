@@ -14,7 +14,8 @@
 
 // --- 1. how many requests one internet address may send -----------------------------------------
 const WINDOW_MS = 60 * 60 * 1000; // one hour
-const MAX_PER_WINDOW = 5;         // a real parent needs 1; 5 leaves room for mistakes and retries
+const MAX_PER_WINDOW = 15;        // 2 Dec: 5 blocked real testing after a few tries, and a family on a
+                                  // shared connection could hit it too. 15 still stops a flood.
 const MAX_READS_PER_WINDOW = 60;  // 🎁 W2 Phase B: just LOOKING at the free times writes nothing
 const hits = new Map();           // "which door|internet address" -> [times of its recent requests]
 
