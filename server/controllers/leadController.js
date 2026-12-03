@@ -1,6 +1,6 @@
 const asyncHandler = require('express-async-handler');
 const Lead = require('../models/Lead');
-const { sendMessage } = require('../utils/whatsappBot'); // Your existing MacroDroid bot!
+const { queueMessages } = require('../utils/whatsappBot'); // Your existing MacroDroid bot!
 
 // 🚨 W2 Phase A: the new-trial alert goes to the ADMIN GROUP, the same target the rest of the LMS
 // uses (it used to be one hard-coded personal number, so only one phone saw a new family arrive).
@@ -67,9 +67,6 @@ const captureTrialLead = asyncHandler(async (req, res) => {
   // 3. ✨ AUTOMATION: Send the immediate WhatsApp Welcome Message
   const welcomeDraft = `السلام عليكم / Assalamu Alaikum ${fullName}! ✨\n\nWelcome to Learn With Ayman! We have successfully received your request for a Free Trial class.\n\nOur admin team is currently reviewing your preferred subjects and will reach out shortly to schedule your session.\n\nIf you have any immediate questions, feel free to reply to this message! 📚\n\nWarm regards,\n*Learn With Ayman Support Team*`;
   
-  // Fire the MacroDroid webhook
-  await sendMessage(whatsappNumber, welcomeDraft);
-
   // 4. Alert the Admin (You)
   const referralLine = referral && String(referral).trim() ? `\n*Told about us by:* ${String(referral).trim()}` : '';
   // 👥 W6-G: a group request needs the age, the level and the times to place the child in a group.
@@ -77,7 +74,14 @@ const captureTrialLead = asyncHandler(async (req, res) => {
     ? `\n*Wants:* a GROUP class${studentAge ? ` · age ${String(studentAge).trim()}` : ''}${level ? `\n*Level:* ${level}` : ''}${times ? `\n*Times that suit them:* ${times}` : ''}`
     : (kind === 'not sure' ? '\n*Wants:* not sure yet (asked us to advise)' : '');
   const adminAlert = `🚨 *New Trial Request!*\n\n*Name:* ${fullName}\n*Phone:* ${whatsappNumber}\n*Subjects:* ${subjects.join(', ') || 'not said'}${groupLines}${referralLine}\n\nPlease check the dashboard to schedule them.`;
-  await sendMessage(ADMIN_GROUP_TARGET, adminAlert);
+  // 🚀 3 Dec: both messages go into the queue and we answer the website at once. Waiting for the
+  // phone used to hold this reply for about 20 seconds (longer when the queue was busy), so the
+  // family sat on "Sending your request..." and thought the form was broken. The messages
+  // themselves are unchanged: same order, same 20-second gap, same durable copies.
+  await queueMessages([
+    { to: whatsappNumber, text: welcomeDraft },
+    { to: ADMIN_GROUP_TARGET, text: adminAlert }
+  ]);
 
   res.status(201).json({ message: 'Lead captured and welcome message sent!', lead: newLead });
 });

@@ -144,27 +144,58 @@ const enqueue = ({ remoteJid, text, urgent, logId, resolve = () => {}, retried =
     processQueue();
 };
 
+// ✅ THE FIX: Add a double newline at the end of the text to isolate links
+// This prevents the word "message" or other Android clipboard artifacts from corrupting the URL.
+// 3 Dec: pulled out of sendMessage so queueMessages below prepares a message in EXACTLY the same
+// way. If these two ever drifted apart, a message would be urgent down one road and not the other.
+const safeTextOf = (text) => (text || '').trim() + '\n\n';
+const isUrgentText = (safeText) => safeText.includes('Late') || safeText.includes('Absent') || safeText.includes('Reminder') || safeText.includes('Alert');
+
+// 📨 Step 14: save a durable copy BEFORE anything is attempted, so a restart while this is
+// still waiting in line never loses it silently.
+const saveDurableCopy = async (remoteJid, safeText, isUrgent) => {
+    try {
+        const saved = await QueuedMessage.create({ recipient: remoteJid || 'Unknown', messageBody: safeText, urgent: isUrgent, status: 'pending' });
+        return saved._id;
+    } catch (dbError) {
+        console.error('📨 Could not save the durable queue copy:', dbError.message);
+        return null;
+    }
+};
+
 // ✨ VIP PRIORITY QUEUE SYSTEM (Funnels ALL messages universally)
 const sendMessage = (remoteJid, text) => {
     return new Promise(async (resolve) => {
-        // ✅ THE FIX: Add a double newline at the end of the text to isolate links
-        // This prevents the word "message" or other Android clipboard artifacts from corrupting the URL.
-        const safeText = (text || '').trim() + '\n\n';
-
-        const isUrgent = safeText.includes('Late') || safeText.includes('Absent') || safeText.includes('Reminder') || safeText.includes('Alert');
-
-        // 📨 Step 14: save a durable copy BEFORE anything is attempted, so a restart while this is
-        // still waiting in line never loses it silently.
-        let logId = null;
-        try {
-            const saved = await QueuedMessage.create({ recipient: remoteJid || 'Unknown', messageBody: safeText, urgent: isUrgent, status: 'pending' });
-            logId = saved._id;
-        } catch (dbError) {
-            console.error('📨 Could not save the durable queue copy:', dbError.message);
-        }
+        const safeText = safeTextOf(text);
+        const isUrgent = isUrgentText(safeText);
+        const logId = await saveDurableCopy(remoteJid, safeText, isUrgent);
 
         enqueue({ remoteJid, text: safeText, urgent: isUrgent, logId, resolve });
     });
+};
+
+// 🚀 3 Dec: PUT SEVERAL MESSAGES IN THE QUEUE AND COME STRAIGHT BACK.
+// sendMessage() only resolves once the phone has ACTUALLY sent, and the queue keeps a 20-second
+// gap, so a controller that awaits three messages makes the person on the website wait about 40
+// seconds for its answer - and far longer if the queue is already busy with class reminders, in
+// which case the page gives up and tells a family their booking failed when it did not.
+// This saves the durable copy of EVERY message first, in the order given, then puts them all in
+// the queue and returns. Awaiting it costs a few database inserts, not a single phone send.
+// The phone still sends them one at a time, 20 seconds apart, and urgent messages still jump the
+// queue, exactly as before. Nothing about the queue itself is changed.
+const queueMessages = async (list) => {
+    for (const item of (list || [])) {
+        if (!item) continue;
+        if (!item.text) { console.error('📨 queueMessages: a message with no text was skipped.'); continue; }
+        // A missing target (e.g. a teacher with no group link) is NOT skipped quietly: it goes
+        // through exactly as sendMessage sent it before, so it still appears as ❌ FAILED in the
+        // Bot Message Log. A teacher who was never told must be visible, not silently dropped.
+        if (!item.to) console.error('📨 queueMessages: a message has no target - it will be recorded as FAILED.');
+        const safeText = safeTextOf(item.text);
+        const isUrgent = isUrgentText(safeText);
+        const logId = await saveDurableCopy(item.to, safeText, isUrgent);
+        enqueue({ remoteJid: item.to, text: safeText, urgent: isUrgent, logId });
+    }
 };
 
 // ↩️ STEP 31 (28 Nov): messages of an admin action (postpone, cancel, book, credit, pause) wait HOLD_MS before they
@@ -262,4 +293,4 @@ const client = {
     }
 };
 
-module.exports = { client, sendMessage, sendMessageHeld, cancelHeld, HOLD_MS }; // ↩️ Step 31: held messages
+module.exports = { client, sendMessage, sendMessageHeld, cancelHeld, HOLD_MS, queueMessages }; // ↩️ Step 31: held messages · 🚀 3 Dec: queueMessages

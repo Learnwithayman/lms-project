@@ -23,7 +23,7 @@ const asyncHandler = require('express-async-handler');
 const User = require('../models/User');
 const Lead = require('../models/Lead');
 const A = require('../utils/availability');
-const { sendMessage } = require('../utils/whatsappBot');
+const { queueMessages } = require('../utils/whatsappBot');
 
 const TRIAL_MIN = 30;           // Ayman's decision 26 Nov: the free trial class is 30 minutes
 const MAX_TIMES = 300;          // more than this is a wall of buttons nobody reads
@@ -229,22 +229,29 @@ const bookTrial = asyncHandler(async (req, res) => {
   const familyTime = A.fmtTime(when, tz);
   const cairoTime = A.fmtTime(when, A.CAIRO_TZ);
 
-  await sendMessage(lead.whatsappNumber,
-    `السلام عليكم / Assalamu Alaikum *${childName}* 🌿\n\n✅ Your *free trial class* is booked!\n\n` +
-    `👤 *Teacher:* ${teacher.name}\n🗓️ *When:* ${familyTime} (your time)\n⏱️ *Length:* ${TRIAL_MIN} minutes\n\n` +
-    `We will send you the joining link before the class, Insha'Allah.\nIf this time does not suit you any more, just reply to this message.\n\n` +
-    `*Learn With Ayman Admin Team* 💚`);
+  // 🚀 3 Dec: all three go into the queue and the family is told at once. Waiting for the phone
+  // used to hold this reply for about 40 seconds - and much longer when class reminders were
+  // already in the queue, in which case the page gave up and told the family their booking had
+  // failed, even though the class was already on the calendar. Same messages, same order, same
+  // 20-second gap; only the waiting is gone.
+  await queueMessages([
+    { to: lead.whatsappNumber, text:
+      `السلام عليكم / Assalamu Alaikum *${childName}* 🌿\n\n✅ Your *free trial class* is booked!\n\n` +
+      `👤 *Teacher:* ${teacher.name}\n🗓️ *When:* ${familyTime} (your time)\n⏱️ *Length:* ${TRIAL_MIN} minutes\n\n` +
+      `We will send you the joining link before the class, Insha'Allah.\nIf this time does not suit you any more, just reply to this message.\n\n` +
+      `*Learn With Ayman Admin Team* 💚` },
 
-  await sendMessage(teacher.teacherGroupId,
-    `السلام عليكم ${teacher.name},\n\n🎁 A *free trial class* has been booked with you from the website:\n\n` +
-    `👤 *Student:* ${childName}\n🗓️ *${cairoTime} Cairo*\n⏱️ ${TRIAL_MIN} minutes\n\n` +
-    `It is on the calendar now. Please be ready a few minutes early.`);
+    { to: teacher.teacherGroupId, text:
+      `السلام عليكم ${teacher.name},\n\n🎁 A *free trial class* has been booked with you from the website:\n\n` +
+      `👤 *Student:* ${childName}\n🗓️ *${cairoTime} Cairo*\n⏱️ ${TRIAL_MIN} minutes\n\n` +
+      `It is on the calendar now. Please be ready a few minutes early.` },
 
-  await sendMessage(ADMIN_GROUP_TARGET,
-    `🎁 *Free trial BOOKED from the website*\n\n*Student:* ${childName}\n*Phone:* ${lead.whatsappNumber}\n` +
-    `*Teacher:* ${teacher.name}\n*When:* ${cairoTime} Cairo (${familyTime} family time)\n` +
-    `*Asked for:* ${gender} teacher\n${lead.referral ? `*Told about us by:* ${lead.referral}\n` : ''}` +
-    `\nThe class is on the calendar. The family and the teacher have both been told.`);
+    { to: ADMIN_GROUP_TARGET, text:
+      `🎁 *Free trial BOOKED from the website*\n\n*Student:* ${childName}\n*Phone:* ${lead.whatsappNumber}\n` +
+      `*Teacher:* ${teacher.name}\n*When:* ${cairoTime} Cairo (${familyTime} family time)\n` +
+      `*Asked for:* ${gender} teacher\n${lead.referral ? `*Told about us by:* ${lead.referral}\n` : ''}` +
+      `\nThe class is on the calendar. The family and the teacher have both been told.` }
+  ]);
 
   res.status(201).json({
     message: `Your free trial is booked with ${teacher.name} on ${familyTime}.`,
