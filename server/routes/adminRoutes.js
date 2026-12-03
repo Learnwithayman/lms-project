@@ -14,6 +14,7 @@ const { getReminderPreview } = require('../controllers/reportDutyController'); /
 const { previewGroupIds, applyGroupIds, checkGroupIds } = require('../controllers/groupIdController'); // 🔄 Step 8: switch to new IDs
 const { getRecipients, setTeacherActive, sendTeachers, sendStudents } = require('../controllers/broadcastController'); // 📣 Step 9: send updates
 const { getSyncStatus, previewSync, applySync, setDailySync } = require('../controllers/paypalSyncController'); // 💳 Step 17: PayPal cycles
+const { getLeads, setLeadStatus, deleteLead } = require('../controllers/leadAdminController'); // 📝 Enrollments: the website form submissions
 const { protect, admin } = require('../middleware/authMiddleware');
 
 // All routes here are protected (Must be Logged In + Must be Admin)
@@ -61,5 +62,10 @@ router.get('/paypal-sync/status', protect, admin, getSyncStatus);
 router.get('/paypal-sync/preview', protect, admin, previewSync);
 router.post('/paypal-sync/apply', protect, admin, applySync);
 router.put('/paypal-sync/daily', protect, admin, setDailySync);
+
+// 📝 Enrollments (3 Dec): read every website form submission, set its status, delete one.
+router.get('/leads', protect, admin, getLeads);
+router.put('/leads/:id/status', protect, admin, setLeadStatus);
+router.delete('/leads/:id', protect, admin, deleteLead);
 
 module.exports = router;

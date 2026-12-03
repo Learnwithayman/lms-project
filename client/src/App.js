@@ -10,6 +10,7 @@ import AdminSchedule from './pages/AdminSchedule';
 import ProgressHistory from './pages/ProgressHistory'; // ✨ Updated to match the component we built
 import AdminPayroll from './pages/AdminPayroll'; 
 import AdminGroups from './pages/AdminGroups'; // 👥 Step 13: group courses
+import AdminEnrollments from './pages/AdminEnrollments'; // 📝 the website form submissions
 
 function App() {
   return (
@@ -24,6 +25,7 @@ function App() {
         <Route path="/all-classes" element={<AdminSchedule />} /> 
         <Route path="/admin-payroll" element={<AdminPayroll />} /> 
         <Route path="/admin-groups" element={<AdminGroups />} /> {/* 👥 Step 13 */}
+        <Route path="/enrollments" element={<AdminEnrollments />} /> {/* 📝 website form submissions */}
         <Route path="/progress" element={<ProgressHistory />} /> {/* ✨ New Parent Hub Route */}
       </Routes>
     </Router>

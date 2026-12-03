@@ -705,6 +705,10 @@ function AdminDashboard() {
         <button onClick={() => navigate('/admin-groups')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#00b894', color: 'white', fontWeight: 'bold', border: 'none'}}>
           👥 Group Courses
         </button>
+        {/* 📝 3 Dec: every free-trial form submission from the website, with everything the family typed */}
+        <button onClick={() => navigate('/enrollments')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#e17055', color: 'white', fontWeight: 'bold', border: 'none'}}>
+          📝 Enrollments
+        </button>
         {/* 🛠️ STEP 11b: open the Manage window for ANY student (not only those with a class today) */}
         <button onClick={() => { setManageSearch(''); setManagePickerOpen(true); }} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#0984e3', color: 'white', fontWeight: 'bold', border: 'none'}}>
           🛠️ Manage a student
