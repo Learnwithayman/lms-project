@@ -17,6 +17,7 @@ require('./utils/rescheduleCrons'); // 🗓️ Monday schedule check (10 AM Cair
 require('./utils/groupIds').loadSwitchFlag(); // 🔄 Step 8: old group IDs are understood until "Switch to new IDs" is applied
 require('./utils/paypalSyncCron'); // 💳 Step 17: daily PayPal cycles sync (9 AM Cairo), only when switched on in the admin panel
 require('./utils/billingAlerts'); // 📦🧾 Step 18: "package finished" (9:15 AM Cairo daily) + after-pay invoice reminder (26th, 9:30 AM Cairo)
+require('./utils/owner/ownerCron'); // 💼 Item 10: Owner Dashboard daily job (9:40 AM Cairo: recurring expenses + PayPal income, read-only); does nothing until an owner account exists
 
 // 💰 Turn on the new Monthly Payroll Robotic Accountant
 const { startPayrollCron } = require('./utils/payrollCron');
@@ -71,6 +72,7 @@ app.use('/api/paypal', require('./routes/paypalRoutes')); // 💳 PayPal webhook
 app.use('/api/progress', require('./routes/progressRoutes')); // Progress Hub Sprint Routes
 app.use('/api/student', require('./routes/studentRoutes')); 
 app.use('/api/groups', require('./routes/groupRoutes')); // 👥 Step 13: group courses
+app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)
 
 // 🚀 FIXED: Added '0.0.0.0' to explicitly open the port for Render!
 app.listen(port, '0.0.0.0', () => console.log(`Server started on port ${port}`));

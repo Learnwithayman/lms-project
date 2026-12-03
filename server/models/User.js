@@ -22,7 +22,7 @@ const userSchema = mongoose.Schema(
     password: { type: String, required: true },
     role: {
       type: String,
-      enum: ['student', 'teacher', 'admin'],
+      enum: ['student', 'teacher', 'admin', 'owner'], // 💼 Item 10: 'owner' = the separate owner account (Owner Dashboard only)
       default: 'student',
     },
     

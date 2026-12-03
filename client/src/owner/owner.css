@@ -1,0 +1,1261 @@
+/* 💼 Item 10 (3 Dec 2026): OWNER PAGE styles (dark private-wealth design from the brief).
+   Everything is inside .lwa-owner, so nothing here touches the rest of the LMS. The website's shared styles in
+   App.css (light background, the button hover jump, input sizes, table and .card styles) are switched off inside
+   .lwa-owner below. Class names start with "ow-" so they never meet the LMS's own (.card, .modal-..., .badge).
+   Fonts (P2-1, Ayman chose A on 3 Dec): kept in ./fonts, free SIL Open Font License (OFL-*.txt next to them),
+   so the owner page never calls Google. */
+
+@font-face {
+  font-family: 'Hanken Grotesk';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/HankenGrotesk-latin-400-700.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/InstrumentSerif-latin-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/InstrumentSerif-latin-400-italic.woff2') format('woff2');
+}
+
+.lwa-owner {
+  --ow-bg: #07090B;
+  --ow-panel: #0D1114;
+  --ow-panel-2: #141A1F;
+  --ow-line: #1F272D;
+  --ow-text: #F5F7F6;
+  --ow-muted: #8A9690;
+  --ow-emerald: #14B87A;
+  --ow-gold: #C9A24B;
+  --ow-gold-light: #E2C97E;
+  --ow-red: #E5675F; /* the one warning colour (suggested in the plan, approved with "start coding" on 3 Dec) */
+  --ow-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --ow-sans: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+
+  min-height: 100vh;
+  background: var(--ow-bg);
+  color: var(--ow-text);
+  font-family: var(--ow-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.lwa-owner *,
+.lwa-owner *::before,
+.lwa-owner *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- the LMS's shared styles, switched off in here ---------- */
+.lwa-owner h1,
+.lwa-owner h2,
+.lwa-owner h3,
+.lwa-owner h4 {
+  color: var(--ow-text);
+  font-family: var(--ow-serif);
+  font-weight: 400;
+  letter-spacing: 0.005em;
+  margin: 0;
+}
+
+.lwa-owner p {
+  margin: 0;
+}
+
+.lwa-owner a {
+  color: var(--ow-gold-light);
+}
+
+.lwa-owner button {
+  font-family: var(--ow-sans);
+  border-radius: 10px;
+  box-shadow: none;
+  transform: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.lwa-owner button:hover,
+.lwa-owner button:active {
+  transform: none;
+  box-shadow: none;
+}
+
+.lwa-owner input,
+.lwa-owner select,
+.lwa-owner textarea {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--ow-bg);
+  color: var(--ow-text);
+  border: 1px solid var(--ow-line);
+  border-radius: 10px;
+  font-family: var(--ow-sans);
+  font-size: 15px;
+  line-height: 1.4;
+  box-shadow: none;
+}
+
+.lwa-owner textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+
+.lwa-owner input:focus,
+.lwa-owner select:focus,
+.lwa-owner textarea:focus {
+  outline: none;
+  border-color: var(--ow-gold);
+  box-shadow: 0 0 0 3px rgba(201, 162, 75, 0.18);
+}
+
+.lwa-owner input::placeholder,
+.lwa-owner textarea::placeholder {
+  color: #5C6862;
+}
+
+.lwa-owner input[type='checkbox'],
+.lwa-owner input[type='radio'] {
+  width: auto;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--ow-gold);
+  box-shadow: none;
+}
+
+.lwa-owner input:disabled,
+.lwa-owner select:disabled,
+.lwa-owner textarea:disabled {
+  opacity: 0.55;
+}
+
+.lwa-owner table {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
+  box-shadow: none;
+}
+
+.lwa-owner th {
+  background: transparent;
+  color: var(--ow-muted);
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--ow-line);
+}
+
+.lwa-owner td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--ow-line);
+  vertical-align: top;
+}
+
+.lwa-owner tr:last-child td {
+  border-bottom: none;
+}
+
+.lwa-owner tr:hover {
+  background: transparent;
+}
+
+.lwa-owner tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.lwa-owner :focus-visible {
+  outline: 2px solid var(--ow-gold-light);
+  outline-offset: 2px;
+}
+
+/* ---------- text and numbers ---------- */
+.ow-num {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+  white-space: nowrap;
+}
+
+.ow-muted {
+  color: var(--ow-muted);
+}
+
+.ow-green {
+  color: var(--ow-emerald);
+}
+
+.ow-gold {
+  color: var(--ow-gold-light);
+}
+
+.ow-red {
+  color: var(--ow-red);
+}
+
+.ow-small {
+  font-size: 13px;
+}
+
+.ow-eyebrow {
+  color: var(--ow-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ow-serif {
+  font-family: var(--ow-serif);
+  font-weight: 400;
+}
+
+/* ---------- page frame ---------- */
+.ow-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(7, 9, 11, 0.9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--ow-line);
+}
+
+.ow-topbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 14px 24px 0;
+}
+
+.ow-topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ow-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ow-brand-name {
+  font-family: var(--ow-serif);
+  font-size: 22px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.ow-brand-tag {
+  color: var(--ow-gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.ow-topbar-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--ow-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ow-monthpick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--ow-panel);
+  border: 1px solid var(--ow-line);
+  border-radius: 12px;
+  padding: 3px;
+}
+
+.ow-monthpick button {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ow-text);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ow-monthpick button:hover:not(:disabled) {
+  background: var(--ow-panel-2);
+}
+
+.ow-monthpick button:disabled {
+  color: #3A4540;
+  cursor: default;
+}
+
+.ow-monthpick-label {
+  min-width: 128px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ow-nav {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ow-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.ow-nav button {
+  flex: none;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ow-muted);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 12px 12px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.ow-nav button:hover {
+  color: var(--ow-text);
+}
+
+.ow-nav button.is-active {
+  color: var(--ow-text);
+  border-bottom-color: var(--ow-gold);
+}
+
+.ow-main {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 24px 96px;
+}
+
+.ow-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+
+.ow-page-title {
+  font-size: 40px;
+  line-height: 1.05;
+}
+
+.ow-page-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ---------- building blocks ---------- */
+.ow-grid {
+  display: grid;
+  gap: 16px;
+}
+
+/* space between the blocks of a screen (not inside a row of cards, and never on a dialog) */
+.ow-main > * + *:not(.ow-overlay) {
+  margin-top: 16px;
+}
+
+.ow-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ow-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ow-card {
+  background: var(--ow-panel);
+  border: 1px solid var(--ow-line);
+  border-radius: 16px;
+  padding: 20px 22px;
+  min-width: 0;
+}
+
+.ow-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ow-card-title {
+  font-family: var(--ow-sans) !important;
+  color: var(--ow-muted) !important;
+  font-size: 12px;
+  font-weight: 600 !important;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ow-stat-label {
+  color: var(--ow-muted);
+  font-size: 13px;
+}
+
+.ow-stat-value {
+  font-family: var(--ow-serif);
+  font-size: 44px;
+  line-height: 1.05;
+  margin-top: 6px;
+  font-variant-numeric: lining-nums;
+  white-space: nowrap;
+}
+
+.ow-stat-sub {
+  color: var(--ow-muted);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.ow-stat.is-gold {
+  background: linear-gradient(160deg, rgba(201, 162, 75, 0.12), rgba(201, 162, 75, 0) 55%), var(--ow-panel);
+  border-color: rgba(201, 162, 75, 0.35);
+}
+
+.ow-rows {
+  display: grid;
+}
+
+.ow-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--ow-line);
+}
+
+.ow-row:last-child {
+  border-bottom: none;
+}
+
+.ow-row-label {
+  color: var(--ow-muted);
+  min-width: 0;
+}
+
+.ow-row-label small {
+  display: block;
+  font-size: 12px;
+  color: #66736C;
+}
+
+.ow-row-value {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.ow-row.is-total {
+  border-top: 1px solid var(--ow-line);
+  border-bottom: none;
+  margin-top: 4px;
+  padding-top: 12px;
+}
+
+.ow-row.is-total .ow-row-label {
+  color: var(--ow-text);
+  font-weight: 600;
+}
+
+.ow-row.is-total .ow-row-value {
+  font-weight: 700;
+}
+
+.ow-empty {
+  color: var(--ow-muted);
+  font-size: 14px;
+  padding: 6px 0;
+}
+
+.ow-table-wrap {
+  overflow-x: auto;
+  margin: 0 -12px;
+}
+
+.ow-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+  white-space: nowrap;
+}
+
+/* ---------- buttons ---------- */
+.ow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--ow-line);
+  background: var(--ow-panel-2);
+  color: var(--ow-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ow-btn:hover:not(:disabled) {
+  border-color: #33403A;
+  background: #18202A;
+}
+
+.ow-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ow-btn-primary {
+  background: var(--ow-gold);
+  border-color: var(--ow-gold);
+  color: #07090B;
+}
+
+.ow-btn-primary:hover:not(:disabled) {
+  background: var(--ow-gold-light);
+  border-color: var(--ow-gold-light);
+}
+
+.ow-btn-ghost {
+  background: transparent;
+}
+
+.ow-btn-danger {
+  background: transparent;
+  border-color: rgba(229, 103, 95, 0.45);
+  color: var(--ow-red);
+}
+
+.ow-btn-danger:hover:not(:disabled) {
+  background: rgba(229, 103, 95, 0.1);
+  border-color: var(--ow-red);
+}
+
+.ow-btn-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--ow-gold-light);
+  font-weight: 600;
+}
+
+.ow-btn-link:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.ow-btn-block {
+  width: 100%;
+}
+
+/* ---------- forms ---------- */
+.ow-form {
+  display: grid;
+  gap: 14px;
+}
+
+.ow-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ow-field-label {
+  color: var(--ow-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ow-field-hint {
+  color: #66736C;
+  font-size: 12px;
+}
+
+.ow-field-error {
+  color: var(--ow-red);
+  font-size: 13px;
+}
+
+.ow-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ow-check input {
+  margin-top: 3px !important;
+}
+
+.ow-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ---------- notes, chips, messages ---------- */
+.ow-notices {
+  display: grid;
+  gap: 8px;
+}
+
+.ow-notice {
+  border: 1px solid var(--ow-line);
+  border-left: 3px solid var(--ow-gold);
+  background: var(--ow-panel);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.ow-notice-red {
+  border-left-color: var(--ow-red);
+}
+
+.ow-notice-green {
+  border-left-color: var(--ow-emerald);
+}
+
+.ow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ow-line);
+  color: var(--ow-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ow-chip-gold {
+  color: var(--ow-gold-light);
+  border-color: rgba(201, 162, 75, 0.4);
+}
+
+.ow-chip-green {
+  color: var(--ow-emerald);
+  border-color: rgba(20, 184, 122, 0.4);
+}
+
+.ow-chip-red {
+  color: var(--ow-red);
+  border-color: rgba(229, 103, 95, 0.45);
+}
+
+.ow-loading {
+  color: var(--ow-muted);
+  padding: 48px 0;
+  text-align: center;
+}
+
+.ow-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 1100;
+  background: var(--ow-panel-2);
+  border: 1px solid rgba(20, 184, 122, 0.5);
+  color: var(--ow-text);
+  border-radius: 12px;
+  padding: 10px 18px;
+  font-size: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.ow-idle {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--ow-panel-2);
+  border: 1px solid var(--ow-gold);
+  border-radius: 14px;
+  padding: 12px 14px 12px 18px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  max-width: calc(100% - 32px);
+}
+
+/* ---------- dialogs ---------- */
+.ow-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(3, 4, 5, 0.72);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ow-dialog {
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  background: var(--ow-panel);
+  border: 1px solid var(--ow-line);
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.ow-dialog-title {
+  font-size: 28px;
+  line-height: 1.1;
+  margin-bottom: 16px !important;
+}
+
+.ow-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+
+/* ---------- login ---------- */
+.ow-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+  background:
+    radial-gradient(900px 520px at 0% -10%, rgba(20, 184, 122, 0.07), transparent 60%),
+    radial-gradient(800px 480px at 105% 0%, rgba(201, 162, 75, 0.09), transparent 60%),
+    var(--ow-bg);
+}
+
+.ow-login-box {
+  width: 100%;
+  max-width: 420px;
+}
+
+.ow-login-head {
+  text-align: center;
+  margin-bottom: 26px;
+}
+
+.ow-login-title {
+  font-size: 52px;
+  line-height: 1;
+  margin-top: 10px !important;
+}
+
+.ow-login-title em {
+  color: var(--ow-gold-light);
+}
+
+.ow-login .ow-card {
+  padding: 26px;
+}
+
+.ow-code-input {
+  font-size: 26px !important;
+  letter-spacing: 0.35em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ow-login-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+/* ---------- overview ---------- */
+.ow-flow {
+  display: grid;
+  gap: 2px;
+}
+
+.ow-closed-band {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ---------- charts (Overview) ---------- */
+.ow-chart {
+  width: 100%;
+  min-width: 0;
+}
+
+.ow-chart .recharts-cartesian-axis-tick-value {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.ow-chart .recharts-surface:focus,
+.ow-chart .recharts-wrapper:focus {
+  outline: none;
+}
+
+.ow-chart .recharts-surface:focus-visible {
+  outline: 2px solid var(--ow-gold-light);
+  outline-offset: 2px;
+}
+
+.ow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 10px;
+  color: var(--ow-muted);
+  font-size: 13px;
+}
+
+.ow-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ow-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.ow-legend-line {
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+}
+
+.ow-chart-tip {
+  background: var(--ow-panel-2);
+  border: 1px solid var(--ow-line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  min-width: 190px;
+}
+
+.ow-chart-tip-title {
+  color: var(--ow-muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.ow-chart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.ow-chart-key {
+  flex: none;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+}
+
+/* ---------- screens ---------- */
+.ow-cols-3-1 {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+/* Three small totals (Payroll): side by side until the phone layout */
+.ow-stats-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* A form in a half-width card (Settings): its fields go one under the other until the screen is wide enough */
+@media (max-width: 1000px) {
+  .ow-form-half .ow-form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ow-card-gold {
+  border-color: rgba(201, 162, 75, 0.35);
+}
+
+.ow-list {
+  display: grid;
+}
+
+.ow-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ow-line);
+}
+
+.ow-item:first-child {
+  padding-top: 2px;
+}
+
+.ow-item:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.ow-item-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ow-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ow-item-amount {
+  display: grid;
+  justify-items: end;
+  margin-right: 4px;
+}
+
+.ow-paid-line {
+  color: var(--ow-text);
+}
+
+.ow-cell-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ow-cell-actions .ow-btn + .ow-btn {
+  margin-left: 8px;
+}
+
+.ow-table td.ow-nowrap {
+  white-space: nowrap;
+}
+
+.ow-table td .ow-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.ow-table td .ow-btn-link {
+  padding: 0;
+}
+
+.ow-voided td {
+  color: var(--ow-muted);
+}
+
+.ow-voided td.num {
+  text-decoration: line-through;
+}
+
+.ow-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ow-choice button {
+  padding: 8px 14px;
+  border: 1px solid var(--ow-line);
+  background: var(--ow-bg);
+  color: var(--ow-muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ow-choice button:hover:not(:disabled):not(.is-on) {
+  color: var(--ow-text);
+  border-color: #33403A;
+}
+
+.ow-choice button.is-on,
+.ow-choice button.is-on:hover {
+  color: var(--ow-gold-light);
+  border-color: var(--ow-gold);
+  background: rgba(201, 162, 75, 0.1);
+}
+
+.ow-choice-wide button {
+  flex: 1 1 0;
+  padding: 11px 14px;
+}
+
+.ow-choice-other {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ow-choice-other input {
+  width: 90px;
+}
+
+.ow-keepget {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 12px 14px;
+  border: 1px solid var(--ow-line);
+  border-radius: 10px;
+  background: var(--ow-bg);
+  font-weight: 600;
+}
+
+.ow-sort-summary {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--ow-bg);
+  border: 1px solid var(--ow-line);
+}
+
+.ow-cat-list {
+  display: grid;
+  gap: 8px;
+}
+
+.ow-cat {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ow-cat input {
+  flex: 1 1 auto;
+}
+
+.ow-log {
+  display: grid;
+}
+
+.ow-log-row {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--ow-line);
+}
+
+.ow-log-row:last-child {
+  border-bottom: none;
+}
+
+.ow-log-time {
+  color: var(--ow-muted);
+  font-size: 13px;
+  padding-top: 3px;
+}
+
+.ow-log-what {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ow-log-ip {
+  padding-top: 3px;
+}
+
+.ow-toast.is-red {
+  border-color: rgba(229, 103, 95, 0.6);
+}
+
+/* ---------- phone ---------- */
+@media (max-width: 900px) {
+  .ow-cols-3,
+  .ow-cols-3-1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ow-stat-value {
+    font-size: 38px;
+  }
+}
+
+@media (max-width: 720px) {
+  .ow-cols-2,
+  .ow-stats-3,
+  .ow-form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ow-topbar-inner {
+    padding: 12px 16px 0;
+  }
+
+  .ow-topbar-row {
+    flex-wrap: wrap;
+  }
+
+  .ow-topbar-side .ow-sync {
+    display: none;
+  }
+
+  .ow-monthpick {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ow-main {
+    padding: 20px 16px 96px;
+  }
+
+  .ow-page-title {
+    font-size: 32px;
+  }
+
+  .ow-card {
+    padding: 16px;
+  }
+
+  .ow-idle {
+    left: 16px;
+    right: 16px;
+    transform: none;
+    max-width: none;
+    flex-wrap: wrap;
+  }
+
+  /* tables become cards: one card per row, each value with its column name */
+  .ow-table-wrap {
+    margin: 0;
+    overflow: visible;
+  }
+
+  .ow-table.ow-stack thead {
+    display: none;
+  }
+
+  .ow-table.ow-stack,
+  .ow-table.ow-stack tbody,
+  .ow-table.ow-stack tr,
+  .ow-table.ow-stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .ow-table.ow-stack tr {
+    background: var(--ow-bg);
+    border: 1px solid var(--ow-line);
+    border-radius: 12px;
+    padding: 6px 14px;
+  }
+
+  .ow-table.ow-stack tr + tr {
+    margin-top: 10px;
+  }
+
+  /* the label on the left; the cell's text, chips and notes stay together on the right */
+  .ow-table.ow-stack td {
+    display: flow-root;
+    padding: 7px 0;
+    border-bottom: 1px dashed var(--ow-line);
+    text-align: right;
+  }
+
+  .ow-table.ow-stack td::before {
+    content: attr(data-label);
+    float: left;
+    margin-right: 16px;
+    color: var(--ow-muted);
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .ow-table.ow-stack td:last-child {
+    border-bottom: none;
+  }
+
+  .ow-table.ow-stack td.ow-cell-actions {
+    padding-top: 10px;
+  }
+
+  .ow-table.ow-stack td.ow-cell-actions:empty {
+    display: none;
+  }
+
+  .ow-table.ow-stack tbody tr:hover td {
+    background: transparent;
+  }
+
+  .ow-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ow-item-actions {
+    justify-content: space-between;
+  }
+
+  .ow-log-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .ow-log-time,
+  .ow-log-ip {
+    padding-top: 0;
+  }
+}

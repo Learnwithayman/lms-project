@@ -31,6 +31,12 @@ const registerUser = asyncHandler(async (req, res) => {
     throw new Error('Please add all fields');
   }
 
+  // 💼 Item 10: an owner account is never created here (only by scripts/createOwner.js)
+  if (String(role || '').trim().toLowerCase() === 'owner') {
+    res.status(403);
+    throw new Error('An owner account cannot be created here.');
+  }
+
   const userExists = await User.findOne({ email });
   if (userExists) {
     res.status(400);
@@ -74,6 +80,11 @@ const loginUser = asyncHandler(async (req, res) => {
   const user = await User.findOne({ email });
 
   if (user && (await bcrypt.compare(password, user.password))) {
+    // 💼 Item 10: the owner account only logs in on the owner page (never a normal 30-day token)
+    if (user.role === 'owner') {
+      res.status(403);
+      throw new Error('This account can only log in on the owner page.');
+    }
     res.json({
       _id: user.id,
       name: user.name,
@@ -96,7 +107,7 @@ const getMe = asyncHandler(async (req, res) => {
 
 // @desc    Get all users (Admin only)
 const getAllUsers = asyncHandler(async (req, res) => {
-  const users = await User.find({});
+  const users = await User.find({ role: { $ne: 'owner' } }); // 💼 Item 10: the owner account is not listed
   res.json(users);
 });
 
@@ -114,6 +125,12 @@ const deleteUser = asyncHandler(async (req, res) => {
   if (!user) {
     res.status(404);
     throw new Error('User not found');
+  }
+
+  // 💼 Item 10: admins cannot delete the owner account
+  if (user.role === 'owner') {
+    res.status(403);
+    throw new Error('The owner account cannot be deleted here.');
   }
 
   await user.deleteOne();
@@ -309,6 +326,16 @@ const updateUserProfile = asyncHandler(async (req, res) => {
   if (!user) {
     res.status(404);
     throw new Error('User not found');
+  }
+
+  // 💼 Item 10: admins cannot change the owner account, and nobody can be made owner here
+  if (user.role === 'owner') {
+    res.status(403);
+    throw new Error('The owner account cannot be changed here.');
+  }
+  if (req.body && req.body.role !== undefined && String(req.body.role).trim().toLowerCase() === 'owner') {
+    res.status(403);
+    throw new Error('Nobody can be made owner here.');
   }
 
   // 🔐 26 Nov: a password from the Edit box is scrambled before saving (it was saved as plain text, so that login failed).

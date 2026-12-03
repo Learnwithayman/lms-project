@@ -37,6 +37,13 @@ const getInvoice = (id) => get(`/v2/invoicing/invoices/${encodeURIComponent(id.t
 // Newest invoices first, 100 per page
 const listInvoices = (page) => get(`/v2/invoicing/invoices?page=${page}&page_size=100&total_required=true`);
 
+// 💼 Item 10 (3 Dec): Transaction search for the Owner Dashboard (gross / fee / net of every payment). Read-only.
+// PayPal allows at most 31 days per call; start / end look like 2026-11-01T00:00:00Z.
+const listTransactions = ({ start, end, page = 1, fields = 'transaction_info,payer_info' }) =>
+  get(`/v1/reporting/transactions?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}&fields=${encodeURIComponent(fields)}&page_size=500&page=${page}`);
+// A token made before "Transaction search" was switched on does not include it: forget the saved token so the next call gets a new one
+const resetToken = () => { cached = { token: null, until: 0 }; };
+
 // Short reason for a PayPal error (no secrets)
 const errorText = (e) => {
   if (e.response) {
@@ -46,4 +53,4 @@ const errorText = (e) => {
   return e.message;
 };
 
-module.exports = { hasKeys, getSubscription, getPlan, getSeries, getInvoice, listInvoices, errorText };
+module.exports = { hasKeys, getSubscription, getPlan, getSeries, getInvoice, listInvoices, errorText, listTransactions, resetToken }; // 💼 Item 10: listTransactions, resetToken

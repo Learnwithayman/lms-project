@@ -51,7 +51,7 @@ const processQueue = async () => {
             await sleep(waitMs);
         }
 
-        const { remoteJid, text, resolve, logId, retried } = messageQueue.shift();
+        const { remoteJid, text, resolve, logId, retried, logText } = messageQueue.shift(); // 🔐 Item 10: logText = what the logs show for a secret message
 
         let cleanTarget = remoteJid ? remoteJid.replace(/@s\.whatsapp\.net/gi, '').replace(/@g\.us/gi, '').trim() : '';
 
@@ -70,7 +70,7 @@ const processQueue = async () => {
             try {
                 await MessageLog.create({
                     recipient: cleanTarget || 'Unknown',
-                    messageBody: text || 'No text provided',
+                    messageBody: logText || text || 'No text provided',
                     status: 'failed',
                     errorMessage: `Aborted by System: '${cleanTarget}' is not a valid web link.`
                 });
@@ -97,7 +97,7 @@ const processQueue = async () => {
             try {
                 await MessageLog.create({
                     recipient: cleanTarget,
-                    messageBody: text,
+                    messageBody: logText || text,
                     status: 'sent'
                 });
             } catch (dbError) {}
@@ -112,13 +112,13 @@ const processQueue = async () => {
             // 🔁 30 Nov: first refusal → try again in 1 minute (the durable copy stays 'pending', so a restart resumes it)
             if (!retried && isRetryable(error)) {
                 console.log(`🔁 Phone service refused (${error.message}). Trying again in ${RETRY_AFTER_MS / 1000}s.`);
-                setTimeout(() => enqueue({ remoteJid, text, urgent: false, logId, resolve, retried: true }), RETRY_AFTER_MS);
+                setTimeout(() => enqueue({ remoteJid, text, urgent: !!logText, logId, resolve, retried: true, logText }), RETRY_AFTER_MS);
                 continue;
             }
             try {
                 await MessageLog.create({
                     recipient: cleanTarget,
-                    messageBody: text || 'No text provided',
+                    messageBody: logText || text || 'No text provided',
                     status: 'failed',
                     errorMessage: `Phone Error: ${error.message}${retried ? ' (also failed when tried again 1 minute later)' : ''}`
                 });
@@ -134,12 +134,12 @@ const processQueue = async () => {
 // Adds one message to the in-memory queue (urgent jumps to the front) and starts the queue.
 // `resolve` may be a no-op when resuming a message left over from before a restart (its original
 // caller is long gone by then).
-const enqueue = ({ remoteJid, text, urgent, logId, resolve = () => {}, retried = false }) => {
+const enqueue = ({ remoteJid, text, urgent, logId, resolve = () => {}, retried = false, logText = null }) => {
     if (urgent) {
         console.log('🚨 URGENT MESSAGE DETECTED: Jumping to the front of the queue.');
-        messageQueue.unshift({ remoteJid, text, resolve, logId, retried });
+        messageQueue.unshift({ remoteJid, text, resolve, logId, retried, logText });
     } else {
-        messageQueue.push({ remoteJid, text, resolve, logId, retried });
+        messageQueue.push({ remoteJid, text, resolve, logId, retried, logText });
     }
     processQueue();
 };
@@ -196,6 +196,16 @@ const queueMessages = async (list) => {
         const logId = await saveDurableCopy(item.to, safeText, isUrgent);
         enqueue({ remoteJid: item.to, text: safeText, urgent: isUrgent, logId });
     }
+};
+
+// 🔐 Item 10 (3 Dec): a SECRET message (owner login codes). It jumps to the FRONT of the queue, it is NOT saved in
+// QueuedMessage (after a restart it is simply gone: a new code can be asked for), and the MessageLog copy shows
+// `logText` instead of the real text, so a code never sits in a log that admins can read. Other messages are unchanged.
+const sendSecretMessage = (remoteJid, text, logText = '🔐 [secret message: text hidden]') => {
+    return new Promise((resolve) => {
+        const safeText = (text || '').trim() + '\n\n';
+        enqueue({ remoteJid, text: safeText, urgent: true, logId: null, resolve, logText: logText || '🔐 [secret message: text hidden]' });
+    });
 };
 
 // ↩️ STEP 31 (28 Nov): messages of an admin action (postpone, cancel, book, credit, pause) wait HOLD_MS before they
@@ -293,4 +303,4 @@ const client = {
     }
 };
 
-module.exports = { client, sendMessage, sendMessageHeld, cancelHeld, HOLD_MS, queueMessages }; // ↩️ Step 31: held messages · 🚀 3 Dec: queueMessages
+module.exports = { client, sendMessage, sendMessageHeld, cancelHeld, HOLD_MS, queueMessages, sendSecretMessage }; // ↩️ Step 31: held messages · 🚀 3 Dec: queueMessages · 🔐 Item 10: secret messages
