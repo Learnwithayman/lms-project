@@ -43,8 +43,10 @@ const teacherChanged = (teacher, studentName, oldTime, change) =>
   `السلام عليكم ${teacher.name},\n\n🔁 Your class with *${studentName}* on *${oldTime} Cairo* has been ${change}.`;
 
 // 10. Monday schedule check
+// 📅 4 Dec: rewritten in Arabic and it now says what a teacher loses by not pressing (free trials, makeups).
+// Both button labels are named on purpose: before any change the button reads "My hours are correct", not "Schedule updated".
 const teacherMondayCheck = (teacher) =>
-  `السلام عليكم ${teacher.name},\n\n🗓️ *Weekly schedule check*\nPlease review your free hours for this week in *🗓️ My Schedule* and press *✅ My hours are correct*.\n\nJazakum Allahu khairan 🌿`;
+  `السلام عليكم ${teacher.name},\n\n🗓️ *تذكير الاثنين: تأكيد المواعيد*\n\nنرجو فتح *🗓️ My Schedule*، والتأكد من صحة ساعاتكم المتاحة في هذا الأسبوع، ثم الضغط على الزر الأخضر:\n✅ *Schedule updated* — أو ✅ *My hours are correct* إن لم يكن هناك أي تعديل.\n\n⚠️ *والأمر مهم:* ينتهي التأكيد كل يوم اثنين، وما لم تؤكدوا ساعاتكم تجاوزكم النظام، فلا تُعرضون على أسرة تحجز حصة تجريبية مجانية، ولا على طالب يحجز حصة تعويض.\n\nجزاكم الله خيرًا 🌿`;
 
 // 11. Admin: no free times in the next 14 days
 const adminNoFreeTimes = (studentName, teacherName) =>
