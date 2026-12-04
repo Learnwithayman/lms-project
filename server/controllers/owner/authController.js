@@ -17,6 +17,19 @@ const loginVerify = async (req, res) => {
   res.json(await L.verifyLogin({ challengeId: b.challengeId, code: b.code, req }));
 };
 
+// 4 Dec: POST /api/owner/set-password/start {email, password} → a 6-digit code goes to WhatsApp
+// (only while "Set your password" is open: scripts/ownerSetup.js opens it for 48 hours)
+const setPasswordStart = async (req, res) => {
+  const b = bodyOf(req);
+  res.json(await L.startSetPassword({ email: b.email, password: b.password, req }));
+};
+
+// 4 Dec: POST /api/owner/set-password/verify {challengeId, code, password} → the password is saved and the owner is logged in
+const setPasswordVerify = async (req, res) => {
+  const b = bodyOf(req);
+  res.json(await L.verifySetPassword({ challengeId: b.challengeId, code: b.code, password: b.password, req }));
+};
+
 // POST /api/owner/logout
 const logout = async (req, res) => {
   await L.logout(req.ownerSession, req);
@@ -47,4 +60,4 @@ const codeGroupConfirm = async (req, res) => {
   res.json(await L.confirmCodeGroupChange({ challengeId: b.challengeId, code: b.code, req }));
 };
 
-module.exports = { loginStart, loginVerify, logout, session, codeGroupStart, codeGroupConfirm };
+module.exports = { loginStart, loginVerify, setPasswordStart, setPasswordVerify, logout, session, codeGroupStart, codeGroupConfirm };

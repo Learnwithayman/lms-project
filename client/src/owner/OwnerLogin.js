@@ -3,17 +3,23 @@
 // 2. The code (or one of the 10 backup codes) → owner token, kept only in this browser tab.
 // Messages show on the page (no pop-ups). The password stays only in this page's memory while the code is waiting
 // (so "Send a new code" works) and is cleared after logging in.
+// 4 Dec (Ayman chose the easier start): "First time? Set your password": email + new password twice → a 6-digit
+// WhatsApp code → the password is saved and the owner is logged in. It works only while scripts/ownerSetup.js has
+// opened it (48 hours).
 import React, { useEffect, useRef, useState } from 'react';
 import { ownerPost } from './ownerApi';
 import { clockText } from './months';
 import { Button, Card, Field, Notice } from './ui';
 
 const RESEND_MS = 60 * 1000; // the server sends a new code at most once a minute
+const PASSWORD_MIN = 12; // 4 Dec: the same rule as the server
 
 export default function OwnerLogin({ notice, onLoggedIn }) {
+  const [mode, setMode] = useState('login'); // 'login' | 'set' (4 Dec: "Set your password")
   const [step, setStep] = useState('password'); // 'password' | 'code'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState(''); // 4 Dec: the new password typed again
   const [code, setCode] = useState('');
   const [useBackup, setUseBackup] = useState(false);
   const [challenge, setChallenge] = useState(null); // { id, expiresAt, sentAt, sent }
@@ -38,7 +44,7 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
     setBusy(true);
     setError('');
     try {
-      const r = await ownerPost('/login/start', { email, password });
+      const r = await ownerPost(mode === 'set' ? '/set-password/start' : '/login/start', { email, password });
       setChallenge((prev) => ({
         id: r.challengeId,
         expiresAt: new Date(r.expiresAt).getTime(),
@@ -46,7 +52,7 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
         sent: !!r.sent
       }));
       setInfo(r.message || '');
-      if (!r.sent) setUseBackup(true);
+      if (!r.sent && mode === 'login') setUseBackup(true); // backup codes are for logging in only
       setCode('');
       setNow(Date.now());
       setStep('code');
@@ -59,7 +65,15 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
   const submitPassword = (e) => {
     e.preventDefault();
     if (!email.trim() || !password) {
-      setError('Please type the owner email and password.');
+      setError(mode === 'set' ? 'Please type the owner email and your new password.' : 'Please type the owner email and password.');
+      return;
+    }
+    if (mode === 'set' && password.length < PASSWORD_MIN) {
+      setError(`The password must have at least ${PASSWORD_MIN} characters.`);
+      return;
+    }
+    if (mode === 'set' && password !== password2) {
+      setError('The two passwords are not the same.');
       return;
     }
     askForCode();
@@ -75,8 +89,11 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
     setBusy(true);
     setError('');
     try {
-      const r = await ownerPost('/login/verify', { challengeId: challenge.id, code: typed });
+      const r = mode === 'set'
+        ? await ownerPost('/set-password/verify', { challengeId: challenge.id, code: typed, password })
+        : await ownerPost('/login/verify', { challengeId: challenge.id, code: typed });
       setPassword('');
+      setPassword2('');
       setCode('');
       onLoggedIn(r);
       return;
@@ -94,6 +111,15 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
     setInfo('');
     setError('');
     setUseBackup(false);
+  };
+
+  // 4 Dec: between "Log in" and "Set your password" (the email stays, the passwords are cleared)
+  const switchMode = (next) => {
+    setMode(next);
+    setPassword('');
+    setPassword2('');
+    setError('');
+    setInfo('');
   };
 
   const onCodeChange = (e) => {
@@ -123,6 +149,11 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
         {step === 'password' ? (
           <Card>
             <form className="ow-form" onSubmit={submitPassword} noValidate>
+              {mode === 'set' && (
+                <p className="ow-small ow-muted">
+                  Choose your password. A 6-digit code then goes to WhatsApp: type it, and your password is saved.
+                </p>
+              )}
               <Field label="Email">
                 <input
                   type="email"
@@ -133,21 +164,43 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
                   autoFocus
                 />
               </Field>
-              <Field label="Password">
+              <Field label={mode === 'set' ? 'New password' : 'Password'} hint={mode === 'set' ? `At least ${PASSWORD_MIN} characters.` : undefined}>
                 <input
                   type="password"
-                  autoComplete="current-password"
+                  autoComplete={mode === 'set' ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={busy}
                 />
               </Field>
+              {mode === 'set' && (
+                <Field label="The same password again">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={password2}
+                    onChange={(e) => setPassword2(e.target.value)}
+                    disabled={busy}
+                  />
+                </Field>
+              )}
               {error && <Notice tone="red">{error}</Notice>}
               <Button kind="primary" type="submit" block disabled={busy}>
                 {busy ? 'Checking…' : 'Send my code'}
               </Button>
-              <p className="ow-small ow-muted">A 6-digit code goes to your private WhatsApp code group.</p>
+              <p className="ow-small ow-muted">A 6-digit code goes to your WhatsApp code group.</p>
             </form>
+            <div className="ow-login-foot">
+              {mode === 'set' ? (
+                <Button kind="link" onClick={() => switchMode('login')} disabled={busy}>
+                  ← Back to log in
+                </Button>
+              ) : (
+                <Button kind="link" onClick={() => switchMode('set')} disabled={busy}>
+                  First time? Set your password
+                </Button>
+              )}
+            </div>
           </Card>
         ) : (
           <Card>
@@ -182,7 +235,7 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
               )}
               {error && <Notice tone="red">{error}</Notice>}
               <Button kind="primary" type="submit" block disabled={busy}>
-                {busy ? 'Checking…' : 'Log in'}
+                {busy ? 'Checking…' : mode === 'set' ? 'Save my password' : 'Log in'}
               </Button>
             </form>
             <div className="ow-login-foot">
@@ -199,17 +252,19 @@ export default function OwnerLogin({ notice, onLoggedIn }) {
               ) : (
                 <span />
               )}
-              <Button
-                kind="link"
-                onClick={() => {
-                  setUseBackup(!useBackup);
-                  setCode('');
-                  setError('');
-                }}
-                disabled={busy}
-              >
-                {useBackup ? 'Use the WhatsApp code' : 'Use a backup code'}
-              </Button>
+              {mode === 'login' && (
+                <Button
+                  kind="link"
+                  onClick={() => {
+                    setUseBackup(!useBackup);
+                    setCode('');
+                    setError('');
+                  }}
+                  disabled={busy}
+                >
+                  {useBackup ? 'Use the WhatsApp code' : 'Use a backup code'}
+                </Button>
+              )}
             </div>
             <div className="ow-login-foot">
               <Button kind="link" onClick={startAgain} disabled={busy}>

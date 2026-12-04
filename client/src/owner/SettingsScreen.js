@@ -177,6 +177,7 @@ function Categories({ settings, onSaved }) {
 const GROUP_FROM = {
   settings: 'Saved here.',
   render: 'From the server settings on Render.',
+  admin: 'The admin WhatsApp group (the one that gets the LMS alerts).', // 4 Dec: used until another group is chosen
   none: ''
 };
 
@@ -307,6 +308,15 @@ function BackupCodes() {
     <Card title="Backup codes">
       {left === null ? (
         session.error ? <Notice tone="red">{session.error}</Notice> : <Loading />
+      ) : left === 0 ? (
+        // 4 Dec: the easier start makes no backup codes, so none is not a problem
+        <div className="ow-form">
+          <div className="ow-stat-value">None</div>
+          <p className="ow-small ow-muted">
+            Backup codes are only needed on a day WhatsApp does not bring the code. To make 10, run createOwner.js (in the
+            server folder) and type YES.
+          </p>
+        </div>
       ) : (
         <div className="ow-form">
           <div>

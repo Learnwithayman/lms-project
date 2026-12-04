@@ -59,7 +59,7 @@ const maskLink = (link) => {
 const settingsOut = async (s) => {
   const teachers = await User.find({ role: { $regex: /teacher/i } }).select('name').sort({ name: 1 }).lean();
   const mine = await myTeacherId(s);
-  const target = String(s.codeTarget || process.env.OWNER_WHATSAPP_TARGET || '').trim();
+  const { target, from } = N.codeTargetOf(s); // 4 Dec: the group saved here, else Render, else the admin group
   return {
     ownerPayCents: s.ownerPayCents,
     bufferStartCents: s.bufferStartCents,
@@ -69,7 +69,7 @@ const settingsOut = async (s) => {
     teachers: teachers.map((t) => ({ id: String(t._id), name: (t.name || '').trim() })),
     categories: s.categories,
     lastRate: rateText(s.lastRateScaled),
-    codeGroup: { set: !!target, from: s.codeTarget ? 'settings' : (target ? 'render' : 'none'), link: maskLink(target) },
+    codeGroup: { set: !!target, from, link: maskLink(target) },
     incomeSyncedAt: s.incomeSyncedAt,
     incomeSyncNote: s.incomeSyncNote
   };

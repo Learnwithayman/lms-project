@@ -3,7 +3,11 @@
 // 2. The code (or one of the 10 backup codes) → an owner session: ends after 15 minutes of no use, 8 hours at most.
 // Codes last 5 minutes, work once, allow 5 tries; a new code once a minute. 5 wrong tries (password or code)
 // within 15 minutes lock the owner login for 15 minutes. Every login and failed try is written in the owner log.
+// 4 Dec (Ayman chose the easier start): scripts/ownerSetup.js makes the owner account with a random password nobody
+// knows; "Set your password" on the owner page then works for 48 hours, and the new password is saved only after
+// the 6-digit WhatsApp code is typed.
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../../models/User');
@@ -24,6 +28,8 @@ const MAX_TRIES = 5;
 const LOCK_FAILS = 5;
 const LOCK_MS = 15 * MIN;
 const SEEN_EVERY_MS = 30 * 1000; // lastSeenAt is saved at most every 30 seconds
+const PASSWORD_MIN = 12; // 4 Dec: the shortest owner password (the same rule as scripts/createOwner.js)
+const SETUP_MS = 48 * 60 * MIN; // 4 Dec: how long "Set your password" stays open after scripts/ownerSetup.js
 
 // ---------- the lock after wrong tries ----------
 const guard = async () => (await OwnerGuard.findOne({ key: 'login' })) || OwnerGuard.create({ key: 'login' }).catch(() => OwnerGuard.findOne({ key: 'login' }));
@@ -128,18 +134,24 @@ const checkChallengeCode = async ({ challengeId, code, purpose, req }) => {
   return { ch, user, via };
 };
 
-const verifyLogin = async ({ challengeId, code, req }) => {
-  await assertNotLocked();
-  const { user, via } = await checkChallengeCode({ challengeId, code, purpose: 'login', req });
-  await clearFails();
+// A new owner session (after the WhatsApp code or a backup code). 4 Dec: shared by the login and "Set your password".
+const openSession = async (user, via, req) => {
   const now = new Date();
   const session = await OwnerSession.create({
     user: user._id, lastSeenAt: now, expiresAt: new Date(now.getTime() + MAX_MS), via,
     ip: N.ipOf(req), userAgent: String((req && req.headers['user-agent']) || '').slice(0, 200)
   });
+  return { token: signSession(session), expiresAt: session.expiresAt, idleMinutes: IDLE_MS / MIN };
+};
+
+const verifyLogin = async ({ challengeId, code, req }) => {
+  await assertNotLocked();
+  const { user, via } = await checkChallengeCode({ challengeId, code, purpose: 'login', req });
+  await clearFails();
+  const out = await openSession(user, via, req);
   const backupLeft = via === 'backup' ? await OwnerBackupCode.countDocuments({ user: user._id, usedAt: null }) : undefined;
   await N.audit('login', { req, by: user._id, detail: { via } });
-  return { token: signSession(session), expiresAt: session.expiresAt, idleMinutes: IDLE_MS / MIN, ...(backupLeft !== undefined ? { backupCodesLeft: backupLeft } : {}) };
+  return { ...out, ...(backupLeft !== undefined ? { backupCodesLeft: backupLeft } : {}) };
 };
 
 // ---------- every owner request ----------
@@ -199,6 +211,84 @@ const confirmCodeGroupChange = async ({ challengeId, code, req }) => {
   return { message: 'Saved. Owner codes now go to the new group.' };
 };
 
+// ---------- 4 Dec: "Set your password" (the easier start Ayman chose on 4 Dec) ----------
+// scripts/ownerSetup.js opens it for 48 hours: it makes the owner account (a random password nobody knows) or, for a
+// forgotten password, reopens it for the existing owner. The owner types the email and a new password, a 6-digit code
+// goes to WhatsApp, and the new password is saved only when that code is typed. Then it closes until opened again.
+const NOT_OPEN = 'Setting a password is not open for this email right now.';
+const setupOpen = (settings, now = new Date()) => !!(settings && settings.passwordSetupUntil && settings.passwordSetupUntil > now);
+const passwordProblem = (password) => (String(password || '').length < PASSWORD_MIN ? `The password must have at least ${PASSWORD_MIN} characters.` : '');
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Used by scripts/ownerSetup.js → { created, until }
+const openPasswordSetup = async ({ email, now = new Date() }) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail), 'That does not look like an email. Nothing was changed.');
+  let owner = await User.findOne({ role: 'owner' });
+  const created = !owner;
+  if (owner) {
+    need(String(owner.email || '').toLowerCase() === cleanEmail, 'An owner account already exists with another email. Nothing was changed.', 409);
+  } else {
+    const taken = await User.exists({ email: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i') });
+    need(!taken, 'An LMS account already uses this email. Please use a different email. Nothing was created.', 409);
+    // a random password that nobody knows (scrambled when saved): the owner sets the real one on the owner page
+    owner = await User.create({ name: 'Owner', email: cleanEmail, password: crypto.randomBytes(32).toString('hex'), role: 'owner' });
+    await N.audit('owner-created', { by: owner._id, detail: { from: 'setup-script' } });
+  }
+  const settings = await N.getSettings();
+  settings.passwordSetupUntil = new Date(now.getTime() + SETUP_MS);
+  await settings.save();
+  await N.audit('set-password-opened', { by: owner._id, detail: { hours: SETUP_MS / (60 * MIN) } });
+  return { created, until: settings.passwordSetupUntil };
+};
+
+// Step 1: the email and the new password → a 6-digit code goes to WhatsApp (nothing is saved yet)
+const startSetPassword = async ({ email, password, req }) => {
+  await assertNotLocked();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  need(cleanEmail && password, 'Please type the owner email and your new password.');
+  const problem = passwordProblem(password);
+  need(!problem, problem);
+  const user = await User.findOne({ email: cleanEmail });
+  if (!user || user.role !== 'owner' || !setupOpen(await N.getSettings())) {
+    await recordFail(req, 'set-password');
+    throw new OwnerError(401, NOT_OPEN);
+  }
+  const { ch, reused } = await newChallenge({ user, purpose: 'set-password', purposeText: 'Owner password code', logText: '🔐 Owner password code [code hidden]' });
+  if (!reused) await N.audit('set-password-code-sent', { req, by: user._id, detail: { sent: ch.sent } });
+  return {
+    challengeId: String(ch._id),
+    expiresAt: ch.expiresAt,
+    sent: ch.sent,
+    message: reused
+      ? 'A code was sent less than a minute ago. Please use that code.'
+      : ch.sent
+        ? 'A 6-digit code was sent to WhatsApp. Type it to save your password.'
+        : 'The WhatsApp code could not be sent. Please try again in a minute.'
+  };
+};
+
+// Step 2: the code (with the same new password) → the password is saved, older owner logins end, "Set your password"
+// closes, and the owner is logged in
+const verifySetPassword = async ({ challengeId, code, password, req }) => {
+  await assertNotLocked();
+  const problem = passwordProblem(password);
+  need(!problem, problem);
+  const { user } = await checkChallengeCode({ challengeId, code, purpose: 'set-password', req });
+  const settings = await N.getSettings();
+  if (!setupOpen(settings)) throw new OwnerError(401, NOT_OPEN);
+  user.password = String(password); // the User model scrambles it when it is saved
+  await user.save();
+  settings.passwordSetupUntil = null;
+  await settings.save();
+  await clearFails();
+  await OwnerSession.updateMany({ user: user._id, revokedAt: null }, { revokedAt: new Date(), endReason: 'password' });
+  await N.audit('password-set', { req, by: user._id });
+  const out = await openSession(user, 'whatsapp', req);
+  await N.audit('login', { req, by: user._id, detail: { via: 'whatsapp' } });
+  return out;
+};
+
 // ---------- backup codes (used by scripts/createOwner.js) ----------
 const makeBackupCodes = async (userId, count = 10) => {
   await OwnerBackupCode.deleteMany({ user: userId });
@@ -212,6 +302,7 @@ const makeBackupCodes = async (userId, count = 10) => {
 };
 
 module.exports = {
-  IDLE_MS, MAX_MS, CODE_MS, RESEND_MS, MAX_TRIES, LOCK_FAILS, LOCK_MS,
-  startLogin, verifyLogin, checkSession, logout, startCodeGroupChange, confirmCodeGroupChange, makeBackupCodes, signSession
+  IDLE_MS, MAX_MS, CODE_MS, RESEND_MS, MAX_TRIES, LOCK_FAILS, LOCK_MS, PASSWORD_MIN, SETUP_MS,
+  startLogin, verifyLogin, checkSession, logout, startCodeGroupChange, confirmCodeGroupChange, makeBackupCodes, signSession,
+  openPasswordSetup, startSetPassword, verifySetPassword // 4 Dec: "Set your password"
 };

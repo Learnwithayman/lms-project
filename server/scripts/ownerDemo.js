@@ -7,6 +7,7 @@
 // Run (in server/):                     node scripts/ownerDemo.js
 // Then the website (in client/, PowerShell):  $env:REACT_APP_API_URL='http://localhost:5055'; npm start
 // and open http://localhost:3000/owner with the demo login below.
+// 4 Dec: to try "First time? Set your password" too, start it with:   node scripts/ownerDemo.js --first-time
 
 if (process.env.RENDER || process.env.NODE_ENV === 'production') {
   console.error('The owner demo only runs on a developer computer.');
@@ -18,6 +19,7 @@ const DEMO_EMAIL = 'owner@demo.test';
 const DEMO_PASSWORD = 'demo-owner-pass-2026';
 const PORT = Number(process.env.OWNER_DEMO_PORT) || 5055;
 const MONGO_VERSION = '7.0.14'; // the one already downloaded for the tests (never downloaded on Render)
+const FIRST_TIME = process.argv.includes('--first-time'); // 4 Dec: open "Set your password" for the demo owner
 
 process.env.JWT_SECRET = 'owner-demo-only-secret';
 process.env.OWNER_WHATSAPP_TARGET = 'https://chat.whatsapp.com/DEMOonlyCodeGroup1';
@@ -343,6 +345,7 @@ const main = async () => {
 
   const { months, backup } = await seedData();
   await closeOldMonths(`http://127.0.0.1:${PORT}/api/owner`, months);
+  if (FIRST_TIME) await L.openPasswordSetup({ email: DEMO_EMAIL });
 
   console.log([
     '',
@@ -352,6 +355,7 @@ const main = async () => {
     "    Website:  in client/ (PowerShell): $env:REACT_APP_API_URL='http://localhost:" + PORT + "'; npm start",
     '              then open http://localhost:3000/owner',
     `    Login:    ${DEMO_EMAIL}  /  ${DEMO_PASSWORD}`,
+    ...(FIRST_TIME ? ['    First time: "Set your password" is open for 48 hours for the demo email'] : []),
     '    Codes:    the WhatsApp code is printed here when you log in',
     `    Backup:   ${backup.slice(0, 3).join(', ')} (each works once)`,
     `    Months:   ${monthLabel(months[0])} to ${monthLabel(months[10])} closed; the last 3 open`,

@@ -9,12 +9,17 @@ const E = require('../controllers/owner/expenseController');
 const P = require('../controllers/owner/payController');
 
 // 💼 Item 10 (3 Dec 2026): OWNER DASHBOARD routes (/api/owner).
-// Only the two login steps are open. Everything else needs an owner token (separate owner account + WhatsApp code):
+// Only the two login steps are open (4 Dec: and the two "Set your password" steps, which work only while
+// scripts/ownerSetup.js has opened them). Everything else needs an owner token (separate owner account + WhatsApp code):
 // normal LMS tokens, even an admin's, are refused.
 
 // Login: email + password → WhatsApp code → owner token
 router.post('/login/start', A.loginStart);
 router.post('/login/verify', A.loginVerify);
+
+// 4 Dec: Set your password: email + new password → WhatsApp code → the password is saved → owner token
+router.post('/set-password/start', A.setPasswordStart);
+router.post('/set-password/verify', A.setPasswordVerify);
 
 router.use(ownerOnly);
 

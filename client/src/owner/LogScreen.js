@@ -19,7 +19,8 @@ const FAIL_REASONS = {
   password: 'Wrong email or password.',
   code: 'Wrong WhatsApp code.',
   'backup-code': 'Wrong backup code.',
-  'old-code': 'A code that had expired or was already used.'
+  'old-code': 'A code that had expired or was already used.',
+  'set-password': 'Tried to set a password when that was not open.' // 4 Dec
 };
 const failText = (reason) => FAIL_REASONS[reason] || friendlyText(reason || '');
 
@@ -53,6 +54,15 @@ const describe = (a, teacherName) => {
       return { title: 'Login locked', text: `Too many failed tries. Last one: ${failText(d.reason).toLowerCase()}`, tone: 'red' };
     case 'logout':
       return { title: 'Logged out', text: '' };
+    // 4 Dec: the easier start (scripts/ownerSetup.js, then "Set your password")
+    case 'owner-created':
+      return { title: 'Owner account made', text: d.from === 'setup-script' ? 'With a password nobody knew until you set yours.' : '', tone: 'gold' };
+    case 'set-password-opened':
+      return { title: '"Set your password" opened', text: `For ${d.hours || 48} hours.`, tone: 'gold' };
+    case 'set-password-code-sent':
+      return { title: 'Password code sent', text: d.sent === false ? 'The WhatsApp message could not be sent.' : 'To the WhatsApp code group.' };
+    case 'password-set':
+      return { title: 'Password set', text: 'After the WhatsApp code. Older owner logins were ended.', tone: 'gold' };
     case 'code-group-test-sent':
       return { title: 'Code group: test code sent', text: 'To a new group (not saved yet).' };
     case 'code-group-changed':

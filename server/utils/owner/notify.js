@@ -1,5 +1,6 @@
 // 💼 Item 10 (3 Dec 2026): owner messages (login codes) and the owner log.
-// Codes go to the private code group (Q2b): the one saved on the owner Settings screen, else OWNER_WHATSAPP_TARGET.
+// Codes go to the private code group (Q2b): the one saved on the owner Settings screen, else OWNER_WHATSAPP_TARGET,
+// else (4 Dec, Ayman chose the easier start) the admin WhatsApp group, so no new group is needed.
 // They are sent as SECRET messages: front of the queue, and the logs show "[code hidden]" instead of the code.
 
 const OwnerSettings = require('../../models/owner/OwnerSettings');
@@ -18,10 +19,18 @@ const getSettings = async () => {
   }
 };
 
-const codeTarget = async () => {
-  const s = await getSettings();
-  return String((s && s.codeTarget) || process.env.OWNER_WHATSAPP_TARGET || '').trim();
+// 4 Dec: the admin WhatsApp group, the one that already gets the LMS alerts (the same target as whatsappBot.js)
+const adminGroup = () => String(process.env.ADMIN_WHATSAPP_NUMBER || 'https://chat.whatsapp.com/BYFE1IPRs2KGJNhGaxvpJd').trim();
+
+// Where owner codes go, and why: 'settings' | 'render' | 'admin' | 'none'
+const codeTargetOf = (s) => {
+  if (s && s.codeTarget) return { target: String(s.codeTarget).trim(), from: 'settings' };
+  if (process.env.OWNER_WHATSAPP_TARGET) return { target: String(process.env.OWNER_WHATSAPP_TARGET).trim(), from: 'render' };
+  const admin = adminGroup();
+  return admin ? { target: admin, from: 'admin' } : { target: '', from: 'none' };
 };
+
+const codeTarget = async () => codeTargetOf(await getSettings()).target;
 
 const isGroupLink = (link) => /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{10,40}$/.test(String(link || '').trim());
 
@@ -47,4 +56,4 @@ const audit = async (action, { req = null, by = null, detail = {} } = {}) => {
   }
 };
 
-module.exports = { getSettings, codeTarget, isGroupLink, sendSecret, audit, ipOf, _setSender };
+module.exports = { getSettings, codeTarget, codeTargetOf, adminGroup, isGroupLink, sendSecret, audit, ipOf, _setSender };

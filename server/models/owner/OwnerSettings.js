@@ -8,7 +8,8 @@ const ownerSettingsSchema = new mongoose.Schema(
     bufferStartCents: { type: Number, default: 0 },     // buffer at the start of startMonth
     startMonth: { type: String, default: '' },          // 'YYYY-MM': first month the buffer is tracked
     myTeacherId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // Q3: Ayman's own teacher account (left out of payroll)
-    codeTarget: { type: String, default: '' },          // Q2b: private WhatsApp group for owner codes ('' → OWNER_WHATSAPP_TARGET)
+    codeTarget: { type: String, default: '' },          // Q2b: private WhatsApp group for owner codes ('' → OWNER_WHATSAPP_TARGET, else the admin group)
+    passwordSetupUntil: { type: Date, default: null },  // 4 Dec: "Set your password" on the owner page works until then (scripts/ownerSetup.js)
     lastRateScaled: { type: Number, default: 0 },       // last EGP rate used (rate × 10,000), pre-fills the rate box
     categories: { type: [String], default: ['Software and tools', 'Marketing', 'Phone and internet', 'Equipment', 'Bank and fees', 'Other'] },
     incomeSyncedAt: { type: Date, default: null },
