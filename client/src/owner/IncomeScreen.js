@@ -6,6 +6,7 @@
 // - Other income (money outside PayPal): add, list, Void with a reason.
 // - Held for others (all months): what is still to be paid to them, Paid to them, and Undo.
 // The server checks and counts everything; the screen only shows the two previews (plan 4.3b).
+// 5 Dec (Ayman chose A): each PayPal payment shows who paid (name · email, as PayPal gives it).
 import React, { useState } from 'react';
 import { ownerPost } from './ownerApi';
 import { centsToInput, collectedShares, formatMoney, formatUsd, parseMoney, parsePercent, usdPreview } from './money';
@@ -163,6 +164,7 @@ function SortModal({ txn, initial, onClose, onSaved }) {
             <strong className="ow-num">{formatMoney(txn.grossCents, txn.currency)}</strong>
             <span className="ow-muted"> on {formatDate(txn.date)}</span>
           </div>
+          {payerText(txn) && <div style={WRAP}>From {payerText(txn)}</div>}
           <div className="ow-small ow-muted">
             PayPal fee {formatMoney(txn.feeCents || 0, txn.currency)} · net {formatMoney(txn.netCents, txn.currency)}
             {txn.sortNote ? ` · ${txn.sortNote}` : ''}
@@ -375,6 +377,9 @@ const sortChip = (t) => {
 };
 
 const kindText = (t) => (t.kind === 'refund' ? 'Refund' : 'Payment');
+// 5 Dec: who paid, as PayPal gives it ('' when PayPal gave nothing)
+const payerText = (t) => [t.payerName, t.payerEmail].filter(Boolean).join(' · ');
+const WRAP = { overflowWrap: 'anywhere' }; // a long email must not widen the page on a phone
 
 // ---------- the screen ----------
 export default function IncomeScreen({ month, notify, go, reloadSettings }) {
@@ -457,6 +462,7 @@ export default function IncomeScreen({ month, notify, go, reloadSettings }) {
                         </>
                       )}
                     </div>
+                    {payerText(t) && <div style={WRAP}>From {payerText(t)}</div>}
                     <div className="ow-small ow-muted">
                       PayPal fee {formatMoney(t.feeCents || 0, t.currency)} · net {formatMoney(t.netCents, t.currency)}
                       {t.sortNote ? ` · ${t.sortNote}` : ''}
@@ -507,6 +513,7 @@ export default function IncomeScreen({ month, notify, go, reloadSettings }) {
                     <td className="ow-nowrap" data-label="Date">{formatDate(t.date)}</td>
                     <td data-label="What">
                       {kindText(t)}
+                      {payerText(t) && <div className="ow-small" style={WRAP}>{payerText(t)}</div>}
                       {t.sortNote && <div className="ow-small ow-muted">{t.sortNote}</div>}
                     </td>
                     <td className={`num${t.grossCents < 0 ? ' ow-red' : ''}`} data-label="Gross">

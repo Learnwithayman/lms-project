@@ -41,6 +41,8 @@ const txnOut = (t, cf, suggestion) => ({
   invoiceRef: t.invoiceRef,
   invoiceId: t.invoiceId,
   recurringId: t.recurringId,
+  payerName: t.payerName || '',   // 5 Dec: who paid (from PayPal)
+  payerEmail: t.payerEmail || '',
   sortStatus: t.sortStatus,
   sortNote: t.sortNote,
   sortedAt: t.sortedAt,

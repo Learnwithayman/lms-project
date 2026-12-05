@@ -8,6 +8,7 @@
 // Then the website (in client/, PowerShell):  $env:REACT_APP_API_URL='http://localhost:5055'; npm start
 // and open http://localhost:3000/owner with the demo login below.
 // 4 Dec: to try "First time? Set your password" too, start it with:   node scripts/ownerDemo.js --first-time
+// 5 Dec: the fake PayPal payments have fake payer names and emails (who paid).
 
 if (process.env.RENDER || process.env.NODE_ENV === 'production') {
   console.error('The owner demo only runs on a developer computer.');
@@ -75,7 +76,7 @@ N._setSender((target, text) => {
 
 // ---------- PayPal: a fake PayPal that has 2 new payments this month (seen after "Sync now") ----------
 const fakePaypalRows = [];
-const paypalRow = (id, code, value, fee, { date, payer, ref } = {}) => ({
+const paypalRow = (id, code, value, fee, { date, payer, ref, name, email } = {}) => ({
   transaction_info: {
     transaction_id: id,
     transaction_event_code: code,
@@ -85,7 +86,7 @@ const paypalRow = (id, code, value, fee, { date, payer, ref } = {}) => ({
     fee_amount: { currency_code: 'USD', value: fee },
     ...(ref ? { paypal_reference_id: ref, paypal_reference_id_type: 'SUB' } : {})
   },
-  payer_info: payer ? { account_id: payer } : {}
+  payer_info: payer ? { account_id: payer, email_address: email, payer_name: { alternate_full_name: name } } : {}
 });
 P._setApi({
   hasKeys: () => true,
@@ -176,7 +177,8 @@ const seedData = async () => {
       txns.push({
         txnId: `DEMO${m.replace('-', '')}S${k}`, date: when(m, pastDay(m)), month: m, eventCode: 'T0002', status: 'S',
         kind: 'payment', currency: 'USD', grossCents: gross, feeCents: fee, netCents: gross - fee,
-        refType: 'SUB', refId: `I-DEMO${k}`, payerKey: K.payerKey(`DEMOSTUDENT${k}`), sortStatus: 'auto_mine'
+        refType: 'SUB', refId: `I-DEMO${k}`, payerKey: K.payerKey(`DEMOSTUDENT${k}`), sortStatus: 'auto_mine',
+        payerName: `Parent ${k + 1} (demo)`, payerEmail: `parent${k + 1}@demo.test`
       });
     }
     if (i === 5 || i === 11) { // a refund now and then
@@ -194,7 +196,7 @@ const seedData = async () => {
       const t = await PaypalTxn.create({
         txnId: `DEMO${m.replace('-', '')}H1`, date: when(m, 12), month: m, eventCode: 'T0000', status: 'S', kind: 'payment',
         currency: 'USD', grossCents: gross, feeCents: fee, netCents: gross - fee, payerKey: hana, sortStatus: 'others',
-        sortedAt: when(m, 13)
+        sortedAt: when(m, 13), payerName: 'Hana (demo)', payerEmail: 'hana@demo.test'
       });
       const myShare = gross / 10 - fee;
       const theirShare = gross - gross / 10;
@@ -212,14 +214,15 @@ const seedData = async () => {
     if (m === lastMonth) {
       await PaypalTxn.create({
         txnId: `DEMO${m.replace('-', '')}T1`, date: when(m, 26), month: m, eventCode: 'T0000', status: 'S', kind: 'payment',
-        currency: 'USD', grossCents: 18000, feeCents: paypalFee(18000), netCents: 18000 - paypalFee(18000), payerKey: hana
+        currency: 'USD', grossCents: 18000, feeCents: paypalFee(18000), netCents: 18000 - paypalFee(18000), payerKey: hana,
+        payerName: 'Hana (demo)', payerEmail: 'hana@demo.test'
       });
     }
     if (isCurrent && todayDay > 1) {
       await PaypalTxn.create({
         txnId: `DEMO${m.replace('-', '')}T2`, date: when(m, 1), month: m, eventCode: 'T0006', status: 'S', kind: 'payment',
         currency: 'USD', grossCents: 9000, feeCents: paypalFee(9000), netCents: 9000 - paypalFee(9000), invoiceRef: 'DEMO-INV-0098',
-        payerKey: K.payerKey('DEMONEWPAYER')
+        payerKey: K.payerKey('DEMONEWPAYER'), payerName: 'Khaled Mostafa (demo)', payerEmail: 'khaled.mostafa.family.account@demo.test'
       });
     }
 
@@ -294,8 +297,8 @@ const seedData = async () => {
   // Fake PayPal: 2 new payments this month that appear after "Sync now"
   const fresh = new Date(now.getTime() - 90 * 60 * 1000).toISOString();
   fakePaypalRows.push(
-    paypalRow('DEMOSYNC1', 'T0002', '120.00', '-4.68', { date: fresh, ref: 'I-DEMOSYNC1', payer: 'DEMOSTUDENTX' }),
-    paypalRow('DEMOSYNC2', 'T0000', '75.00', '-3.11', { date: fresh, payer: 'DEMOHANA' })
+    paypalRow('DEMOSYNC1', 'T0002', '120.00', '-4.68', { date: fresh, ref: 'I-DEMOSYNC1', payer: 'DEMOSTUDENTX', name: 'Parent X (demo)', email: 'parent.x@demo.test' }),
+    paypalRow('DEMOSYNC2', 'T0000', '75.00', '-3.11', { date: fresh, payer: 'DEMOHANA', name: 'Hana (demo)', email: 'hana@demo.test' })
   );
 
   const backup = await L.makeBackupCodes(owner._id);

@@ -6,6 +6,8 @@
 //   a refund of one of his payments too. Everything else waits in "To sort" with a suggestion from the same payer's
 //   last choice (default: 10%, PayPal fee paid by me).
 // PayPal can take up to 3 hours to show a new payment.
+// 5 Dec (Ayman chose A): each payment also keeps the payer's name and email from PayPal, so the owner page shows who
+// paid. Payments copied before that get them on their month's next sync.
 
 const PaypalTxn = require('../../models/owner/PaypalTxn');
 const PayerHint = require('../../models/owner/PayerHint');
@@ -92,6 +94,17 @@ const classify = ({ t, kind, invoice, original, currency }) => {
   return { sortStatus: 'to_sort', sortNote: original && original.sortStatus === 'others' ? 'Refund or reversal of money collected for someone else' : 'Refund or reversal' };
 };
 
+// 5 Dec: who paid, as PayPal gives it (empty when PayPal gives nothing)
+const payerOf = (r) => {
+  const p = (r && r.payer_info) || {};
+  const n = p.payer_name || {};
+  const name = n.alternate_full_name || [n.given_name, n.surname].filter(Boolean).join(' ');
+  return {
+    payerName: String(name || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    payerEmail: String(p.email_address || '').trim().slice(0, 120)
+  };
+};
+
 // Read one Cairo month from PayPal and copy what is new
 const syncMonth = async (month, now = new Date()) => {
   const { start, end } = monthRange(month);
@@ -118,6 +131,11 @@ const syncMonth = async (month, now = new Date()) => {
       if (existing.grossCents !== grossCents || existing.feeCents !== feeCents || existing.status !== t.transaction_status) {
         await PaypalTxn.updateOne({ _id: existing._id }, { grossCents, feeCents, netCents: grossCents - feeCents, status: t.transaction_status });
       }
+      // 5 Dec: a payment copied before payer names were kept gets them now
+      const who = payerOf(r);
+      if ((!existing.payerName && who.payerName) || (!existing.payerEmail && who.payerEmail)) {
+        await PaypalTxn.updateOne({ _id: existing._id }, { payerName: existing.payerName || who.payerName, payerEmail: existing.payerEmail || who.payerEmail });
+      }
       continue;
     }
     const invoice = findInvoice ? findInvoice(t.transaction_id, t.invoice_id) : null;
@@ -132,6 +150,7 @@ const syncMonth = async (month, now = new Date()) => {
       invoiceRef: t.invoice_id || '', invoiceId: (invoice && invoice.id) || '', recurringId: (invoice && invoice.recurringId) || '',
       refType: t.paypal_reference_id_type || '', refId: t.paypal_reference_id || '',
       payerKey: K.payerKey(payer.account_id || payer.email_address || ''),
+      ...payerOf(r), // 5 Dec: payerName, payerEmail
       sortStatus: late ? 'to_sort' : c.sortStatus,
       sortNote: late ? `${c.sortNote} (arrived after the month was closed)` : c.sortNote,
       lateForClosedMonth: late

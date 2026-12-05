@@ -2,7 +2,8 @@
 // Subscription payments, recurring-series invoices and refunds of them are "Mine" automatically; manual invoices and
 // money sent directly wait in "To sort"; bank transfers and pending payments are skipped; a second sync adds nothing;
 // sorting "For someone else" keeps only my fee; the same payer's choice is suggested next time; PayPal's 403 is
-// explained. (Needs the in-memory test database.)
+// explained. 5 Dec: each payment keeps who paid (name and email), and one copied before that gets them on the next sync.
+// (Needs the in-memory test database.)
 
 const { describe, test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -27,7 +28,11 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
       ...(extra.invoice ? { invoice_id: extra.invoice } : {}),
       ...(extra.ref ? { paypal_reference_id: extra.ref, paypal_reference_id_type: extra.refType || 'TXN' } : {})
     },
-    payer_info: extra.payer ? { account_id: extra.payer } : {}
+    payer_info: {
+      ...(extra.payer ? { account_id: extra.payer } : {}),
+      ...(extra.email ? { email_address: extra.email } : {}), // 5 Dec: who paid
+      ...(extra.name ? { payer_name: extra.name } : {})
+    }
   });
 
   before(async () => {
@@ -140,6 +145,32 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     s = await call('GET', `/api/owner/summary?month=${currentMonth()}`);
     assert.equal(s.data.heldForOthersCents, 0);
     assert.equal(s.data.figures.collectionFeesCents, 0);
+  });
+
+  test('5 Dec: each payment keeps who paid (name and email); one copied before that gets them on the next sync', async () => {
+    fake.rows = [
+      row('WHO1', 'T0000', '25.00', '-1.20', { payer: 'PAYERW', email: 'parent@example.test', name: { given_name: 'Mona', surname: 'Ali' } }),
+      row('WHO2', 'T0006', '40.00', '-1.80', { payer: 'PAYERZ', email: 'office@example.test', name: { alternate_full_name: 'Zed  Company', given_name: 'Zed' } }),
+      row('WHO3', 'T0000', '10.00', '-0.50')
+    ];
+    await call('POST', '/api/owner/income/sync', {});
+    let t = await byTxn();
+    assert.equal(t.WHO1.payerName, 'Mona Ali');
+    assert.equal(t.WHO1.payerEmail, 'parent@example.test');
+    assert.equal(t.WHO2.payerName, 'Zed Company');
+    assert.equal(t.WHO2.payerEmail, 'office@example.test');
+    assert.equal(t.WHO3.payerName, '');
+    assert.equal(t.WHO3.payerEmail, '');
+
+    // like the payments copied before 5 Dec: no name or email saved yet
+    const PaypalTxn = require('../../models/owner/PaypalTxn');
+    await PaypalTxn.updateOne({ txnId: 'WHO1' }, { payerName: '', payerEmail: '' });
+    const again = await call('POST', '/api/owner/income/sync', {});
+    assert.equal(again.data.results.reduce((a, r) => a + r.added, 0), 0);
+    t = await byTxn();
+    assert.equal(t.WHO1.payerName, 'Mona Ali');
+    assert.equal(t.WHO1.payerEmail, 'parent@example.test');
+    assert.equal(t.WHO1.sortStatus, 'to_sort');
   });
 
   test('a payment in another currency needs its USD amount when it is sorted', async () => {

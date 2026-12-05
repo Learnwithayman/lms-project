@@ -2,7 +2,8 @@ const mongoose = require('mongoose');
 
 // 💼 Item 10 (3 Dec 2026): a copy of one PayPal payment or refund, read with PayPal "Transaction search" (read-only).
 // Amounts in cents. feeCents is the PayPal fee as a cost (a payment: positive; a refund that gives the fee back: negative).
-// No payer email or name is saved: only a scrambled payer code, for the "same as last time" suggestion.
+// The scrambled payer code is for the "same as last time" suggestion. 5 Dec (Ayman chose A): the payer's name and email
+// from PayPal are saved too, so the owner page shows who paid (was: no payer email or name saved).
 const paypalTxnSchema = new mongoose.Schema(
   {
     txnId: { type: String, required: true, unique: true },
@@ -24,6 +25,8 @@ const paypalTxnSchema = new mongoose.Schema(
     refType: { type: String, default: '' },                 // paypal_reference_id_type (SUB = subscription, TXN = another payment)
     refId: { type: String, default: '' },
     payerKey: { type: String, default: '' },
+    payerName: { type: String, default: '' },               // 5 Dec: who paid, as PayPal gives it
+    payerEmail: { type: String, default: '' },              // 5 Dec: the payer's PayPal email
     // sorting (4.3b): auto_mine = subscription / recurring series / refund of mine; to_sort = waiting for Ayman
     sortStatus: { type: String, enum: ['auto_mine', 'mine', 'others', 'to_sort'], default: 'to_sort', index: true },
     sortNote: { type: String, default: '' },

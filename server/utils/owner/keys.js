@@ -35,6 +35,7 @@ const backupHash = (value) => hmacHex('backup', normalizeBackup(value));
 const looksLikeBackup = (value) => normalizeBackup(value).length === 8;
 
 // A payer is remembered only as a scrambled code (for the "same as last time" suggestion); their email is not stored
+// here (5 Dec: PaypalTxn now keeps each payment's payer name and email, for the owner page)
 const payerKey = (accountIdOrEmail) => {
   const v = String(accountIdOrEmail || '').trim().toLowerCase();
   return v ? hmacHex('payer', v) : '';
