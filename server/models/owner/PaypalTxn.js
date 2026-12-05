@@ -32,6 +32,7 @@ const paypalTxnSchema = new mongoose.Schema(
     sortNote: { type: String, default: '' },
     collectedFor: { type: mongoose.Schema.Types.ObjectId, ref: 'CollectedFor', default: null },
     sortedAt: { type: Date, default: null },
+    autoSorted: { type: Boolean, default: false },          // 5 Dec: sorted by itself ("every time" for this payer)
     lateForClosedMonth: { type: Boolean, default: false }   // arrived after its month was closed
   },
   { timestamps: true }

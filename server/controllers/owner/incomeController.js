@@ -1,5 +1,6 @@
 // 💼 Item 10 (3 Dec 2026): income. PayPal payments (copied daily, sorted "Mine" / "For someone else"), income outside
 // PayPal, and the money held for others until it is paid to them (4.3b).
+// 5 Dec (Ayman chose A, "Remember each payer"): the "Every time" tick, and payments sorted by themselves.
 
 const PaypalTxn = require('../../models/owner/PaypalTxn');
 const CollectedFor = require('../../models/owner/CollectedFor');
@@ -43,6 +44,8 @@ const txnOut = (t, cf, suggestion) => ({
   recurringId: t.recurringId,
   payerName: t.payerName || '',   // 5 Dec: who paid (from PayPal)
   payerEmail: t.payerEmail || '',
+  hasPayer: !!t.payerKey,         // 5 Dec: "Every time" can be ticked only for a known payer
+  autoSorted: !!t.autoSorted,     // 5 Dec: sorted by itself ("every time" for this payer)
   sortStatus: t.sortStatus,
   sortNote: t.sortNote,
   sortedAt: t.sortedAt,
@@ -79,7 +82,7 @@ const listIncome = async (req, res) => {
   const cfs = cfIds.length ? await CollectedFor.find({ _id: { $in: cfIds } }).lean() : [];
   const cfBy = new Map(cfs.map((c) => [String(c._id), c]));
   const cfOf = (x) => (x.collectedFor ? cfBy.get(String(x.collectedFor)) : null);
-  const suggestions = await P.suggestionsFor(txns.filter((t) => t.sortStatus === 'to_sort'));
+  const suggestions = await P.suggestionsFor(txns.filter((t) => t.sortStatus === 'to_sort' || t.autoSorted)); // 5 Dec: + sorted by itself (for Change)
   const paypal = txns.map((t) => txnOut(t, cfOf(t), suggestions.get(String(t._id))));
   res.json({
     month,
@@ -108,13 +111,16 @@ const syncNow = async (req, res) => {
   res.json(out);
 };
 
-// POST /api/owner/income/paypal/:id/sort {sort: 'mine'|'others', feePercent, paypalFeeBy: 'me'|'them', label, usdGross, usdFee}
+// POST /api/owner/income/paypal/:id/sort {sort: 'mine'|'others', feePercent, paypalFeeBy: 'me'|'them', label, usdGross, usdFee, auto}
+// 5 Dec: auto = the "Every time" tick for this payer
 const sortPaypal = async (req, res) => {
-  const txn = await P.sortTxn({ id: req.params.id, body: bodyOf(req), req });
+  const { txn, alsoSorted } = await P.sortTxn({ id: req.params.id, body: bodyOf(req), req });
   const cf = txn.collectedFor ? await CollectedFor.findById(txn.collectedFor).lean() : null;
+  const more = alsoSorted ? ` ${alsoSorted} more payment${alsoSorted === 1 ? '' : 's'} from this payer sorted the same way.` : '';
   res.json({
-    message: txn.sortStatus === 'mine' ? 'Saved as mine.' : 'Saved as money for someone else.',
-    payment: txnOut(txn.toObject(), cf)
+    message: (txn.sortStatus === 'mine' ? 'Saved as mine.' : 'Saved as money for someone else.') + more,
+    payment: txnOut(txn.toObject(), cf),
+    alsoSorted
   });
 };
 

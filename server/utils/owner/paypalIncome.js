@@ -8,6 +8,8 @@
 // PayPal can take up to 3 hours to show a new payment.
 // 5 Dec (Ayman chose A): each payment also keeps the payer's name and email from PayPal, so the owner page shows who
 // paid. Payments copied before that get them on their month's next sync.
+// 5 Dec (Ayman chose A, "Remember each payer"): a payer ticked "Every time" in the sort window has their new USD payments
+// sorted the same way at the sync, and their other waiting ones at once. Never in a closed month: a late one still waits.
 
 const PaypalTxn = require('../../models/owner/PaypalTxn');
 const PayerHint = require('../../models/owner/PayerHint');
@@ -105,10 +107,27 @@ const payerOf = (r) => {
   };
 };
 
+// 5 Dec (Ayman chose A, "Remember each payer"): sort one USD payment like the payer's "every time" choice
+const sortLikeHint = async (txn, hint, req = null) => {
+  if (hint.sort === 'others') {
+    const shares = O.collectedShares({ grossCents: txn.grossCents, paypalFeeCents: txn.feeCents, feeBp: hint.feeBp, paypalFeeBy: hint.paypalFeeBy });
+    const cf = await CollectedFor.create({
+      source: 'paypal', paypalTxn: txn._id, date: txn.date, month: txn.month, label: hint.label || '', feeBp: hint.feeBp, paypalFeeBy: hint.paypalFeeBy,
+      grossCents: txn.grossCents, paypalFeeCents: txn.feeCents, myShareCents: shares.myShareCents, theirShareCents: shares.theirShareCents
+    });
+    txn.collectedFor = cf._id;
+  }
+  txn.sortStatus = hint.sort;
+  txn.sortedAt = new Date();
+  txn.autoSorted = true;
+  await txn.save();
+  await N.audit('paypal-auto-sorted', { req, detail: { txn: String(txn._id), sort: hint.sort, feeBp: hint.feeBp, paypalFeeBy: hint.paypalFeeBy } });
+};
+
 // Read one Cairo month from PayPal and copy what is new
 const syncMonth = async (month, now = new Date()) => {
   const { start, end } = monthRange(month);
-  if (start > now) return { month, read: 0, added: 0, autoMine: 0, toSort: 0 };
+  if (start > now) return { month, read: 0, added: 0, autoMine: 0, toSort: 0, byPayer: 0 };
   const rows = await readTransactions(start, end < now ? end : now);
   const relevant = rows.map((r) => ({ r, t: r.transaction_info || {}, kind: kindOf(r.transaction_info || {}) })).filter((x) => x.kind && x.t.transaction_id);
   let findInvoice = null;
@@ -120,7 +139,7 @@ const syncMonth = async (month, now = new Date()) => {
     if (!closedBy.has(m)) closedBy.set(m, await isClosed(m));
     return closedBy.get(m);
   };
-  let added = 0; let autoMine = 0; let toSort = 0;
+  let added = 0; let autoMine = 0; let toSort = 0; let byPayer = 0; // byPayer: 5 Dec, sorted by "every time"
   for (const { r, t, kind } of relevant) {
     const currency = (t.transaction_amount && t.transaction_amount.currency_code) || 'USD';
     const grossCents = parseMoney(t.transaction_amount.value);
@@ -144,7 +163,7 @@ const syncMonth = async (month, now = new Date()) => {
     const c = classify({ t, kind, invoice, original, currency });
     const txnMonth = monthOf(date);
     const late = await closedFor(txnMonth); // its month was already closed: it waits in "To sort" (reopen the month to count it)
-    await PaypalTxn.create({
+    const created = await PaypalTxn.create({
       txnId: t.transaction_id, date, month: txnMonth, eventCode: t.transaction_event_code || '', status: t.transaction_status,
       kind, currency, grossCents, feeCents, netCents: grossCents - feeCents,
       invoiceRef: t.invoice_id || '', invoiceId: (invoice && invoice.id) || '', recurringId: (invoice && invoice.recurringId) || '',
@@ -156,9 +175,18 @@ const syncMonth = async (month, now = new Date()) => {
       lateForClosedMonth: late
     });
     added += 1;
+    // 5 Dec: a payer ticked "Every time" is sorted the same way by itself (USD payments in open months only)
+    const hint = !late && kind === 'payment' && c.sortStatus === 'to_sort' && currency === 'USD' && created.payerKey
+      ? await PayerHint.findOne({ payerKey: created.payerKey, auto: true }).lean()
+      : null;
+    if (hint) {
+      await sortLikeHint(created, hint);
+      byPayer += 1;
+      continue;
+    }
     if (!late && c.sortStatus === 'auto_mine') autoMine += 1; else toSort += 1;
   }
-  return { month, read: rows.length, added, autoMine, toSort };
+  return { month, read: rows.length, added, autoMine, toSort, byPayer };
 };
 
 // The daily run and the "Sync now" button: this month, plus last month during the first 5 days
@@ -193,7 +221,8 @@ const hintToSuggestion = (hint) => ({
   feePercent: hint ? hint.feeBp / 100 : 10,
   paypalFeeBy: hint ? hint.paypalFeeBy : 'me',
   label: hint ? hint.label : '',
-  fromLastTime: !!hint
+  fromLastTime: !!hint,
+  auto: !!(hint && hint.auto) // 5 Dec: "Every time" is on for this payer
 });
 
 const suggestionFor = async (txn) => hintToSuggestion(txn.payerKey ? await PayerHint.findOne({ payerKey: txn.payerKey }).lean() : null);
@@ -253,12 +282,38 @@ const sortTxn = async ({ id, body = {}, req }) => {
   }
   txn.sortStatus = sort;
   txn.sortedAt = new Date();
+  txn.autoSorted = false; // 5 Dec: sorted by hand
   await txn.save();
+  let everyTime = {}; // 5 Dec: for the owner log
+  let alsoSorted = 0;
   if (txn.payerKey && txn.kind === 'payment') {
-    await PayerHint.updateOne({ payerKey: txn.payerKey }, { sort, feeBp, paypalFeeBy, label }, { upsert: true });
+    // 5 Dec: the "Every time" tick (sent only for a USD payment from a known payer); not sent = left as it was
+    const before = await PayerHint.findOne({ payerKey: txn.payerKey }).lean();
+    const update = { sort, feeBp, paypalFeeBy, label };
+    if (body.auto !== undefined) update.auto = body.auto === true || body.auto === 'true';
+    await PayerHint.updateOne({ payerKey: txn.payerKey }, update, { upsert: true });
+    if (update.auto === true) everyTime = { auto: true };
+    else if (update.auto === false && before && before.auto) everyTime = { autoOff: true };
+    if (update.auto === true) alsoSorted = await sortWaitingLike(txn, req);
   }
-  await N.audit('paypal-sorted', { req, detail: { txn: String(txn._id), sort, feeBp, paypalFeeBy } });
-  return txn;
+  await N.audit('paypal-sorted', { req, detail: { txn: String(txn._id), sort, feeBp, paypalFeeBy, ...everyTime, ...(alsoSorted ? { alsoSorted } : {}) } });
+  return { txn, alsoSorted }; // 5 Dec: alsoSorted = this payer's waiting payments sorted the same way (was: the payment only)
+};
+
+// 5 Dec: "Every time" just ticked: this payer's other USD payments still waiting in "To sort" (open months, not late)
+// are sorted the same way at once
+const sortWaitingLike = async (txn, req) => {
+  const hint = await PayerHint.findOne({ payerKey: txn.payerKey }).lean();
+  const waiting = await PaypalTxn.find({
+    payerKey: txn.payerKey, sortStatus: 'to_sort', kind: 'payment', currency: 'USD', lateForClosedMonth: { $ne: true }, _id: { $ne: txn._id }
+  });
+  let n = 0;
+  for (const w of waiting) {
+    if (await isClosed(w.month)) continue;
+    await sortLikeHint(w, hint, req);
+    n += 1;
+  }
+  return n;
 };
 
 module.exports = { kindOf, classify, syncMonth, syncIncome, suggestionFor, suggestionsFor, sortTxn, _setApi };

@@ -7,6 +7,8 @@
 // - Held for others (all months): what is still to be paid to them, Paid to them, and Undo.
 // The server checks and counts everything; the screen only shows the two previews (plan 4.3b).
 // 5 Dec (Ayman chose A): each PayPal payment shows who paid (name · email, as PayPal gives it).
+// 5 Dec (Ayman chose A, "Remember each payer"): the sort window's "every time" tick; a payment sorted by itself says
+// so in the PayPal list, with Change.
 import React, { useState } from 'react';
 import { ownerPost } from './ownerApi';
 import { centsToInput, collectedShares, formatMoney, formatUsd, parseMoney, parsePercent, usdPreview } from './money';
@@ -98,10 +100,13 @@ function SortModal({ txn, initial, onClose, onSaved }) {
   const [usdFee, setUsdFee] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [everyTime, setEveryTime] = useState(!!hint.auto); // 5 Dec
 
   const isUsd = txn.currency === 'USD';
   const isRefund = txn.kind === 'refund';
   const feePercent = choice === 'other' ? other : choice;
+  // 5 Dec: "every time" only for a USD payment from a known payer (another currency always needs its USD amount typed)
+  const canEveryTime = !isRefund && isUsd && !!txn.hasPayer;
 
   // the USD amounts the preview works with (same sign as the PayPal amount)
   let grossCents = txn.grossCents;
@@ -133,6 +138,7 @@ function SortModal({ txn, initial, onClose, onSaved }) {
         body.usdGross = usdGross;
         body.usdFee = usdFee;
       }
+      if (canEveryTime) body.auto = everyTime; // 5 Dec
       const r = await ownerPost(`/income/paypal/${txn.id}/sort`, body);
       onSaved(r.message || 'Saved.');
       return;
@@ -210,6 +216,12 @@ function SortModal({ txn, initial, onClose, onSaved }) {
           </>
         )}
         {sort === 'mine' && <p className="ow-small ow-muted">All of it counts as your business income.</p>}
+        {canEveryTime && (
+          <label className="ow-check">
+            <input type="checkbox" checked={everyTime} onChange={(e) => setEveryTime(e.target.checked)} disabled={busy} />
+            <span>Do this every time for this payer (their next payments sort themselves)</span>
+          </label>
+        )}
         {hint.fromLastTime && <p className="ow-small ow-muted">Filled in from this payer&apos;s last choice.</p>}
         {error && <Notice tone="red">{error}</Notice>}
       </form>
@@ -540,6 +552,19 @@ export default function IncomeScreen({ month, notify, go, reloadSettings }) {
                         <div className="ow-small ow-muted">
                           {t.collectedFor.label ? `${t.collectedFor.label} · ` : ''}
                           you keep {formatUsd(t.collectedFor.myShareCents)} · they get {formatUsd(t.collectedFor.theirShareCents)}
+                        </div>
+                      )}
+                      {t.autoSorted && (
+                        <div className="ow-small ow-muted">
+                          Sorted by itself (your choice for this payer)
+                          {!closed && (
+                            <>
+                              {' · '}
+                              <Button kind="link" onClick={() => setDialog({ type: 'sort', txn: t, initial: t.sortStatus === 'others' ? 'others' : 'mine' })}>
+                                Change
+                              </Button>
+                            </>
+                          )}
                         </div>
                       )}
                     </td>

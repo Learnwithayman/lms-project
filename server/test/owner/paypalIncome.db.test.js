@@ -3,6 +3,7 @@
 // money sent directly wait in "To sort"; bank transfers and pending payments are skipped; a second sync adds nothing;
 // sorting "For someone else" keeps only my fee; the same payer's choice is suggested next time; PayPal's 403 is
 // explained. 5 Dec: each payment keeps who paid (name and email), and one copied before that gets them on the next sync.
+// 5 Dec: "every time" for a payer sorts their waiting and next payments the same way, and unticking it stops that.
 // (Needs the in-memory test database.)
 
 const { describe, test, before, after, beforeEach } = require('node:test');
@@ -109,7 +110,7 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     assert.equal(t.DIR1.sortNote, 'Money sent directly');
     assert.equal(t.BANK1, undefined);
     assert.equal(t.PEND1, undefined);
-    assert.deepEqual(t.MAN1.suggestion, { sort: null, feePercent: 10, paypalFeeBy: 'me', label: '', fromLastTime: false });
+    assert.deepEqual(t.MAN1.suggestion, { sort: null, feePercent: 10, paypalFeeBy: 'me', label: '', fromLastTime: false, auto: false });
 
     const again = await call('POST', '/api/owner/income/sync', {});
     assert.equal(again.data.results.reduce((a, r) => a + r.added, 0), 0);
@@ -139,7 +140,7 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     fake.rows.push(row('MAN2', 'T0006', '60.00', '-3.00', { payer: 'PAYERX' }));
     await call('POST', '/api/owner/income/sync', {});
     t = await byTxn();
-    assert.deepEqual(t.MAN2.suggestion, { sort: 'others', feePercent: 10, paypalFeeBy: 'me', label: 'Friend', fromLastTime: true });
+    assert.deepEqual(t.MAN2.suggestion, { sort: 'others', feePercent: 10, paypalFeeBy: 'me', label: 'Friend', fromLastTime: true, auto: false });
 
     assert.equal((await call('POST', `/api/owner/income/paypal/${t.MAN1.id}/sort`, { sort: 'mine' })).status, 200);
     s = await call('GET', `/api/owner/summary?month=${currentMonth()}`);
@@ -171,6 +172,82 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     assert.equal(t.WHO1.payerName, 'Mona Ali');
     assert.equal(t.WHO1.payerEmail, 'parent@example.test');
     assert.equal(t.WHO1.sortStatus, 'to_sort');
+  });
+
+  test('5 Dec: "every time" for a payer sorts their waiting and next payments the same way; unticking it stops that', async () => {
+    fake.rows = [
+      row('EV1', 'T0000', '100.00', '-5.00', { payer: 'PAYERE' }),
+      row('EV2', 'T0000', '40.00', '-2.00', { payer: 'PAYERE' }),
+      row('EVEUR', 'T0000', '20.00', '-1.00', { payer: 'PAYERE', currency: 'EUR' }),
+      row('OTHER1', 'T0000', '30.00', '-1.20', { payer: 'PAYERO' })
+    ];
+    await call('POST', '/api/owner/income/sync', {});
+    let t = await byTxn();
+    assert.equal(t.EV1.hasPayer, true);
+    assert.equal(t.EV1.suggestion.auto, false);
+
+    // ticked while sorting EV1: EV2 (same payer, waiting) is sorted the same way at once; the EUR one and another payer's wait
+    const r = await call('POST', `/api/owner/income/paypal/${t.EV1.id}/sort`, { sort: 'others', feePercent: '10', paypalFeeBy: 'me', label: 'Friend', auto: true });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.alsoSorted, 1);
+    assert.match(r.data.message, /1 more payment from this payer sorted the same way/);
+    t = await byTxn();
+    assert.equal(t.EV1.autoSorted, false);
+    assert.equal(t.EV2.sortStatus, 'others');
+    assert.equal(t.EV2.autoSorted, true);
+    assert.equal(t.EV2.collectedFor.label, 'Friend');
+    assert.equal(t.EV2.collectedFor.myShareCents, 400 - 200); // 10% of $40, minus the $2 PayPal fee
+    assert.equal(t.EV2.collectedFor.theirShareCents, 3600);
+    assert.equal(t.EV2.suggestion.auto, true);
+    assert.equal(t.EVEUR.sortStatus, 'to_sort');
+    assert.equal(t.OTHER1.sortStatus, 'to_sort');
+
+    // a new payment from the same payer is sorted by itself at the sync
+    fake.rows.push(row('EV3', 'T0000', '50.00', '-2.50', { payer: 'PAYERE' }));
+    const sync = await call('POST', '/api/owner/income/sync', {});
+    assert.equal(sync.data.results.reduce((a, x) => a + x.byPayer, 0), 1);
+    t = await byTxn();
+    assert.equal(t.EV3.sortStatus, 'others');
+    assert.equal(t.EV3.autoSorted, true);
+    const s = await call('GET', `/api/owner/summary?month=${currentMonth()}`);
+    assert.equal(s.data.figures.toSortCount, 2); // EVEUR and OTHER1
+    assert.equal(s.data.heldForOthersCents, 9000 + 3600 + 4500);
+
+    // Change on a payment sorted by itself, with the box unticked: sorted by hand, and "every time" stops
+    const off = await call('POST', `/api/owner/income/paypal/${t.EV3.id}/sort`, { sort: 'mine', auto: false });
+    assert.equal(off.status, 200);
+    assert.equal(off.data.alsoSorted, 0);
+    t = await byTxn();
+    assert.equal(t.EV3.sortStatus, 'mine');
+    assert.equal(t.EV3.autoSorted, false);
+    fake.rows.push(row('EV4', 'T0000', '60.00', '-3.00', { payer: 'PAYERE' }));
+    await call('POST', '/api/owner/income/sync', {});
+    t = await byTxn();
+    assert.equal(t.EV4.sortStatus, 'to_sort');
+    assert.equal(t.EV4.suggestion.auto, false);
+
+    const log = await call('GET', '/api/owner/audit');
+    const byAction = (name) => log.data.items.filter((a) => a.action === name);
+    assert.equal(byAction('paypal-auto-sorted').length, 2); // EV2 at once, EV3 at the sync
+    assert.ok(byAction('paypal-sorted').some((a) => a.detail.auto === true && a.detail.alsoSorted === 1));
+    assert.ok(byAction('paypal-sorted').some((a) => a.detail.autoOff === true));
+  });
+
+  test('5 Dec: "every time" never sorts a payment that arrives after its month was closed', async () => {
+    const PayerHint = require('../../models/owner/PayerHint');
+    const K = require('../../utils/owner/keys');
+    await PayerHint.create({ payerKey: K.payerKey('PAYERL'), sort: 'mine', auto: true });
+    const lastMonth = new Date(Date.now() - 40 * 24 * 3600 * 1000).toISOString();
+    const OwnerMonth = require('../../models/owner/OwnerMonth');
+    const { monthOf } = require('../../utils/owner/time');
+    await OwnerMonth.create({ month: monthOf(new Date(lastMonth)), closedAt: new Date() });
+    fake.rows = [row('LATE1', 'T0000', '25.00', '-1.20', { payer: 'PAYERL', date: lastMonth })];
+    await call('POST', '/api/owner/income/sync', { month: monthOf(new Date(lastMonth)) });
+    const r = await call('GET', `/api/owner/income?month=${monthOf(new Date(lastMonth))}`);
+    const late = r.data.paypal.find((x) => x.txnId === 'LATE1');
+    assert.equal(late.sortStatus, 'to_sort');
+    assert.equal(late.lateForClosedMonth, true);
+    assert.equal(late.autoSorted, false);
   });
 
   test('a payment in another currency needs its USD amount when it is sorted', async () => {

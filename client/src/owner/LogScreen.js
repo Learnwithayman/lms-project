@@ -40,6 +40,16 @@ const settingValue = (key, value, teacherName) => {
   return String(value);
 };
 
+// 5 Dec (Ayman chose A, "Remember each payer"): the "every time" tick for a payer
+const everyTimeText = (action, d) => {
+  if (action === 'paypal-auto-sorted') return ' Your "every time" choice for this payer.';
+  const parts = [];
+  if (d.auto) parts.push(' Every time for this payer from now on.');
+  if (d.autoOff) parts.push(' No longer every time for this payer.');
+  if (d.alsoSorted) parts.push(` ${d.alsoSorted} more from this payer sorted the same way.`);
+  return parts.join('');
+};
+
 // What happened, in words: { title, text, tone }
 const describe = (a, teacherName) => {
   const d = a.detail || {};
@@ -82,9 +92,10 @@ const describe = (a, teacherName) => {
     case 'income-synced':
       return { title: 'PayPal synced', text: `${(d.months || []).map(month).join(', ')}: ${d.added || 0} new.` };
     case 'paypal-sorted':
+    case 'paypal-auto-sorted': // 5 Dec: sorted by itself ("every time" for this payer)
       return {
-        title: 'PayPal payment sorted',
-        text: d.sort === 'others' ? `For someone else · ${(d.feeBp || 0) / 100}% · PayPal fee paid by ${d.paypalFeeBy === 'them' ? 'them' : 'me'}.` : 'Mine.'
+        title: a.action === 'paypal-auto-sorted' ? 'PayPal payment sorted by itself' : 'PayPal payment sorted',
+        text: (d.sort === 'others' ? `For someone else · ${(d.feeBp || 0) / 100}% · PayPal fee paid by ${d.paypalFeeBy === 'them' ? 'them' : 'me'}.` : 'Mine.') + everyTimeText(a.action, d)
       };
     case 'other-income-added':
       return { title: 'Other income added', text: `${usd(d.usdCents)} in ${month(d.month)}${d.sort === 'others' ? ' (for someone else)' : ''}.` };
