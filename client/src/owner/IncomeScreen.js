@@ -9,6 +9,8 @@
 // 5 Dec (Ayman chose A): each PayPal payment shows who paid (name · email, as PayPal gives it).
 // 5 Dec (Ayman chose A, "Remember each payer"): the sort window's "every time" tick; a payment sorted by itself says
 // so in the PayPal list, with Change.
+// 6 Dec (Ayman chose A): Change under every sorted payment in an open month (was: only the ones sorted by themselves);
+// the sort window then starts from how the payment is sorted now.
 import React, { useState } from 'react';
 import { ownerPost } from './ownerApi';
 import { centsToInput, collectedShares, formatMoney, formatUsd, parseMoney, parsePercent, usdPreview } from './money';
@@ -90,14 +92,17 @@ function SortChoice({ sort, setSort, disabled }) {
 // ---------- sorting one PayPal payment ----------
 function SortModal({ txn, initial, onClose, onSaved }) {
   const hint = txn.suggestion || {};
-  const start = feeStart(hint.feePercent);
+  // 6 Dec: Change on a payment sorted "for someone else" starts from how it is sorted now (else the payer's last choice)
+  const now = txn.collectedFor && !txn.collectedFor.voided ? txn.collectedFor : null;
+  const start = feeStart(now ? now.feePercent : hint.feePercent);
   const [sort, setSort] = useState(initial);
   const [choice, setChoice] = useState(start.choice);
   const [other, setOther] = useState(start.other);
-  const [paypalFeeBy, setPaypalFeeBy] = useState(hint.paypalFeeBy === 'them' ? 'them' : 'me');
-  const [label, setLabel] = useState(hint.label || '');
-  const [usdGross, setUsdGross] = useState('');
-  const [usdFee, setUsdFee] = useState('');
+  const [paypalFeeBy, setPaypalFeeBy] = useState((now ? now.paypalFeeBy : hint.paypalFeeBy) === 'them' ? 'them' : 'me');
+  const [label, setLabel] = useState((now ? now.label : hint.label) || '');
+  // 6 Dec: a payment in another currency that was sorted before keeps the USD amounts typed then
+  const [usdGross, setUsdGross] = useState(typeof txn.usdGrossCents === 'number' ? centsToInput(Math.abs(txn.usdGrossCents)) : '');
+  const [usdFee, setUsdFee] = useState(typeof txn.usdFeeCents === 'number' ? centsToInput(txn.usdFeeCents) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [everyTime, setEveryTime] = useState(!!hint.auto); // 5 Dec
@@ -222,7 +227,11 @@ function SortModal({ txn, initial, onClose, onSaved }) {
             <span>Do this every time for this payer (their next payments sort themselves)</span>
           </label>
         )}
-        {hint.fromLastTime && <p className="ow-small ow-muted">Filled in from this payer&apos;s last choice.</p>}
+        {now ? (
+          <p className="ow-small ow-muted">Filled in from how it is sorted now.</p>
+        ) : (
+          hint.fromLastTime && <p className="ow-small ow-muted">Filled in from this payer&apos;s last choice.</p>
+        )}
         {error && <Notice tone="red">{error}</Notice>}
       </form>
     </Modal>
@@ -554,17 +563,13 @@ export default function IncomeScreen({ month, notify, go, reloadSettings }) {
                           you keep {formatUsd(t.collectedFor.myShareCents)} · they get {formatUsd(t.collectedFor.theirShareCents)}
                         </div>
                       )}
-                      {t.autoSorted && (
-                        <div className="ow-small ow-muted">
-                          Sorted by itself (your choice for this payer)
-                          {!closed && (
-                            <>
-                              {' · '}
-                              <Button kind="link" onClick={() => setDialog({ type: 'sort', txn: t, initial: t.sortStatus === 'others' ? 'others' : 'mine' })}>
-                                Change
-                              </Button>
-                            </>
-                          )}
+                      {t.autoSorted && <div className="ow-small ow-muted">Sorted by itself (your choice for this payer)</div>}
+                      {/* 6 Dec (Ayman chose A): any sorted payment can be changed (was: only the ones sorted by themselves) */}
+                      {!closed && t.sortStatus !== 'to_sort' && (
+                        <div className="ow-small">
+                          <Button kind="link" onClick={() => setDialog({ type: 'sort', txn: t, initial: t.sortStatus === 'others' ? 'others' : 'mine' })}>
+                            Change
+                          </Button>
                         </div>
                       )}
                     </td>

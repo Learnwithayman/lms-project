@@ -4,6 +4,7 @@
 // sorting "For someone else" keeps only my fee; the same payer's choice is suggested next time; PayPal's 403 is
 // explained. 5 Dec: each payment keeps who paid (name and email), and one copied before that gets them on the next sync.
 // 5 Dec: "every time" for a payer sorts their waiting and next payments the same way, and unticking it stops that.
+// 6 Dec: any sorted payment can be changed (every payment gets its payer suggestion).
 // (Needs the in-memory test database.)
 
 const { describe, test, before, after, beforeEach } = require('node:test');
@@ -248,6 +249,31 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     assert.equal(late.sortStatus, 'to_sort');
     assert.equal(late.lateForClosedMonth, true);
     assert.equal(late.autoSorted, false);
+  });
+
+  test('6 Dec: any sorted payment can be changed; once some of it was paid to them, it cannot', async () => {
+    await call('POST', '/api/owner/income/sync', {});
+    let t = await byTxn();
+    // sorted by hand as "mine" by mistake: the list still gives what the sort window needs, then it is changed
+    assert.equal((await call('POST', `/api/owner/income/paypal/${t.DIR1.id}/sort`, { sort: 'mine' })).status, 200);
+    t = await byTxn();
+    assert.equal(t.DIR1.sortStatus, 'mine');
+    assert.ok(t.DIR1.suggestion);
+    assert.ok(t.SUB1.suggestion); // a payment counted as mine automatically too
+    const again = await call('POST', `/api/owner/income/paypal/${t.DIR1.id}/sort`, { sort: 'others', feePercent: '5', paypalFeeBy: 'them', label: 'Cousin' });
+    assert.equal(again.status, 200);
+    t = await byTxn();
+    assert.equal(t.DIR1.sortStatus, 'others');
+    assert.equal(t.DIR1.collectedFor.feePercent, 5);
+    assert.equal(t.DIR1.collectedFor.paypalFeeBy, 'them');
+    assert.equal(t.DIR1.collectedFor.label, 'Cousin');
+    assert.equal((await call('POST', `/api/owner/income/paypal/${t.SUB1.id}/sort`, { sort: 'mine' })).status, 200);
+
+    // some of it paid to them: it cannot be sorted again (undo that payment first)
+    assert.equal((await call('POST', `/api/owner/held/${t.DIR1.collectedFor.id}/paid-out`, { amount: '5.00', method: 'Cash' })).status, 200);
+    const refused = await call('POST', `/api/owner/income/paypal/${t.DIR1.id}/sort`, { sort: 'mine' });
+    assert.equal(refused.status, 409);
+    assert.match(refused.data.message, /already paid out/);
   });
 
   test('a payment in another currency needs its USD amount when it is sorted', async () => {

@@ -82,7 +82,7 @@ const listIncome = async (req, res) => {
   const cfs = cfIds.length ? await CollectedFor.find({ _id: { $in: cfIds } }).lean() : [];
   const cfBy = new Map(cfs.map((c) => [String(c._id), c]));
   const cfOf = (x) => (x.collectedFor ? cfBy.get(String(x.collectedFor)) : null);
-  const suggestions = await P.suggestionsFor(txns.filter((t) => t.sortStatus === 'to_sort' || t.autoSorted)); // 5 Dec: + sorted by itself (for Change)
+  const suggestions = await P.suggestionsFor(txns); // 6 Dec: every payment, as any sorted one can be changed (was: waiting + sorted by itself)
   const paypal = txns.map((t) => txnOut(t, cfOf(t), suggestions.get(String(t._id))));
   res.json({
     month,
