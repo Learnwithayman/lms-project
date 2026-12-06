@@ -2,6 +2,7 @@
 const axios = require('axios');
 const MessageLog = require('../models/MessageLog');
 const QueuedMessage = require('../models/QueuedMessage'); // 📨 Step 14: durable copy of the queue (survives a restart)
+const { phoneLink } = require('./phoneLink'); // 📞 6 Dec: family numbers → wa.me chat links
 
 // ✅ UPDATED: New MacroDroid Webhook URL
 const MACRODROID_URL = 'https://trigger.macrodroid.com/a742c6db-981b-496a-a198-15aa0fcce4ea/send_msg';
@@ -57,7 +58,9 @@ const processQueue = async () => {
 
         // ✨ SMART URL BUILDER: Ensure MacroDroid always gets a full HTTP link
         if (cleanTarget && !cleanTarget.startsWith('http')) {
-            if (/^[a-zA-Z0-9_-]{10,30}$/.test(cleanTarget)) {
+            if (phoneLink(cleanTarget)) {
+                cleanTarget = phoneLink(cleanTarget); // 📞 6 Dec: a phone number → a normal chat (it used to become a group link or be refused)
+            } else if (/^[a-zA-Z0-9_-]{10,30}$/.test(cleanTarget)) {
                 cleanTarget = `https://chat.whatsapp.com/${cleanTarget}`;
             } else if (/^\d+$/.test(cleanTarget)) {
                 cleanTarget = `https://wa.me/${cleanTarget}`;
