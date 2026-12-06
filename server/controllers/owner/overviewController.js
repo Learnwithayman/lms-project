@@ -6,6 +6,7 @@ const OwnerAudit = require('../../models/owner/OwnerAudit');
 const OwnerPayout = require('../../models/owner/OwnerPayout');
 const PaypalTxn = require('../../models/owner/PaypalTxn');
 const N = require('../../utils/owner/notify');
+const B = require('../../utils/owner/budgetLink');
 const V = require('../../utils/owner/monthView');
 const { payrollForMonth, myTeacherId, isTeacher } = require('../../utils/owner/payroll');
 const { parseMoney, rateText, formatUsd } = require('../../utils/owner/money');
@@ -37,6 +38,7 @@ const summary = async (req, res) => {
     closed: !!f.closed,
     payroll,
     payouts: payouts.map(payoutOut),
+    budgetLink: { on: B.isOn() }, // Phase 4: whether pay and bonuses are sent to the personal budget app
     heldForOthersCents: held.leftCents,
     income: { syncedAt: settings.incomeSyncedAt, note: settings.incomeSyncNote, lateCount },
     notes

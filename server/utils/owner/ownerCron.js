@@ -3,12 +3,15 @@
 // - Makes this month's copies of the recurring business expenses (once per rule per month, so running it daily
 //   also covers a server restart on the 1st).
 // - Reads PayPal income (read-only): this month, plus last month during the first 5 days. Skipped without PayPal keys.
+// Phase 4 (6 Dec): plus an every-minute job that sends the owner's pay and bonuses that are due to the personal
+// budget app (budgetLink.js). It does nothing until BUDGET_APP_URL and LWA_WEBHOOK_SECRET are set on Render.
 
 const cron = require('node-cron');
 const User = require('../../models/User');
 const paypalApi = require('../paypalApi');
 const { ensureRecurring } = require('./recurring');
 const { syncIncome } = require('./paypalIncome');
+const { deliverDue } = require('./budgetLink');
 const { currentMonth } = require('./time');
 
 const runDaily = async (now = new Date()) => {
@@ -31,5 +34,6 @@ const runDaily = async (now = new Date()) => {
 };
 
 cron.schedule('40 9 * * *', () => runDaily(), { timezone: 'Africa/Cairo' });
+cron.schedule('* * * * *', () => { deliverDue().catch(() => {}); }, { timezone: 'Africa/Cairo' });
 
 module.exports = { runDaily };

@@ -134,6 +134,10 @@ const describe = (a, teacherName) => {
       };
     case 'payout-voided':
       return { title: `${d.kind === 'bonus' ? 'Bonus' : "Owner's pay"} voided`, text: `${usd(d.amountCents)} for ${month(d.month)}.${because(d.reason)}`, tone: 'red' };
+    case 'payout-send-again': // Phase 4
+      return { title: `${d.kind === 'bonus' ? 'Bonus' : "Owner's pay"} sent again to the budget app`, text: `${usd(d.amountCents)} for ${month(d.month)}.` };
+    case 'budget-code-sent': // Phase 4: the budget app's WhatsApp code (the code itself is never kept)
+      return { title: 'Budget app code sent', text: d.purpose === 'set_password' ? 'To set the budget app password.' : 'To log in to the budget app.' };
     default:
       return { title: a.action, text: '' };
   }

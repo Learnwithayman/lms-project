@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 // 💼 Item 10 (3 Dec 2026): the owner's pay or a bonus, recorded as paid. eventId is the unique ID the budget app
-// uses so a retry never creates a second income (the link itself comes in Phase 4).
+// uses so a retry never creates a second income (Phase 4, 6 Dec: the link itself is utils/owner/budgetLink.js).
 const ownerPayoutSchema = new mongoose.Schema(
   {
     kind: { type: String, enum: ['owner_pay', 'bonus'], required: true },
@@ -18,7 +18,8 @@ const ownerPayoutSchema = new mongoose.Schema(
       lastAttemptAt: { type: Date, default: null },
       nextAttemptAt: { type: Date, default: null },
       lastError: { type: String, default: '' },
-      deliveredAt: { type: Date, default: null }
+      deliveredAt: { type: Date, default: null },
+      sendingSince: { type: Date, default: null }            // Phase 4: a send is running (nothing else sends or voids it)
     },
     voidedAt: { type: Date, default: null },
     voidReason: { type: String, default: '' }

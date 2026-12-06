@@ -9,6 +9,9 @@
 // and open http://localhost:3000/owner with the demo login below.
 // 4 Dec: to try "First time? Set your password" too, start it with:   node scripts/ownerDemo.js --first-time
 // 5 Dec: the fake PayPal payments have fake payer names and emails (who paid).
+// 6 Dec (Phase 4), the two-app demo: start this with   node scripts/ownerDemo.js --budget-link
+// and the budget app demo with   npm run demo -- --lms-link   (in the Budget App folder). An owner's pay or bonus
+// recorded here is then sent to the budget app demo on this computer, and its login codes are printed here.
 
 if (process.env.RENDER || process.env.NODE_ENV === 'production') {
   console.error('The owner demo only runs on a developer computer.');
@@ -21,12 +24,22 @@ const DEMO_PASSWORD = 'demo-owner-pass-2026';
 const PORT = Number(process.env.OWNER_DEMO_PORT) || 5055;
 const MONGO_VERSION = '7.0.14'; // the one already downloaded for the tests (never downloaded on Render)
 const FIRST_TIME = process.argv.includes('--first-time'); // 4 Dec: open "Set your password" for the demo owner
+const BUDGET_LINK = process.argv.includes('--budget-link'); // 6 Dec (Phase 4): linked to the budget app demo on this computer
 
 process.env.JWT_SECRET = 'owner-demo-only-secret';
 process.env.OWNER_WHATSAPP_TARGET = 'https://chat.whatsapp.com/DEMOonlyCodeGroup1';
 delete process.env.MONGO_URI;
 delete process.env.PAYPAL_CLIENT_ID;
 delete process.env.PAYPAL_CLIENT_SECRET;
+// Phase 4: demo-only link values, the same in the budget app demo. Not secrets: they open nothing but these two demos.
+delete process.env.BUDGET_APP_URL;
+delete process.env.LWA_WEBHOOK_SECRET;
+delete process.env.BUDGET_CODE_SECRET;
+if (BUDGET_LINK) {
+  process.env.BUDGET_APP_URL = process.env.BUDGET_DEMO_URL || 'http://127.0.0.1:5056';
+  process.env.LWA_WEBHOOK_SECRET = 'demo-only-pay-link-value-2026';
+  process.env.BUDGET_CODE_SECRET = 'demo-only-code-link-value-2026';
+}
 
 // No network: every axios call is refused (WhatsApp and PayPal use axios)
 const axios = require('axios');
@@ -72,6 +85,15 @@ N._setSender((target, text) => {
   lastText = text;
   if (!quiet) console.log(`\n📱 WhatsApp to the code group (demo, NOT sent):\n   ${String(text).replace(/\n/g, '\n   ')}\n`);
   return Promise.resolve(true);
+});
+
+// ---------- Phase 4: the pay link sends with fetch (axios is blocked here), and only to this computer ----------
+const BL = require('../utils/owner/budgetLink');
+BL._setPoster(async (url, body, headers) => {
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(url)) throw new Error('The demo only sends to this computer.');
+  const res = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(20000) });
+  const data = await res.json().catch(() => null);
+  return { status: res.status, data };
 });
 
 // ---------- PayPal: a fake PayPal that has 2 new payments this month (seen after "Sync now") ----------
@@ -286,10 +308,12 @@ const seedData = async () => {
     }
 
     // Owner's pay (and one bonus), recorded every finished month
+    // (Phase 4: with --budget-link they count as delivered already, so only what is recorded now is sent)
     if (finished) {
-      await OwnerPayout.create({ kind: 'owner_pay', month: m, amountCents: 150000, paidAt: when(m, 28), eventId: crypto.randomUUID(), note: '' });
+      const delivery = BUDGET_LINK ? { delivery: { status: 'delivered', attempts: 1, deliveredAt: when(m, 28) } } : {};
+      await OwnerPayout.create({ kind: 'owner_pay', month: m, amountCents: 150000, paidAt: when(m, 28), eventId: crypto.randomUUID(), note: '', ...delivery });
       if (i === 7) {
-        await OwnerPayout.create({ kind: 'bonus', month: m, amountCents: 50000, paidAt: when(m, 28), eventId: crypto.randomUUID(), note: 'Strong month' });
+        await OwnerPayout.create({ kind: 'bonus', month: m, amountCents: 50000, paidAt: when(m, 28), eventId: crypto.randomUUID(), note: 'Strong month', ...delivery });
       }
     }
   }
@@ -336,6 +360,7 @@ const main = async () => {
 
   const app = express();
   app.use(cors({ origin: ['http://localhost:3000', 'http://127.0.0.1:3000'] }));
+  app.use('/api/budget-link', require('../routes/budgetLinkRoutes')); // eslint-disable-line global-require
   app.use(express.json());
   app.use('/api/owner', require('../routes/ownerRoutes')); // eslint-disable-line global-require
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
@@ -360,6 +385,7 @@ const main = async () => {
     `    Login:    ${DEMO_EMAIL}  /  ${DEMO_PASSWORD}`,
     ...(FIRST_TIME ? ['    First time: "Set your password" is open for 48 hours for the demo email'] : []),
     '    Codes:    the WhatsApp code is printed here when you log in',
+    ...(BUDGET_LINK ? [`    Budget:   pay and bonuses recorded now are sent to the budget app demo (${process.env.BUDGET_APP_URL}); its codes are printed here`] : []),
     `    Backup:   ${backup.slice(0, 3).join(', ')} (each works once)`,
     `    Months:   ${monthLabel(months[0])} to ${monthLabel(months[10])} closed; the last 3 open`,
     '    Ctrl+C stops the demo and deletes all its data.',
@@ -367,8 +393,12 @@ const main = async () => {
     ''
   ].join('\n'));
 
+  // Phase 4: the every-minute send job of the LMS, every 15 seconds here
+  const linkTimer = BUDGET_LINK ? setInterval(() => { BL.deliverDue().catch(() => {}); }, 15 * 1000) : null;
+
   const stop = async () => {
     console.log('\nStopping the owner demo (deleting its data)…');
+    if (linkTimer) clearInterval(linkTimer);
     server.close();
     await mongoose.disconnect().catch(() => {});
     await mongod.stop().catch(() => {});

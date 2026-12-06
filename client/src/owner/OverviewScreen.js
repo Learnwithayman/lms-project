@@ -513,7 +513,9 @@ export default function OverviewScreen({ month, thisMonth, notify, go, reloadSet
             </div>
           )}
           <p className="ow-small ow-muted" style={{ marginTop: 12 }}>
-            Sending to the personal budget app comes in Phase 4.
+            {data.budgetLink && data.budgetLink.on
+              ? 'Each one is sent to your budget app by itself. One that failed can be sent again on Pay & bonus.'
+              : 'Not sent: the link to your budget app is not set up on Render yet. Anything recorded now is sent once it is.'}
           </p>
         </Card>
       </div>

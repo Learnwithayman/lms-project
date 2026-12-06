@@ -64,6 +64,7 @@ router.post('/payroll/payments/:id/void', P.voidPayrollPayment);
 router.get('/payouts', P.listPayouts);
 router.post('/payouts', P.addPayout);
 router.post('/payouts/:id/void', P.voidPayout);
+router.post('/payouts/:id/resend', P.resendPayout); // Phase 4: "Send again" to the personal budget app
 
 router.use(ownerErrorHandler);
 

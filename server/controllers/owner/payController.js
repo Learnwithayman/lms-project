@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const PayrollPayment = require('../../models/owner/PayrollPayment');
 const OwnerPayout = require('../../models/owner/OwnerPayout');
 const N = require('../../utils/owner/notify');
+const B = require('../../utils/owner/budgetLink');
 const V = require('../../utils/owner/monthView');
 const O = require('../../utils/owner/ownerMath');
 const { payrollForMonth, myTeacherId, isTeacher } = require('../../utils/owner/payroll');
@@ -80,11 +81,12 @@ const voidPayrollPayment = async (req, res) => {
 const listPayouts = async (req, res) => {
   const q = req.query.month ? { month: monthIn(String(req.query.month)) } : {};
   const items = await OwnerPayout.find(q).sort({ paidAt: -1, createdAt: -1 }).limit(300).lean();
-  res.json({ items: items.map(payoutOut) });
+  res.json({ items: items.map(payoutOut), link: { on: B.isOn(), tries: B.TRIES } });
 };
 
 // POST /api/owner/payouts {kind: 'owner_pay'|'bonus', month, amount, date, note, confirmOver}
-// Sending it to the personal budget app comes in Phase 4 (until then its delivery status stays "not sent").
+// Phase 4 (6 Dec): saved first, then sent to the personal budget app (utils/owner/budgetLink.js). Without the link on
+// Render its delivery status stays "not sent", and it is sent once the link is set up.
 const addPayout = async (req, res) => {
   const b = bodyOf(req);
   const kind = ['owner_pay', 'bonus'].includes(b.kind) ? b.kind : null;
@@ -106,11 +108,14 @@ const addPayout = async (req, res) => {
       data: { availableCents: Math.max(0, available), overByCents: check.overByCents }
     });
   }
+  const linked = B.isOn();
   const payout = await OwnerPayout.create({
     kind, month, amountCents, currency: 'USD', paidAt: dayIn(b.date), note: textIn(b.note, 200),
-    eventId: crypto.randomUUID(), overAvailable: check.over
+    eventId: crypto.randomUUID(), overAvailable: check.over,
+    delivery: linked ? { status: 'waiting', nextAttemptAt: new Date() } : { status: 'not_sent' }
   });
   await N.audit(kind === 'bonus' ? 'bonus-recorded' : 'owner-pay-recorded', { req, detail: { id: String(payout._id), month, amountCents, overAvailable: check.over } });
+  if (linked) B.deliverSoon();
   res.status(201).json({
     message: check.over ? 'Saved above what was available. The month is flagged.' : 'Saved.',
     payout: payoutOut(payout.toObject())
@@ -126,11 +131,36 @@ const voidPayout = async (req, res) => {
   need(!p.voidedAt, 'This one is already voided.', 409);
   await V.assertOpen(p.month);
   need(!p.delivery || p.delivery.status !== 'delivered', 'This was already sent to your personal app, so it cannot be voided here.', 409);
-  p.voidedAt = new Date();
-  p.voidReason = reason;
-  await p.save();
+  // Phase 4: never while it is being sent (it could arrive anyway), checked again in the same step as the void
+  const busyText = 'This is being sent to your personal app right now. Please try again in a minute.';
+  need(!B.isSending(p), busyText, 409);
+  const done = await OwnerPayout.updateOne(
+    { _id: p._id, voidedAt: null, 'delivery.status': { $ne: 'delivered' }, ...B.notSending() },
+    { $set: { voidedAt: new Date(), voidReason: reason } }
+  );
+  if (done.modifiedCount !== 1) {
+    const now = await OwnerPayout.findById(p._id).lean();
+    need(!(now && now.delivery && now.delivery.status === 'delivered'), 'This was already sent to your personal app, so it cannot be voided here.', 409);
+    need(false, busyText, 409);
+  }
   await N.audit('payout-voided', { req, detail: { id: String(p._id), kind: p.kind, month: p.month, amountCents: p.amountCents, reason } });
   res.json({ message: 'Voided.' });
 };
 
-module.exports = { listPayroll, addPayrollPayment, voidPayrollPayment, listPayouts, addPayout, voidPayout };
+// POST /api/owner/payouts/:id/resend (Phase 4, "Send again"): only one that failed to arrive after all its tries.
+// It starts over: sent at once, then the same tries again. Allowed in a closed month (sending changes no numbers).
+const resendPayout = async (req, res) => {
+  need(isId(req.params.id), 'Not found.', 404);
+  need(B.isOn(), 'The link to your budget app is not set up on Render yet, so nothing can be sent.', 409);
+  const p = await OwnerPayout.findOneAndUpdate(
+    { _id: req.params.id, voidedAt: null, 'delivery.status': 'failed' },
+    { $set: { 'delivery.status': 'waiting', 'delivery.attempts': 0, 'delivery.nextAttemptAt': new Date(), 'delivery.lastError': '' } },
+    { new: true }
+  ).lean();
+  need(!!p, 'Only one that failed to arrive can be sent again.', 409);
+  await N.audit('payout-send-again', { req, detail: { id: String(p._id), kind: p.kind, month: p.month, amountCents: p.amountCents } });
+  B.deliverSoon();
+  res.json({ message: 'Sending it again.', payout: payoutOut(p) });
+};
+
+module.exports = { listPayroll, addPayrollPayment, voidPayrollPayment, listPayouts, addPayout, voidPayout, resendPayout };

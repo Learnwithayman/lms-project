@@ -52,6 +52,10 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
+// 💼 Item 10 Phase 4: the personal budget app asks for its WhatsApp code here. Before express.json(), because the
+// signature is checked on the exact bytes it sent.
+app.use('/api/budget-link', require('./routes/budgetLinkRoutes'));
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 

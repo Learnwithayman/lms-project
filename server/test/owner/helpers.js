@@ -9,6 +9,9 @@ process.env.OWNER_WHATSAPP_TARGET = 'https://chat.whatsapp.com/TESTonlyCodeGroup
 delete process.env.MONGO_URI;
 delete process.env.PAYPAL_CLIENT_ID;
 delete process.env.PAYPAL_CLIENT_SECRET;
+delete process.env.BUDGET_APP_URL; // Phase 4: the link to the budget app is off unless a test turns it on
+delete process.env.LWA_WEBHOOK_SECRET;
+delete process.env.BUDGET_CODE_SECRET;
 
 const axios = require('axios');
 const blocked = async () => { throw new Error('Network calls are blocked in the tests.'); };
@@ -72,6 +75,7 @@ const makeApp = () => {
   users.delete('/:id', protect, allowRoles('admin'), U.deleteUser);
 
   const app = express();
+  app.use('/api/budget-link', require('../../routes/budgetLinkRoutes')); // before express.json(), as in server.js
   app.use(express.json());
   app.use('/api/users', users);
   app.use('/api/owner', require('../../routes/ownerRoutes'));
@@ -98,7 +102,7 @@ const serve = async () => {
     try { data = await res.json(); } catch (e) { data = null; }
     return { status: res.status, data };
   };
-  return { call, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { call, base, close: () => new Promise((resolve) => server.close(resolve)) };
 };
 
 const User = require('../../models/User');

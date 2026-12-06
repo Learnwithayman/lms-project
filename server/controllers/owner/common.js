@@ -36,7 +36,8 @@ const payoutOut = (p) => ({
     status: (p.delivery && p.delivery.status) || 'not_sent',
     attempts: (p.delivery && p.delivery.attempts) || 0,
     lastError: (p.delivery && p.delivery.lastError) || '',
-    deliveredAt: (p.delivery && p.delivery.deliveredAt) || null
+    deliveredAt: (p.delivery && p.delivery.deliveredAt) || null,
+    nextAttemptAt: (p.delivery && p.delivery.nextAttemptAt) || null // Phase 4: when the next try is
   },
   voided: !!p.voidedAt,
   voidReason: p.voidReason || ''
