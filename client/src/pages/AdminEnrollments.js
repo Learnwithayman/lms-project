@@ -7,9 +7,55 @@ import { useNavigate } from 'react-router-dom';
 // and "who told you about us" only appeared in a WhatsApp alert that could fail to arrive.
 // This page reads them all. It can change only two things (Ayman, option B): the status, and
 // deleting one submission. It sends no WhatsApp and never touches Google Calendar.
+// 🗓️ 6 Dec (Item 11, Ayman chose B): a family that agreed its trial time with us in a chat (Instagram, Facebook...)
+// ticks "my time is already agreed" on the website form, so nothing is booked yet. "📅 Book the trial" books it:
+// the day and time in the family's own time zone, and the teacher. Only that button touches Google Calendar and
+// sends WhatsApp (the same three messages as a website booking); status and Delete still send nothing.
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 const CAIRO_TZ = 'Africa/Cairo';
+const DEFAULT_FAMILY_TZ = 'America/New_York';
+
+// 🗓️ 6 Dec: the family time zones offered when booking (the zone their browser sent is added when it is not here).
+const ZONES = [
+  ['America/New_York', 'US Eastern (New York, North Carolina, Florida...)'],
+  ['America/Chicago', 'US Central (Chicago, Texas...)'],
+  ['America/Denver', 'US Mountain (Denver...)'],
+  ['America/Phoenix', 'Arizona'],
+  ['America/Los_Angeles', 'US Pacific (California...)'],
+  ['America/Toronto', 'Canada Eastern (Toronto)'],
+  ['America/Edmonton', 'Canada Mountain (Edmonton)'],
+  ['Europe/London', 'UK (London)'],
+  ['Europe/Istanbul', 'Turkey (Istanbul)'],
+  ['Africa/Cairo', 'Egypt (Cairo)'],
+  ['Asia/Riyadh', 'Saudi Arabia (Riyadh)'],
+  ['Asia/Dubai', 'UAE (Dubai)'],
+  ['Australia/Sydney', 'Australia (Sydney)']
+];
+
+// 🗓️ 6 Dec: 'YYYY-MM-DD' + 'HH:MM' in a time zone → the moment it is (the same sum as the server's
+// availability.zonedToUtc), so the box can show the Cairo time BEFORE anything is booked.
+const tzOffsetMin = (date, timeZone) => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+  }).formatToParts(date).map((p) => [p.type, p.value]));
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute, +parts.second);
+  return Math.round((asUtc - date.getTime()) / 60000);
+};
+const zonedToUtc = (day, hm, timeZone) => {
+  try {
+    const [y, m, d] = day.split('-').map(Number);
+    const [h, mi] = hm.split(':').map(Number);
+    const guess = Date.UTC(y, m - 1, d, h, mi);
+    const off1 = tzOffsetMin(new Date(guess), timeZone);
+    let t = guess - off1 * 60000;
+    const off2 = tzOffsetMin(new Date(t), timeZone);
+    if (off2 !== off1) t = guess - off2 * 60000;
+    return isNaN(t) ? null : new Date(t);
+  } catch (e) { return null; }
+};
+
+const GENDER_WORDS = { female: '👩 Female teacher', male: '👨 Male teacher' };
 
 const box = { backgroundColor: 'white', borderRadius: '10px', padding: '16px', marginBottom: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.08)', color: '#2d3436' };
 const input = { padding: '8px', border: '1px solid #ccc', borderRadius: '5px', fontSize: '14px', boxSizing: 'border-box' };
@@ -57,6 +103,10 @@ function AdminEnrollments() {
   const [filter, setFilter] = useState('All');
   const [busyId, setBusyId] = useState('');
   const [copied, setCopied] = useState('');
+  // 🗓️ 6 Dec: "📅 Book the trial" (one request at a time)
+  const [teachers, setTeachers] = useState(null);
+  const [bookingFor, setBookingFor] = useState('');
+  const [bk, setBk] = useState({ day: '', time: '', zone: DEFAULT_FAMILY_TZ, teacherId: '', busy: false, error: '', clash: false });
 
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
   const errText = (e) => (e && e.response && e.response.data && e.response.data.message) || 'Something went wrong. Please try again.';
@@ -106,6 +156,50 @@ function AdminEnrollments() {
     setBusyId('');
   };
 
+  // 🗓️ 6 Dec: open the booking box for one request; the teacher list is read once, the first time.
+  const openBooking = async (lead) => {
+    setBookingFor(lead._id);
+    setBk({ day: '', time: '', zone: lead.timezone || DEFAULT_FAMILY_TZ, teacherId: '', busy: false, error: '', clash: false });
+    if (teachers) return;
+    try {
+      const res = await axios.get(`${API_URL}/api/admin/leads/trial-teachers`, auth());
+      setTeachers(res.data.teachers || []);
+    } catch (e) {
+      setBk((b) => ({ ...b, error: `The teacher list could not be read: ${errText(e)}` }));
+    }
+  };
+  const closeBooking = () => setBookingFor('');
+  const setField = (key) => (e) => {
+    const value = e.target.value;
+    setBk((b) => ({ ...b, [key]: value, error: '', clash: false })); // a changed choice is checked again
+  };
+
+  const bookTrial = async (lead, anyway) => {
+    if (!bk.day || !bk.time) { setBk((b) => ({ ...b, error: 'Please choose the day and the time.' })); return; }
+    if (!bk.teacherId) { setBk((b) => ({ ...b, error: 'Please choose the teacher.' })); return; }
+    const when = zonedToUtc(bk.day, bk.time, bk.zone);
+    const teacher = (teachers || []).find((t) => t.id === bk.teacherId);
+    const sure = window.confirm(
+      `Book the free trial of ${lead.fullName}?\n\n` +
+      `🧑‍🏫 ${teacher ? teacher.name : 'the teacher'}\n` +
+      `🗓️ ${when ? fmtInZone(when.toISOString(), bk.zone) : `${bk.day} ${bk.time}`} (their time)\n` +
+      `🗓️ ${when ? fmtInZone(when.toISOString(), CAIRO_TZ) : '?'} Cairo\n\n` +
+      'It goes on Google Calendar, and the family, the teacher and the admin group get WhatsApp messages.'
+    );
+    if (!sure) return;
+    setBk((b) => ({ ...b, busy: true, error: '' }));
+    try {
+      const res = await axios.post(`${API_URL}/api/admin/leads/${lead._id}/book-trial`,
+        { day: bk.day, time: bk.time, timeZone: bk.zone, teacherId: bk.teacherId, bookAnyway: Boolean(anyway) }, auth());
+      alert(`✅ ${res.data.message}`);
+      closeBooking();
+      await loadAll();
+    } catch (e) {
+      const clash = Boolean(e && e.response && e.response.data && e.response.data.clash);
+      setBk((b) => ({ ...b, busy: false, error: errText(e), clash }));
+    }
+  };
+
   const copy = (text, id) => {
     try {
       navigator.clipboard.writeText(text);
@@ -144,6 +238,7 @@ function AdminEnrollments() {
       <p style={{ marginTop: 0, color: '#636e72', fontSize: '14px' }}>
         Every family who filled in the free-trial form on the website, newest first, with everything they typed.
         Changing a status or deleting a submission here sends nothing and does not touch Google Calendar.
+        Only <b>📅 Book the trial</b> does: it puts the class on the calendar and sends the usual WhatsApp messages.
       </p>
 
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' }}>
@@ -190,9 +285,16 @@ function AdminEnrollments() {
                 <h3 style={{ margin: '0 0 4px 0' }}>{l.fullName || '(no name)'}</h3>
                 <div style={{ fontSize: '13px', color: '#636e72' }}>📥 Arrived {fmtArrived(l.createdAt)}</div>
               </div>
-              <span style={{ backgroundColor: STATUS_COLOUR[l.status] || '#636e72', color: 'white', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 'bold' }}>
-                {l.status}
-              </span>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {l.timeAgreedInChat && !l.trialBooked && (
+                  <span style={{ backgroundColor: '#fdcb6e', color: '#2d3436', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 'bold' }}>
+                    🗓️ Time agreed in chat: book it
+                  </span>
+                )}
+                <span style={{ backgroundColor: STATUS_COLOUR[l.status] || '#636e72', color: 'white', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 'bold' }}>
+                  {l.status}
+                </span>
+              </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px', marginTop: '14px' }}>
@@ -238,6 +340,10 @@ function AdminEnrollments() {
                 {l.timezone || <span style={{ color: '#b2bec3' }}>- not sent -</span>}
               </Fact>
 
+              <Fact title="🧑‍🏫 TEACHER THEY ASKED FOR">
+                {GENDER_WORDS[l.teacherGender] || <span style={{ color: '#b2bec3' }}>- not saved -</span>}
+              </Fact>
+
               <Fact title="🎁 FREE TRIAL">
                 {l.trialStart ? (
                   <>
@@ -246,7 +352,9 @@ function AdminEnrollments() {
                     {cairoTime && <span style={{ color: '#636e72' }}>🗓️ {cairoTime} Cairo</span>}
                     {!l.trialBooked && <div style={{ color: '#e17055' }}>⚠️ No calendar class saved</div>}
                   </>
-                ) : <span style={{ color: '#b2bec3' }}>- not booked -</span>}
+                ) : l.timeAgreedInChat
+                  ? <span style={{ color: '#e17055', fontWeight: 'bold' }}>🗓️ Time agreed in a chat, not booked yet</span>
+                  : <span style={{ color: '#b2bec3' }}>- not booked -</span>}
               </Fact>
             </div>
 
@@ -260,7 +368,69 @@ function AdminEnrollments() {
                 {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
               <button onClick={() => removeLead(l)} disabled={busyId === l._id} style={btn('#d63031')}>🗑️ Delete</button>
+              {!l.trialBooked && bookingFor !== l._id && (
+                <button onClick={() => openBooking(l)} disabled={busyId === l._id} style={btn('#0984e3')}>📅 Book the trial</button>
+              )}
             </div>
+
+            {bookingFor === l._id && (() => {
+              // 🗓️ 6 Dec: the booking box. The Cairo time is shown before anything is booked.
+              const when = bk.day && bk.time ? zonedToUtc(bk.day, bk.time, bk.zone) : null;
+              const zones = ZONES.some(([z]) => z === bk.zone) ? ZONES : [[bk.zone, `${bk.zone} (from their browser)`], ...ZONES];
+              const list = (teachers || []).slice().sort((a, b) =>
+                (b.gender === l.teacherGender) - (a.gender === l.teacherGender) || a.name.localeCompare(b.name));
+              return (
+                <div style={{ marginTop: '12px', padding: '12px', backgroundColor: '#f8f9fa', borderRadius: '8px', border: '1px solid #dfe6e9' }}>
+                  <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>📅 Book the free trial of {l.fullName}</div>
+                  <div style={{ fontSize: '13px', color: '#636e72', marginBottom: '10px' }}>
+                    Type the day and the time you agreed with the family, in <b>their</b> time. 30 minutes.
+                    The family, the teacher and the admin group get the usual WhatsApp messages.
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
+                    <div>
+                      <span style={label}>DAY (THEIR DATE)</span>
+                      <input type="date" style={{ ...input, width: '100%' }} value={bk.day} onChange={setField('day')} disabled={bk.busy} />
+                    </div>
+                    <div>
+                      <span style={label}>TIME (THEIR TIME)</span>
+                      <input type="time" style={{ ...input, width: '100%' }} value={bk.time} onChange={setField('time')} disabled={bk.busy} />
+                    </div>
+                    <div>
+                      <span style={label}>THEIR TIME ZONE</span>
+                      <select style={{ ...input, width: '100%' }} value={bk.zone} onChange={setField('zone')} disabled={bk.busy}>
+                        {zones.map(([z, words]) => <option key={z} value={z}>{words}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <span style={label}>TEACHER</span>
+                      <select style={{ ...input, width: '100%' }} value={bk.teacherId} onChange={setField('teacherId')} disabled={bk.busy || !teachers}>
+                        <option value="">{teachers ? 'Choose the teacher...' : 'Loading the teachers...'}</option>
+                        {list.map((t) => (
+                          <option key={t.id} value={t.id} disabled={!t.hasGroup}>
+                            {t.name}{t.gender ? ` (${t.gender})` : ''}{t.hasGroup ? '' : ' - no WhatsApp group'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {when && (
+                    <div style={{ marginTop: '10px', fontSize: '14px' }}>
+                      🗓️ {fmtInZone(when.toISOString(), bk.zone)} their time = <b>{fmtInZone(when.toISOString(), CAIRO_TZ)} Cairo</b>
+                    </div>
+                  )}
+                  {bk.error && <div style={{ marginTop: '10px', color: '#c0392b', fontSize: '14px' }}>⚠️ {bk.error}</div>}
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
+                    <button onClick={() => bookTrial(l, false)} disabled={bk.busy} style={btn('#00b894')}>
+                      {bk.busy ? 'Booking...' : '✅ Book and send WhatsApp'}
+                    </button>
+                    {bk.clash && (
+                      <button onClick={() => bookTrial(l, true)} disabled={bk.busy} style={btn('#e17055')}>Book anyway</button>
+                    )}
+                    <button onClick={closeBooking} disabled={bk.busy} style={btn('#b2bec3', '#2d3436')}>Cancel</button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         );
       })}

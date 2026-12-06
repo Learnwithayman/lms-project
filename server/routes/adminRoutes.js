@@ -15,6 +15,7 @@ const { previewGroupIds, applyGroupIds, checkGroupIds } = require('../controller
 const { getRecipients, setTeacherActive, sendTeachers, sendStudents } = require('../controllers/broadcastController'); // 📣 Step 9: send updates
 const { getSyncStatus, previewSync, applySync, setDailySync } = require('../controllers/paypalSyncController'); // 💳 Step 17: PayPal cycles
 const { getLeads, setLeadStatus, deleteLead } = require('../controllers/leadAdminController'); // 📝 Enrollments: the website form submissions
+const { listTrialTeachers, bookAgreedTrial } = require('../controllers/trialController'); // 🗓️ 6 Dec (Item 11): book a time agreed in a chat
 const { protect, admin } = require('../middleware/authMiddleware');
 
 // All routes here are protected (Must be Logged In + Must be Admin)
@@ -67,5 +68,8 @@ router.put('/paypal-sync/daily', protect, admin, setDailySync);
 router.get('/leads', protect, admin, getLeads);
 router.put('/leads/:id/status', protect, admin, setLeadStatus);
 router.delete('/leads/:id', protect, admin, deleteLead);
+// 🗓️ 6 Dec (Item 11): book the trial at a time agreed with the family in a chat (calendar + the usual WhatsApp messages)
+router.get('/leads/trial-teachers', protect, admin, listTrialTeachers);
+router.post('/leads/:id/book-trial', protect, admin, bookAgreedTrial);
 
 module.exports = router;

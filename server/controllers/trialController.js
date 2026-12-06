@@ -263,4 +263,153 @@ const bookTrial = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { getTrialTimes, bookTrial, TRIAL_MIN, safeTz, askedGender, trialTeachers };
+// ---------- 3. 🗓️ 6 Dec (Item 11): the admin books a time already agreed in a chat ----------
+//
+// A family from Instagram (or Facebook, a phone call...) agrees the trial time with us in a chat. On the website
+// form they tick "my trial time is already agreed", so the website books nothing. In Enrollments the admin chooses
+// the day and the time (in the family's own time zone) and the teacher, and presses "Book". It is booked like a
+// website booking: the 30-minute class on Google Calendar (so the teacher gets the normal reminders), the lead
+// marked "Trial Scheduled", and the same three WhatsApp messages (family, teacher, admin group). Two differences,
+// on purpose:
+//   * the time does not have to be one of the teacher's free times: it was agreed in the chat;
+//   * a class the teacher already has at that time is shown first, and booked only with "Book anyway".
+// Expected problems answer with JSON { message } so the admin page can show the reason.
+
+const AGREED_MAX_DAYS = 60; // a slip in the month or the year must not book a class months away
+
+// @desc    The teachers the admin can choose for a trial
+// @route   GET /api/admin/leads/trial-teachers
+// @access  Admin
+const listTrialTeachers = asyncHandler(async (req, res) => {
+  const teachers = await User.find({ role: 'teacher' }, 'name gender trialsOpen teacherGroupId').sort({ name: 1 }).lean();
+  res.status(200).json({
+    teachers: teachers.map((t) => ({
+      id: String(t._id),
+      name: t.name || 'Teacher',
+      gender: t.gender || '',
+      trialsOpen: Boolean(t.trialsOpen),
+      hasGroup: Boolean(String(t.teacherGroupId || '').trim()) // without a group the teacher could not be told
+    }))
+  });
+});
+
+// @desc    Book the trial at a time agreed with the family in a chat
+// @route   POST /api/admin/leads/:id/book-trial  { day: 'YYYY-MM-DD', time: 'HH:MM', timeZone, teacherId, bookAnyway }
+// @access  Admin
+const bookAgreedTrial = asyncHandler(async (req, res) => {
+  const refuse = (status, message, extra = {}) => res.status(status).json({ message, ...extra });
+  const { day, time, timeZone, teacherId, bookAnyway } = req.body || {};
+
+  const lead = await Lead.findById(req.params.id).catch(() => null);
+  if (!lead) return refuse(404, 'That submission is not there any more.');
+  if (lead.trialEventId) return refuse(409, `${lead.fullName} already has a trial on the calendar.`);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(time || ''))) {
+    return refuse(400, 'Please choose the day and the time.');
+  }
+  const tz = safeTz(timeZone || lead.timezone);
+  const when = A.zonedToUtc(String(day), String(time).padStart(5, '0'), tz);
+  if (isNaN(when.getTime())) return refuse(400, 'That day or time is not valid.');
+  const now = new Date();
+  if (when.getTime() <= now.getTime()) {
+    return refuse(400, `That time has already passed (${A.fmtTime(when, tz)}, their time). Please check the day and the time zone.`);
+  }
+  if (when.getTime() > now.getTime() + AGREED_MAX_DAYS * A.DAY) {
+    return refuse(400, `That is more than ${AGREED_MAX_DAYS} days away. Please check the day.`);
+  }
+
+  const teacher = teacherId ? await User.findOne({ _id: teacherId, role: 'teacher' }).catch(() => null) : null;
+  if (!teacher) return refuse(400, 'Please choose the teacher.');
+  if (!String(teacher.teacherGroupId || '').trim()) {
+    return refuse(400, `${teacher.name} has no WhatsApp group link, so they could not be told. Add it in Manage Users first, or choose another teacher.`);
+  }
+
+  const end = new Date(when.getTime() + TRIAL_MIN * A.MIN);
+  const childName = String(lead.fullName || 'New student').trim();
+  const familyTime = A.fmtTime(when, tz);
+  const cairoTime = A.fmtTime(when, A.CAIRO_TZ);
+
+  // A class this teacher already has at that time is shown first; "Book anyway" books it all the same.
+  if (!bookAnyway) {
+    let events;
+    try {
+      events = await A.listEvents(when.getTime() - A.DAY, when.getTime() + A.DAY);
+    } catch (e) {
+      return refuse(502, `Google Calendar could not be read to check ${teacher.name}'s classes (${e.message}). Nothing was booked. Please try again.`);
+    }
+    const clash = events.find((ev) => A.teacherOfEvent(ev, [teacher])
+      && A.eventStart(ev).getTime() < end.getTime() && A.eventEnd(ev).getTime() > when.getTime());
+    if (clash) {
+      return refuse(409, `${teacher.name} already has a class then: "${clash.summary || 'a class'}" at ${A.fmtTime(A.eventStart(clash), A.CAIRO_TZ)} Cairo. Choose another time or teacher, or press "Book anyway".`, { clash: true });
+    }
+  }
+
+  // The class itself: the same as a website booking, except the last line says how it was booked.
+  let created;
+  try {
+    created = await A.insertEvent({
+      summary: `🎁 Free trial: ${childName}`,
+      description: [
+        `TeacherGroupLink: ${teacher.teacherGroupId}`,
+        `FreeTrialFor: ${childName}`,
+        `ParentWhatsApp: ${lead.whatsappNumber}`,
+        `FamilyTimeZone: ${tz}`,
+        `LeadId: ${lead._id}`,
+        lead.referral ? `ToldAboutUsBy: ${lead.referral}` : null,
+        '',
+        'Booked by the admin team in Enrollments: the time was agreed with the family in a chat (free trial, 30 minutes).'
+      ].filter((line) => line !== null).join('\n'),
+      start: { dateTime: when.toISOString(), timeZone: tz },
+      end: { dateTime: end.toISOString(), timeZone: tz }
+    });
+  } catch (e) {
+    return refuse(502, `Google Calendar did not accept the class (${e.message}). Nothing was booked and nothing was sent.`);
+  }
+
+  lead.status = 'Trial Scheduled';
+  lead.trialStart = when;
+  lead.trialTeacher = teacher._id;
+  lead.trialTeacherName = teacher.name;
+  lead.trialEventId = created.id;
+  lead.timezone = tz;
+  await lead.save();
+
+  // The same three messages as a website booking. The family's one names the teacher (Ayman's decision, 26 Nov).
+  const bookedBy = req.user && req.user.name ? String(req.user.name) : '';
+  let warning = '';
+  try {
+    await queueMessages([
+      { to: lead.whatsappNumber, text:
+        `السلام عليكم / Assalamu Alaikum *${childName}* 🌿\n\n✅ Your *free trial class* is booked!\n\n` +
+        `👤 *Teacher:* ${teacher.name}\n🗓️ *When:* ${familyTime} (your time)\n⏱️ *Length:* ${TRIAL_MIN} minutes\n\n` +
+        `We will send you the joining link before the class, Insha'Allah.\nIf this time does not suit you any more, just reply to this message.\n\n` +
+        `*Learn With Ayman Admin Team* 💚` },
+
+      { to: teacher.teacherGroupId, text:
+        `السلام عليكم ${teacher.name},\n\n🎁 A *free trial class* has been booked with you (the time was agreed with the family in a chat):\n\n` +
+        `👤 *Student:* ${childName}\n🗓️ *${cairoTime} Cairo*\n⏱️ ${TRIAL_MIN} minutes\n\n` +
+        `It is on the calendar now. Please be ready a few minutes early.` },
+
+      { to: ADMIN_GROUP_TARGET, text:
+        `🎁 *Free trial BOOKED in Enrollments* (time agreed in chat)\n\n*Student:* ${childName}\n*Phone:* ${lead.whatsappNumber}\n` +
+        `*Teacher:* ${teacher.name}\n*When:* ${cairoTime} Cairo (${familyTime} family time)\n` +
+        `${bookedBy ? `*Booked by:* ${bookedBy}\n` : ''}${lead.referral ? `*Told about us by:* ${lead.referral}\n` : ''}` +
+        `\nThe class is on the calendar. The family and the teacher have both been told.` }
+    ]);
+  } catch (e) {
+    warning = ` ⚠️ But the WhatsApp messages could not be queued (${e.message}): please tell the family and ${teacher.name} yourself.`;
+  }
+
+  console.log(`🗓️ Enrollments: free trial booked for ${childName} with ${teacher.name}, ${cairoTime} Cairo (time agreed in chat).`);
+  res.status(201).json({
+    message: `Booked: ${childName} with ${teacher.name}, ${familyTime} their time (${cairoTime} Cairo).${warning || ' WhatsApp messages are on their way to the family, the teacher and the admin group.'}`,
+    teacherName: teacher.name,
+    start: when.toISOString(),
+    familyTime,
+    cairoTime,
+    timeZone: tz,
+    durationMinutes: TRIAL_MIN
+  });
+});
+
+module.exports = { getTrialTimes, bookTrial, TRIAL_MIN, safeTz, askedGender, trialTeachers, listTrialTeachers, bookAgreedTrial };

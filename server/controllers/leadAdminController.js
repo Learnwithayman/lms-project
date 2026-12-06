@@ -48,7 +48,9 @@ const getLeads = asyncHandler(async (req, res) => {
       status: l.status || 'New Request',
       trialStart: l.trialStart || null,
       trialTeacherName: l.trialTeacherName || (l.trialTeacher && l.trialTeacher.name) || '',
-      trialBooked: Boolean(l.trialEventId)
+      trialBooked: Boolean(l.trialEventId),
+      timeAgreedInChat: Boolean(l.timeAgreedInChat), // 🗓️ 6 Dec (Item 11): "my time is already agreed in a chat"
+      teacherGender: l.teacherGender || ''           // 🗓️ 6 Dec: 'female', 'male' or '' (asked before 6 Dec)
     }))
   });
 });

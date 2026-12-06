@@ -23,6 +23,9 @@ const askedAlreadyToday = async (whatsappNumber) => {
 const captureTrialLead = asyncHandler(async (req, res) => {
   // 1. Extract the data sent by WordPress
   const { fullName, email, whatsappNumber, studentAge, preferredSubjects, referral, classKind, studentLevel, preferredTimes } = req.body;
+  // 🗓️ 6 Dec (Item 11): the new tick "my trial time is already agreed (in a chat)", and two things the form already
+  // sent but nobody saved: the family's time zone (from their browser) and the teacher they asked for.
+  const { timeAgreed, timezone, teacherGender } = req.body;
 
   if (!fullName || !whatsappNumber) {
     res.status(400);
@@ -51,6 +54,18 @@ const captureTrialLead = asyncHandler(async (req, res) => {
   const level = String(studentLevel || '').trim();
   const times = String(preferredTimes || '').trim();
 
+  // 🗓️ 6 Dec (Item 11): ticked → the family already agreed the time with us in a chat (Instagram, Facebook,
+  // WhatsApp...). The website then shows no time list, and the admin books that time in Enrollments.
+  const agreed = timeAgreed === true || ['true', 'yes', 'on', '1'].includes(String(timeAgreed || '').trim().toLowerCase());
+  let familyZone = String(timezone || '').trim();
+  try {
+    if (familyZone) new Intl.DateTimeFormat('en-US', { timeZone: familyZone }); // a zone we do not know is not saved
+  } catch (e) {
+    familyZone = '';
+  }
+  const genderRaw = String(teacherGender || '').trim().toLowerCase();
+  const askedFor = genderRaw === 'female' || genderRaw === 'male' ? genderRaw : '';
+
   // 2. Save the lead to your MongoDB database
   const newLead = await Lead.create({
     fullName,
@@ -61,7 +76,10 @@ const captureTrialLead = asyncHandler(async (req, res) => {
     referral, // 🎁 W5: "Who told you about us?" (optional, empty when they skip it)
     classKind: kind,       // 👥 W6-G: '', 'one-to-one', 'group' or 'not sure'
     studentLevel: level,   // 👥 W6-G: only filled in for a group class
-    preferredTimes: times  // 👥 W6-G: only filled in for a group class
+    preferredTimes: times, // 👥 W6-G: only filled in for a group class
+    timeAgreedInChat: agreed, // 🗓️ 6 Dec (Item 11)
+    timezone: familyZone,     // 🗓️ 6 Dec: '' when the browser sent none
+    teacherGender: askedFor   // 🗓️ 6 Dec: 'female', 'male' or ''
   });
 
   // 3. ✨ AUTOMATION: Send the immediate WhatsApp Welcome Message
@@ -74,13 +92,21 @@ const captureTrialLead = asyncHandler(async (req, res) => {
     ? `\n*Wants:* a GROUP class${studentAge ? ` · age ${String(studentAge).trim()}` : ''}${level ? `\n*Level:* ${level}` : ''}${times ? `\n*Times that suit them:* ${times}` : ''}`
     : (kind === 'not sure' ? '\n*Wants:* not sure yet (asked us to advise)' : '');
   const adminAlert = `🚨 *New Trial Request!*\n\n*Name:* ${fullName}\n*Phone:* ${whatsappNumber}\n*Subjects:* ${subjects.join(', ') || 'not said'}${groupLines}${referralLine}\n\nPlease check the dashboard to schedule them.`;
+  // 🗓️ 6 Dec (Item 11): a family whose time is already agreed must not read "we will reach out to schedule your
+  // session", and the team must know there is a time to book. Without the tick both messages are exactly as before.
+  const welcomeText = agreed
+    ? `السلام عليكم / Assalamu Alaikum ${fullName}! ✨\n\nWelcome to Learn With Ayman! We have successfully received your details for your Free Trial class.\n\nYour trial is at the time we already agreed with you in our chat. We will confirm it here shortly, with your teacher's name, Insha'Allah.\n\nIf you have any questions, just reply to this message! 📚\n\nWarm regards,\n*Learn With Ayman Support Team*`
+    : welcomeDraft;
+  const adminText = agreed
+    ? `🚨 *New Trial Request!*\n\n*Name:* ${fullName}\n*Phone:* ${whatsappNumber}\n*Subjects:* ${subjects.join(', ') || 'not said'}${groupLines}${referralLine}\n🗓️ *Time already agreed in chat*\n\nOpen *Enrollments* and press *📅 Book the trial* to book it.`
+    : adminAlert;
   // 🚀 3 Dec: both messages go into the queue and we answer the website at once. Waiting for the
   // phone used to hold this reply for about 20 seconds (longer when the queue was busy), so the
   // family sat on "Sending your request..." and thought the form was broken. The messages
   // themselves are unchanged: same order, same 20-second gap, same durable copies.
   await queueMessages([
-    { to: whatsappNumber, text: welcomeDraft },
-    { to: ADMIN_GROUP_TARGET, text: adminAlert }
+    { to: whatsappNumber, text: welcomeText },
+    { to: ADMIN_GROUP_TARGET, text: adminText }
   ]);
 
   res.status(201).json({ message: 'Lead captured and welcome message sent!', lead: newLead });
