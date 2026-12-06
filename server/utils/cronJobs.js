@@ -5,6 +5,7 @@ const { classIsStudents } = require('./classMatch'); // ⏸️ Step 3: match cla
 const ClassSession = require('../models/ClassSession'); 
 const User = require('../models/User');
 const { joinLinkFor, zoomLines } = require('./zoomInfo'); // 🆔 Step 21: Meeting ID + passcode
+const { parseTrial, trialFamilyReminder } = require('./trialReminder'); // 🎁 7 Dec: free trial families get the reminder too
  
 console.log('✅ Dual-Group Cron jobs initialized. Listening for upcoming classes...');
  
@@ -120,6 +121,20 @@ cron.schedule('* * * * *', async () => {
           const studentMessage = `🔔 *Class Reminder*\n\nالسلام عليكم / Assalamu Alaikum,\n\nGet ready! Your class *${cls.title}* is starting in ${startsIn}.\n\n🔗 *Join Here:*\n${joinLink || 'No link provided'}${zoomExtra}\n\n*Learn With Ayman Admin Team*`;
           await sendMessage(studentSearchTerm, studentMessage);
           console.log(`✅ Sent 1-hour Student reminder to group code: ${studentSearchTerm} (${minutesUntilStart} min before)`);
+        }
+
+        // 🎁 7 Dec: a free trial family has no group, so their reminder (with the teacher's room link) goes to their WhatsApp number
+        const trial = parseTrial(cls.description);
+        if (trial && await firstTime(cls, 'hour', trial.phone, 'Free trial reminder', startMs - 2 * 60 * 60 * 1000)) {
+          const joinLink = await joinLinkFor(cls.zoomLink, teacherSearchTerm);
+          const zoomExtra = await zoomLines(joinLink);
+          let teacherName = '';
+          try {
+            const t = teacherSearchTerm && await User.findOne({ role: 'teacher', teacherGroupId: { $regex: escapeRegex(teacherSearchTerm) } }, 'name').lean();
+            teacherName = (t && t.name) || '';
+          } catch (e) { /* the reminder still goes, without the teacher's name */ }
+          await sendMessage(trial.phone, trialFamilyReminder({ trial, title: cls.title, start: cls.startTime, startsIn, teacherName, joinLink, zoomExtra }));
+          console.log(`✅ Sent 1-hour Free trial reminder for "${cls.title}" (${minutesUntilStart} min before)`);
         }
       }
 
