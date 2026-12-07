@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 // book, remove classes on a pause). `undo` keeps exactly what is needed to put things back; its WhatsApp messages
 // wait 1 minute (QueuedMessage 'held' with the same actionId), so an early Undo sends nothing.
 const adminActionSchema = new mongoose.Schema({
-  kind: { type: String, enum: ['postpone', 'move', 'cancel', 'credit', 'book', 'pause-remove', 'setup'], required: true },
+  kind: { type: String, enum: ['postpone', 'move', 'cancel', 'credit', 'book', 'pause-remove', 'setup', 'away-bank'], required: true },
   label: { type: String, default: '' },            // e.g. "Postponed Layan Huniti's class (Sun, Nov 29, 4:00 PM Cairo)"
   by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

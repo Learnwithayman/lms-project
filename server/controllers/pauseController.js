@@ -284,6 +284,129 @@ const removePauseClasses = async (req, res) => {
   }
 };
 
+// ==========================================
+// 🎒 ITEM 12 (7 Dec): AWAY → THE MAKEUP BANK
+// ==========================================
+// An Away student keeps paying, so their classes until the return date can be moved into the makeup bank:
+// each chosen class comes off Google Calendar (only that one class: a weekly series goes on after the return)
+// and becomes one makeup with the same teacher and length. The makeups last 90 days from the return date
+// (no return date: from the last moved class). Teachers and the student group are told; 10-minute undo.
+const AWAY_CREDIT_DAYS = 90;
+const awayCreditExpiry = (pause, classes) => {
+  const known = pause && pause.returnDate && pause.returnPrecision !== 'none';
+  const base = known ? new Date(pause.returnDate).getTime() : Math.max(...classes.map((c) => new Date(c.startTime).getTime()));
+  return new Date(base + AWAY_CREDIT_DAYS * DAY_MS);
+};
+const classMinutes = (c) => {
+  const s = new Date(c.body?.start?.dateTime || c.body?.start?.date || c.startTime).getTime();
+  const e = new Date(c.body?.end?.dateTime || c.body?.end?.date || s + 60 * 60 * 1000).getTime();
+  return Math.max(15, Math.round((e - s) / 60000));
+};
+const teacherBankMessage = (studentName, dates, untilWords) => `السلام عليكم / Assalamu Alaikum 🌿\n\n🎒 *Classes moved to the makeup bank*\n👤 *Student:* ${studentName}\n📅 *Away until:* ${untilWords || 'further notice'}\n\nThese classes are removed from your schedule (Cairo time):\n${dates.map((d) => `• ${d}`).join('\n')}\n\nThe student will book makeup classes from your free hours when they are back.\n\n${SIGN}`;
+const studentBankMessage = (studentName, count, expires) => `السلام عليكم / Assalamu Alaikum 🌿\n\n🎒 *Your classes are saved*\n👤 *Student:* ${studentName}\n\nWhile you are away, *${count} class${count === 1 ? '' : 'es'}* ${count === 1 ? 'is' : 'are'} saved in your makeup bank, so nothing is lost.\nWhen you are back, book them from your dashboard (📅 Makeup classes) before *${fmtDay(expires)}*.\n\n${SIGN}`;
+
+// @desc    The Away student's classes until the return date (or the next 90 days), to choose what goes to the bank
+// @route   GET /api/users/:id/pause/away-classes
+// @access  Admin
+const getAwayClasses = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: 'Student not found' });
+    if (user.pause?.kind !== 'away') return res.status(400).json({ message: 'Only an Away student\'s classes go to the makeup bank.' });
+    const classes = await findFutureClasses(user);
+    res.status(200).json({ classes });
+  } catch (error) {
+    console.error('Error listing away classes:', error);
+    res.status(500).json({ message: 'Server error while loading the classes from Google Calendar.' });
+  }
+};
+
+// @desc    Move the chosen classes of an Away student into the makeup bank
+// @route   POST /api/users/:id/pause/away-to-bank   body: { eventIds: [...] }
+// @access  Admin
+const moveAwayToBank = async (req, res) => {
+  try {
+    const { eventIds } = req.body;
+    if (!Array.isArray(eventIds) || !eventIds.length) return res.status(400).json({ message: 'No classes selected.' });
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: 'Student not found' });
+    if (user.pause?.kind !== 'away') return res.status(400).json({ message: 'Only an Away student\'s classes go to the makeup bank.' });
+
+    // Safety: only classes that still belong to this student, before the return date, never a shared class
+    const future = await findFutureClasses(user);
+    const byId = new Map(future.map((c) => [c.id, c]));
+    const chosen = eventIds.map((id) => byId.get(id)).filter(Boolean);
+    const notFound = eventIds.filter((id) => !byId.has(id)).length;
+    const keptShared = chosen.filter((c) => c.shared);
+    const toMove = chosen.filter((c) => !c.shared);
+    if (!toMove.length) return res.status(400).json({ message: keptShared.length ? 'These classes are shared with another student, so they stay on the calendar.' : 'These classes were not found any more. Load the list again.' });
+
+    const teachers = await User.find({ role: 'teacher' }, 'name teacherGroupId legacyGroupIds');
+    const expires = awayCreditExpiry(user.pause, toMove);
+    const ctx = U.newAction(req, 'away-bank', { student: user });
+    ctx.undo = { studentId: user._id, singles: [], creditIds: [], count: 0, title: 'classes moved to the makeup bank', correction: '✅ The classes stay on the calendar as before; nothing was moved to the makeup bank.' };
+    const moved = [];
+    let failed = notFound;
+    for (const c of toMove) {
+      try {
+        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: c.id }); // this class only; a weekly series goes on
+      } catch (err) {
+        const code = err && (err.code || (err.response && err.response.status));
+        if (code !== 404 && code !== 410) { console.error(`Away bank: could not remove ${c.id}:`, err.message); failed++; continue; }
+      }
+      ctx.undo.singles.push({ id: c.id, recurringEventId: c.seriesId, body: c.body });
+      const teacher = teachers.find((t) => classBelongsToTeacher(c.teacherCodes || [], t)) || null;
+      user.makeupBank.push({
+        originalClassDate: new Date(c.startTime),
+        expirationDate: expires,
+        reason: 'Student away (class moved to the makeup bank)',
+        isUsed: false,
+        source: 'away',
+        teacher: teacher ? teacher._id : undefined,
+        teacherName: teacher ? teacher.name : undefined,
+        durationMinutes: classMinutes(c),
+        template: { summary: c.body?.summary || '', description: c.body?.description || '', timeZone: c.body?.start?.timeZone || 'Africa/Cairo', location: c.body?.location || '', colorId: c.body?.colorId || '' }
+      });
+      ctx.undo.creditIds.push(user.makeupBank[user.makeupBank.length - 1]._id);
+      moved.push({ ...c, teacher });
+    }
+    if (!moved.length) return res.status(502).json({ message: 'Google Calendar did not answer: nothing was moved. Please try again.' });
+    await user.save();
+
+    // Messages (held 1 minute, so an undo stops them): each teacher with their dates, and the student group once
+    const until = untilText(user.pause);
+    const told = [];
+    const byTeacher = new Map();
+    moved.filter((c) => c.teacher).forEach((c) => {
+      const k = String(c.teacher._id);
+      if (!byTeacher.has(k)) byTeacher.set(k, { teacher: c.teacher, dates: [] });
+      byTeacher.get(k).dates.push(`${cairoDay(c.startTime)}, ${new Date(c.startTime).toLocaleTimeString('en-US', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' })}`);
+    });
+    ctx.undo.teacherTargets = [];
+    for (const { teacher, dates } of byTeacher.values()) {
+      if (await U.heldSend(ctx, teacher.teacherGroupId, teacherBankMessage(user.name, dates, until))) { told.push(teacher.name); ctx.undo.teacherTargets.push(String(teacher.teacherGroupId).trim()); }
+    }
+    const studentTold = await U.heldSend(ctx, user.studentGroupId, studentBankMessage(user.name, moved.length, expires));
+
+    ctx.undo.count = moved.length;
+    ctx.label = `Moved ${moved.length} class(es) of ${user.name} to the makeup bank (away)`;
+    const act = await U.saveAction(ctx);
+    const noTeacher = moved.filter((c) => !c.teacher).length;
+    res.status(200).json({
+      message: `🎒 Moved ${moved.length} class(es) to the makeup bank. The makeups last until ${fmtDay(expires)}.` +
+        `${failed ? ` ${failed} could not be moved.` : ''}` +
+        `${keptShared.length ? ` Kept ${keptShared.length} shared class(es) (they also belong to another student).` : ''}` +
+        `${noTeacher ? ` ${noTeacher} class(es) have no teacher found: those makeups can be booked with any teacher.` : ''}` +
+        ` Teachers told: ${told.length ? told.join(', ') : 'none'}. Student group: ${studentTold ? 'told' : 'NOT told (no group link saved)'}.` +
+        `${act.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : ''}`,
+      moved: moved.length, user, actionId: act.actionId
+    });
+  } catch (error) {
+    console.error('Error moving away classes to the makeup bank:', error);
+    res.status(500).json({ message: 'Server error while moving the classes to the makeup bank.' });
+  }
+};
+
 // @desc    Reactivate a paused / away student (admin only, never automatic)
 // @route   POST /api/users/:id/reactivate
 // @access  Admin
@@ -342,4 +465,4 @@ const getAwayStudents = async (req, res) => {
   }
 };
 
-module.exports = { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents };
+module.exports = { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents, getAwayClasses, moveAwayToBank, awayCreditExpiry }; // 🎒 Item 12

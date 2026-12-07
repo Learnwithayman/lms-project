@@ -56,6 +56,8 @@ function UserList() {
   const [pauseReturnMode, setPauseReturnMode] = useState('date'); // ⏸️ Step 30: 'date' | 'month' | 'none'
   const [pauseReturnMonth, setPauseReturnMonth] = useState(''); // 'YYYY-MM'
   const [pauseClasses, setPauseClasses] = useState(null); // future classes listed for the confirm button
+  const [awayClasses, setAwayClasses] = useState(null); // 🎒 Item 12: an Away student's classes, to move to the makeup bank
+  const [awayTicked, setAwayTicked] = useState([]);     // 🎒 the ids ticked in that list
   const [isPauseBusy, setIsPauseBusy] = useState(false);
   
   // ✨ RECURRING SLOTS STATES
@@ -412,6 +414,7 @@ function UserList() {
     try {
       const data = await pauseRequest('post', '/pause', { kind: pauseKind, returnMode: pauseReturnMode, returnDate: pauseReturnDate, returnMonth: pauseReturnMonth });
       setPauseClasses(null);
+      setAwayClasses(null); // 🎒 Item 12
       if (data.user?.subscription?.status) setSubStatus(data.user.subscription.status); // keep the form below in sync (Paused)
       alert(data.message);
       fetchUsers();
@@ -451,12 +454,51 @@ function UserList() {
     }
   };
 
+  // 🎒 Item 12 (7 Dec): Away → the makeup bank. Every class is ticked; the admin unticks the ones to keep.
+  const handleLoadAwayClasses = async () => {
+    setIsPauseBusy(true);
+    try {
+      const data = await pauseRequest('get', '/pause/away-classes');
+      const list = data.classes || [];
+      setAwayClasses(list);
+      setAwayTicked(list.filter(c => !c.shared).map(c => c.id));
+    } catch (error) {
+      alert(error.response?.data?.message || '❌ Failed to load the classes.');
+    } finally {
+      setIsPauseBusy(false);
+    }
+  };
+
+  const toggleAwayTick = (id) => setAwayTicked(awayTicked.includes(id) ? awayTicked.filter(x => x !== id) : [...awayTicked, id]);
+
+  const handleMoveAwayToBank = async () => {
+    if (!awayTicked.length) return alert('Tick at least one class.');
+    if (!window.confirm(`Move ${awayTicked.length} class(es) of ${selectedStudent.name} to the makeup bank?
+
+Each class comes off Google Calendar (only that class: the weekly time goes on after the return) and becomes one makeup with the same teacher, lasting 90 days from the return date.
+
+Their teacher(s) and the student group will get a WhatsApp message. You can undo this for 10 minutes.`)) return;
+    setIsPauseBusy(true);
+    try {
+      const data = await pauseRequest('post', '/pause/away-to-bank', { eventIds: awayTicked });
+      setAwayClasses(null);
+      setAwayTicked([]);
+      alert(data.message);
+      fetchUsers();
+    } catch (error) {
+      alert(error.response?.data?.message || '❌ Failed to move the classes.');
+    } finally {
+      setIsPauseBusy(false);
+    }
+  };
+
   const handleReactivate = async () => {
     if (!window.confirm(`Reactivate ${selectedStudent.name}? Reminders will start again${selectedStudent.pause?.kind === 'full' ? ' and the saved cycle resumes from today' : ''}.`)) return;
     setIsPauseBusy(true);
     try {
       const data = await pauseRequest('post', '/reactivate');
       setPauseClasses(null);
+      setAwayClasses(null); // 🎒 Item 12
       if (data.user?.subscription) {
         const sub = data.user.subscription;
         setSubStatus(sub.status || subStatus);
@@ -500,6 +542,7 @@ function UserList() {
     setPauseReturnMonth(student.pause?.returnDate ? student.pause.returnDate.slice(0, 7) : ''); // ⏸️ Step 30
     setPauseReturnMode(student.pause?.kind ? (student.pause.returnPrecision === 'month' ? 'month' : (!student.pause.returnDate || student.pause.returnPrecision === 'none') ? 'none' : 'date') : 'date');
     setPauseClasses(null);
+    setAwayClasses(null); // 🎒 Item 12
     
     // Legacy fields
     setSubStatus(student.subscription?.status || 'none');
@@ -1117,6 +1160,37 @@ function UserList() {
                           </div>
                           <button type="button" onClick={handleRemovePauseClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#c0392b', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
                             🗑️ Remove {pauseClasses.filter(c => !c.shared).length} future class(es){pauseClasses.some(c => c.seriesId && !c.shared) ? ' and stop the weekly series 🔁' : ''}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 🎒 Item 12 (7 Dec): Away → the makeup bank (every class ticked; untick the ones to keep) */}
+                  {selectedStudent.pause.kind === 'away' && (
+                    <div style={{ marginBottom: '10px' }}>
+                      {awayClasses === null ? (
+                        <button type="button" onClick={handleLoadAwayClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#e67e22', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                          🎒 Move away classes to the makeup bank
+                        </button>
+                      ) : awayClasses.length === 0 ? (
+                        <p style={{ fontSize: '13px', color: '#636e72', margin: 0 }}>✅ No classes found in Google Calendar for this student until the return date.</p>
+                      ) : (
+                        <div>
+                          <div style={{ fontSize: '12px', color: '#636e72', marginBottom: '4px' }}>Untick any class to keep on the calendar. Each ticked class becomes one makeup (90 days from the return date).</div>
+                          <div style={{ maxHeight: '170px', overflowY: 'auto', backgroundColor: 'white', border: '1px solid #ddd', borderRadius: '5px', padding: '8px', marginBottom: '8px', fontSize: '13px' }}>
+                            {awayClasses.map(c => (
+                              <label key={c.id} style={{ display: 'block', color: c.shared ? '#b2bec3' : 'inherit', cursor: c.shared ? 'default' : 'pointer' }}>
+                                <input type="checkbox" checked={!c.shared && awayTicked.includes(c.id)} disabled={c.shared || isPauseBusy} onChange={() => toggleAwayTick(c.id)} style={{ marginRight: '6px' }} />
+                                📅 {new Date(c.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: {c.title}{c.shared ? ' (shared with another student: kept)' : ''}
+                              </label>
+                            ))}
+                          </div>
+                          <button type="button" onClick={handleMoveAwayToBank} disabled={isPauseBusy || !awayTicked.length} style={{ width: '100%', padding: '10px', backgroundColor: '#d35400', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy || !awayTicked.length ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                            🎒 Move {awayTicked.length} class(es) to the makeup bank
+                          </button>
+                          <button type="button" onClick={() => { setAwayClasses(null); setAwayTicked([]); }} disabled={isPauseBusy} style={{ width: '100%', marginTop: '6px', padding: '8px', backgroundColor: '#b2bec3', color: '#2d3436', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>
+                            Cancel
                           </button>
                         </div>
                       )}

@@ -83,6 +83,12 @@ const undoAction = async (actionId) => {
   const student = u.studentId ? await User.findById(u.studentId) : null;
 
   // credits first: a credit already used for a booking cannot be taken back silently
+  // 🎒 Item 12 (7 Dec): away → makeup bank made one credit per class
+  if (a.kind === 'away-bank' && student) {
+    const used = (u.creditIds || []).map((id) => student.makeupBank.id(id)).filter((c) => c && c.isUsed);
+    if (used.length) throw new UndoError(409, 'A makeup from this action was already used to book a class. Undo that booking first.');
+    (u.creditIds || []).forEach((id) => { if (student.makeupBank.id(id)) student.makeupBank.pull(id); });
+  }
   if (u.creditAddedId && student) {
     const c = student.makeupBank.id(u.creditAddedId);
     if (c && c.isUsed) throw new UndoError(409, 'The makeup credit from this action was already used to book a class. Undo that booking first.');
@@ -119,6 +125,9 @@ const undoAction = async (actionId) => {
       if (u.firstTell) { student.pause.teachersToldAt = undefined; student.pause.studentToldAt = undefined; }
     }
     done.push(`${u.count || 0} class(es) back`);
+  } else if (a.kind === 'away-bank') { // 🎒 Item 12: the classes come back, their makeups were removed above
+    for (const e of u.singles || []) await restoreEvent(e);
+    done.push(`${u.count || 0} class(es) back`, 'makeups removed');
   }
   if (u.creditAddedId) done.push('credit removed');
   if (u.countedUsed && student && student.subscription) {
