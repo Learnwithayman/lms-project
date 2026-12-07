@@ -23,6 +23,9 @@ const leadSchema = mongoose.Schema(
     timeAgreedInChat: { type: Boolean, default: false },
     teacherGender: { type: String, enum: ['', 'female', 'male'], default: '' }, // 🗓️ 6 Dec: the teacher they asked for on the form
     status: { type: String, default: 'New Request' }, // Can be 'New Request', 'Trial Scheduled', 'Enrolled'
+    // 🎓 7 Dec (Item 17): enrolled from Enrollments (🎓 Enroll): the student account and when
+    enrolledStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    enrolledAt: { type: Date },
   },
   { timestamps: true }
 );

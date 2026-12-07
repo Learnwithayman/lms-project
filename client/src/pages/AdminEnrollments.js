@@ -55,6 +55,7 @@ const zonedToUtc = (day, hm, timeZone) => {
   } catch (e) { return null; }
 };
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']; // 🎓 Item 17: 0 = Sunday, like the server
 const GENDER_WORDS = { female: '👩 Female teacher', male: '👨 Male teacher' };
 
 const box = { backgroundColor: 'white', borderRadius: '10px', padding: '16px', marginBottom: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.08)', color: '#2d3436' };
@@ -107,6 +108,9 @@ function AdminEnrollments() {
   const [teachers, setTeachers] = useState(null);
   const [bookingFor, setBookingFor] = useState('');
   const [bk, setBk] = useState({ day: '', time: '', zone: DEFAULT_FAMILY_TZ, teacherId: '', busy: false, error: '', clash: false });
+  // 🎓 7 Dec (Item 17): the Enroll box (student account + weekly classes, then Enrolled)
+  const [enrollFor, setEnrollFor] = useState('');
+  const [en, setEn] = useState(null);
 
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
   const errText = (e) => (e && e.response && e.response.data && e.response.data.message) || 'Something went wrong. Please try again.';
@@ -154,6 +158,59 @@ function AdminEnrollments() {
       alert(`❌ ${errText(e)}`);
     }
     setBusyId('');
+  };
+
+  // 🎓 7 Dec (Item 17): the Enroll box. The teacher list is the same one the booking box reads.
+  const loadTeachers = async () => {
+    if (teachers) return;
+    try {
+      const res = await axios.get(`${API_URL}/api/admin/leads/trial-teachers`, auth());
+      setTeachers(res.data.teachers || []);
+    } catch (e) {
+      setEn((x) => (x ? { ...x, error: `The teacher list could not be read: ${errText(e)}` } : x));
+    }
+  };
+  const openEnroll = (lead) => {
+    setBookingFor('');
+    setEnrollFor(lead._id);
+    setEn({
+      name: lead.fullName || '', email: lead.email || '', group: '', zone: lead.timezone || DEFAULT_FAMILY_TZ,
+      teacherId: lead.trialTeacherId || '', startDate: '', welcome: true,
+      slots: [{ weekday: 1, time: '17:00', minutes: 60 }], busy: false, error: ''
+    });
+    loadTeachers();
+  };
+  const closeEnroll = () => { setEnrollFor(''); setEn(null); };
+  const setEnField = (key) => (e) => {
+    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    setEn((x) => ({ ...x, [key]: value, error: '' }));
+  };
+  const setSlot = (i, key) => (e) => {
+    const value = key === 'time' ? e.target.value : Number(e.target.value);
+    setEn((x) => ({ ...x, error: '', slots: x.slots.map((sl, j) => (j === i ? { ...sl, [key]: value } : sl)) }));
+  };
+  const addSlot = () => setEn((x) => (x.slots.length >= 7 ? x : { ...x, slots: [...x.slots, { weekday: 3, time: x.slots[0] ? x.slots[0].time : '17:00', minutes: x.slots[0] ? x.slots[0].minutes : 60 }] }));
+  const removeSlot = (i) => setEn((x) => ({ ...x, slots: x.slots.filter((_, j) => j !== i) }));
+  const enrollLead = async (lead) => {
+    if (!en.name.trim() || !en.email.trim()) return setEn((x) => ({ ...x, error: 'Type the student\'s name and email.' }));
+    if (!/^https:\/\/chat\.whatsapp\.com\//.test(en.group.trim())) return setEn((x) => ({ ...x, error: 'Paste the family\'s WhatsApp group link (https://chat.whatsapp.com/...).' }));
+    if (!en.teacherId) return setEn((x) => ({ ...x, error: 'Choose the teacher.' }));
+    if (!en.slots.length || en.slots.some((sl) => !sl.time)) return setEn((x) => ({ ...x, error: 'Each weekly class needs a day and a time.' }));
+    const teacher = (teachers || []).find((t) => t.id === en.teacherId);
+    const list = en.slots.map((sl) => `• ${WEEKDAYS[sl.weekday]} ${sl.time} (${sl.minutes} min)`).join('\n');
+    if (!window.confirm(`Enroll ${en.name} with ${teacher ? teacher.name : 'this teacher'}?\n\nWeekly classes, ${en.zone} time, every week${en.startDate ? ` from ${en.startDate}` : ''}:\n${list}\n\nThe student account is made (shared student password), the classes go on Google Calendar${en.welcome ? ', the welcome message goes to the family group' : ''}, and the teacher is told. The card turns Enrolled.`)) return;
+    setEn((x) => ({ ...x, busy: true, error: '' }));
+    try {
+      const res = await axios.post(`${API_URL}/api/admin/leads/${lead._id}/enroll`, {
+        studentName: en.name.trim(), email: en.email.trim(), studentGroupLink: en.group.trim(), timeZone: en.zone,
+        teacherId: en.teacherId, slots: en.slots, startDate: en.startDate || undefined, sendWelcome: en.welcome
+      }, auth());
+      alert(`✅ ${res.data.message}`);
+      closeEnroll();
+      await loadAll();
+    } catch (e) {
+      setEn((x) => ({ ...x, busy: false, error: errText(e) }));
+    }
   };
 
   // 🗓️ 6 Dec: open the booking box for one request; the teacher list is read once, the first time.
@@ -371,6 +428,10 @@ function AdminEnrollments() {
               {!l.trialBooked && bookingFor !== l._id && (
                 <button onClick={() => openBooking(l)} disabled={busyId === l._id} style={btn('#0984e3')}>📅 Book the trial</button>
               )}
+              {!l.enrolledStudentId && enrollFor !== l._id && (
+                <button onClick={() => openEnroll(l)} disabled={busyId === l._id} style={btn('#6c5ce7')}>🎓 Enroll</button>
+              )}
+              {l.enrolledStudentId && <span style={{ fontSize: '13px', color: '#00b894', fontWeight: 'bold', alignSelf: 'center' }}>🎓 Enrolled{l.enrolledAt ? ` on ${new Date(l.enrolledAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}` : ''}</span>}
             </div>
 
             {bookingFor === l._id && (() => {
@@ -431,6 +492,75 @@ function AdminEnrollments() {
                 </div>
               );
             })()}
+
+            {enrollFor === l._id && en && (
+              <div style={{ marginTop: '12px', padding: '12px', backgroundColor: '#f5f3ff', borderRadius: '8px', border: '1px solid #d6cffd' }}>
+                {/* 🎓 7 Dec (Item 17): student account + weekly recurring classes, then the card turns Enrolled */}
+                <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>🎓 Enroll {l.fullName}</div>
+                <div style={{ fontSize: '13px', color: '#636e72', marginBottom: '10px' }}>
+                  Makes the student account (shared student password), puts the weekly classes on Google Calendar (every week),
+                  sends the welcome message and tells the teacher, then the card turns Enrolled. Same as "📅 Set up weekly classes" in Manage Users, with its 10-minute undo.
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+                  <div>
+                    <span style={label}>STUDENT NAME</span>
+                    <input style={{ ...input, width: '100%' }} value={en.name} onChange={setEnField('name')} disabled={en.busy} />
+                  </div>
+                  <div>
+                    <span style={label}>EMAIL (THEIR LOGIN)</span>
+                    <input type="email" style={{ ...input, width: '100%' }} value={en.email} onChange={setEnField('email')} disabled={en.busy} />
+                  </div>
+                  <div>
+                    <span style={label}>WHATSAPP GROUP LINK</span>
+                    <input style={{ ...input, width: '100%' }} placeholder="https://chat.whatsapp.com/..." value={en.group} onChange={setEnField('group')} disabled={en.busy} />
+                  </div>
+                  <div>
+                    <span style={label}>THEIR TIME ZONE</span>
+                    <select style={{ ...input, width: '100%' }} value={en.zone} onChange={setEnField('zone')} disabled={en.busy}>
+                      {(ZONES.some(([z]) => z === en.zone) ? ZONES : [[en.zone, `${en.zone} (from their browser)`], ...ZONES]).map(([z, words]) => <option key={z} value={z}>{words}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <span style={label}>TEACHER</span>
+                    <select style={{ ...input, width: '100%' }} value={en.teacherId} onChange={setEnField('teacherId')} disabled={en.busy || !teachers}>
+                      <option value="">{teachers ? 'Choose the teacher...' : 'Loading the teachers...'}</option>
+                      {(teachers || []).map((t) => (
+                        <option key={t.id} value={t.id} disabled={!t.hasGroup}>{t.name}{t.id === l.trialTeacherId ? ' (trial teacher)' : ''}{t.hasGroup ? '' : ' - no WhatsApp group'}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <span style={label}>FIRST WEEK FROM (OPTIONAL)</span>
+                    <input type="date" style={{ ...input, width: '100%' }} value={en.startDate} onChange={setEnField('startDate')} disabled={en.busy} />
+                  </div>
+                </div>
+                <div style={{ marginTop: '10px' }}>
+                  <span style={label}>WEEKLY CLASSES (THEIR TIME)</span>
+                  {en.slots.map((sl, i) => (
+                    <div key={i} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap' }}>
+                      <select style={input} value={sl.weekday} onChange={setSlot(i, 'weekday')} disabled={en.busy}>
+                        {WEEKDAYS.map((d, k) => <option key={d} value={k}>{d}</option>)}
+                      </select>
+                      <input type="time" style={input} value={sl.time} onChange={setSlot(i, 'time')} disabled={en.busy} />
+                      <select style={input} value={sl.minutes} onChange={setSlot(i, 'minutes')} disabled={en.busy}>
+                        {[30, 45, 60, 90].map((m) => <option key={m} value={m}>{m} min</option>)}
+                      </select>
+                      {en.slots.length > 1 && <button onClick={() => removeSlot(i)} disabled={en.busy} style={btn('#b2bec3', '#2d3436')}>✖</button>}
+                    </div>
+                  ))}
+                  {en.slots.length < 7 && <button onClick={addSlot} disabled={en.busy} style={btn('#a29bfe')}>➕ Add a weekly class</button>}
+                </div>
+                <label style={{ display: 'block', marginTop: '10px', fontSize: '14px' }}>
+                  <input type="checkbox" checked={en.welcome} onChange={setEnField('welcome')} disabled={en.busy} style={{ marginRight: '6px' }} />
+                  Send the welcome message to the family group
+                </label>
+                {en.error && <div style={{ marginTop: '10px', color: '#c0392b', fontSize: '14px' }}>⚠️ {en.error}</div>}
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
+                  <button onClick={() => enrollLead(l)} disabled={en.busy} style={btn('#6c5ce7')}>{en.busy ? 'Enrolling...' : '🎓 Enroll and set the classes'}</button>
+                  <button onClick={closeEnroll} disabled={en.busy} style={btn('#b2bec3', '#2d3436')}>Cancel</button>
+                </div>
+              </div>
+            )}
           </div>
         );
       })}

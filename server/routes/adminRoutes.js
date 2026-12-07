@@ -71,5 +71,7 @@ router.delete('/leads/:id', protect, admin, deleteLead);
 // 🗓️ 6 Dec (Item 11): book the trial at a time agreed with the family in a chat (calendar + the usual WhatsApp messages)
 router.get('/leads/trial-teachers', protect, admin, listTrialTeachers);
 router.post('/leads/:id/book-trial', protect, admin, bookAgreedTrial);
+// 🎓 7 Dec (Item 17): after the trial, enroll the family: student account + weekly classes, then Enrolled
+router.post('/leads/:id/enroll', protect, admin, require('../controllers/enrollController').enrollLead);
 
 module.exports = router;
