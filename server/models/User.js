@@ -149,6 +149,21 @@ const userSchema = mongoose.Schema(
       studentWelcomeSentAt: { type: Date },
       returnPrecision: { type: String, enum: ['day', 'month', 'none'], default: 'day' }, // ⏸️ Step 30: exact date / month only (1st of the month) / not known
       teachersToldAt: { type: Date },          // ⏸️ Step 30: teachers told about this pause (a later message says "extended")
+      studentToldAt: { type: Date },
+      startDate: { type: Date }                // 📅 Item 15 (7 Dec): the day it was planned to start (when it was planned ahead)
+    },
+
+    // 📅 ITEM 15 (7 Dec): a pause PLANNED ahead ("we stop from the 10th to the 20th"). Nothing changes until its start day
+    // (Cairo); then it becomes the pause above, exactly as if the admin pressed Save that day (pauseController.startPlannedPauses).
+    plannedPause: {
+      kind: { type: String, enum: ['full', 'away'] },
+      startDate: { type: Date },               // date only, saved as UTC midnight (like returnDate)
+      returnDate: { type: Date },
+      returnPrecision: { type: String, enum: ['day', 'month', 'none'], default: 'day' },
+      savedAt: { type: Date },
+      classesRemovedAt: { type: Date },        // classes removed / moved ahead of the start (carried into the pause)
+      classesRemovedCount: { type: Number },
+      teachersToldAt: { type: Date },
       studentToldAt: { type: Date }
     },
 

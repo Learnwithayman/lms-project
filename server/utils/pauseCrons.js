@@ -77,4 +77,9 @@ const runStudentWelcomes = async () => {
 cron.schedule('0 10 * * *', runAdminReturnAlerts, { timezone: 'Africa/Cairo' });
 cron.schedule('0 10 * * *', runStudentWelcomes, { timezone: 'America/New_York' });
 
+// 📅 Item 15 (7 Dec): planned pauses start on their day (Cairo). Every hour, and once a minute after the server starts.
+const runPlannedPauses = () => require('../controllers/pauseController').startPlannedPauses().catch((e) => console.error('❌ Planned pauses:', e.message));
+cron.schedule('5 * * * *', runPlannedPauses, { timezone: 'Africa/Cairo' });
+setTimeout(runPlannedPauses, 60 * 1000);
+
 module.exports = { runAdminReturnAlerts, runStudentWelcomes, adminReturnMessage, studentWelcomeMessage };

@@ -13,7 +13,7 @@ const {
   assignTeachers,
   updateUserProfile
 } = require('../controllers/userController');
-const { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayClasses, moveAwayToBank } = require('../controllers/pauseController'); // ⏸️ Student pause (Step 3) · 🎒 Item 12: away → makeup bank
+const { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayClasses, moveAwayToBank, cancelPlannedPause } = require('../controllers/pauseController'); // ⏸️ Student pause (Step 3) · 🎒 Item 12: away → makeup bank
 const { getAssignmentCheck } = require('../controllers/reportDutyController'); // 📋 Step 5: calendar teacher check
 const { getClassChanges } = require('../controllers/rescheduleController'); // 📜 Step 7: class changes history
 const { getStudentCycle } = require('../controllers/cycleController'); // 🔄 Step 17: calculated cycle
@@ -48,6 +48,7 @@ router.get('/:id/pause/classes', protect, allowRoles('admin'), getPauseClasses);
 router.post('/:id/pause/remove-classes', protect, allowRoles('admin'), removePauseClasses);
 router.get('/:id/pause/away-classes', protect, allowRoles('admin'), getAwayClasses); // 🎒 Item 12 (7 Dec)
 router.post('/:id/pause/away-to-bank', protect, allowRoles('admin'), moveAwayToBank); // 🎒 Item 12 (7 Dec)
+router.post('/:id/pause/cancel-planned', protect, allowRoles('admin'), cancelPlannedPause); // 📅 Item 15 (7 Dec)
 router.post('/:id/reactivate', protect, allowRoles('admin'), reactivateStudent);
 
 // 📜 Class changes history (Admin only, student profile)

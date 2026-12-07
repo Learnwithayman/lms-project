@@ -120,9 +120,10 @@ const undoAction = async (actionId) => {
       else await A().patchEvent(s.id, { recurrence: s.recurrence });
     }
     for (const e of u.singles || []) await restoreEvent(e);
-    if (student && student.pause) {
-      student.pause.classesRemovedCount = Math.max(0, (student.pause.classesRemovedCount || 0) - (u.count || 0));
-      if (u.firstTell) { student.pause.teachersToldAt = undefined; student.pause.studentToldAt = undefined; }
+    const P = student && (student.pause && student.pause.kind ? student.pause : student.plannedPause && student.plannedPause.kind ? student.plannedPause : null); // 📅 Item 15: or the planned pause
+    if (P) {
+      P.classesRemovedCount = Math.max(0, (P.classesRemovedCount || 0) - (u.count || 0));
+      if (u.firstTell) { P.teachersToldAt = undefined; P.studentToldAt = undefined; }
     }
     done.push(`${u.count || 0} class(es) back`);
   } else if (a.kind === 'away-bank') { // 🎒 Item 12: the classes come back, their makeups were removed above

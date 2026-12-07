@@ -54,6 +54,7 @@ function UserList() {
   const [pauseKind, setPauseKind] = useState('full');
   const [pauseReturnDate, setPauseReturnDate] = useState('');
   const [pauseReturnMode, setPauseReturnMode] = useState('date'); // ⏸️ Step 30: 'date' | 'month' | 'none'
+  const [pauseStartDate, setPauseStartDate] = useState(''); // 📅 Item 15: the day the pause starts ('' or today = now)
   const [pauseReturnMonth, setPauseReturnMonth] = useState(''); // 'YYYY-MM'
   const [pauseClasses, setPauseClasses] = useState(null); // future classes listed for the confirm button
   const [awayClasses, setAwayClasses] = useState(null); // 🎒 Item 12: an Away student's classes, to move to the makeup bank
@@ -409,10 +410,11 @@ function UserList() {
     if (pauseReturnMode === 'month' && !pauseReturnMonth) return alert('Please choose the return month.');
     const label = pauseKind === 'full' ? 'FULL PAUSE (subscription stops, cycle saved)' : 'AWAY (subscription continues, all reminders muted)';
     const isUpdate = !!selectedStudent.pause?.kind;
-    if (!window.confirm(`${isUpdate ? 'Update / extend' : 'Save'} ${label} for ${selectedStudent.name}, ${pauseUntilLabel()}?${pauseKind === 'away' ? ' The teachers of the upcoming classes will get a WhatsApp message.' : ''}`)) return;
+    const startsLater = !selectedStudent.pause?.kind && pauseStartDate && pauseStartDate > todayLocal(); // 📅 Item 15
+    if (!window.confirm(`${isUpdate ? 'Update / extend' : 'Save'} ${label} for ${selectedStudent.name}, ${startsLater ? `from ${pauseStartDate} ` : ''}${pauseUntilLabel()}?${startsLater ? ' Nothing changes until that day; it starts by itself then.' : ''}${pauseKind === 'away' ? ' The teachers of the upcoming classes will get a WhatsApp message.' : ''}`)) return;
     setIsPauseBusy(true);
     try {
-      const data = await pauseRequest('post', '/pause', { kind: pauseKind, returnMode: pauseReturnMode, returnDate: pauseReturnDate, returnMonth: pauseReturnMonth });
+      const data = await pauseRequest('post', '/pause', { kind: pauseKind, returnMode: pauseReturnMode, returnDate: pauseReturnDate, returnMonth: pauseReturnMonth, startDate: selectedStudent.pause?.kind ? '' : pauseStartDate });
       setPauseClasses(null);
       setAwayClasses(null); // 🎒 Item 12
       if (data.user?.subscription?.status) setSubStatus(data.user.subscription.status); // keep the form below in sync (Paused)
@@ -492,6 +494,25 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
     }
   };
 
+  // 📅 Item 15 (7 Dec): today's date on this computer (YYYY-MM-DD), and cancelling a planned pause
+  const todayLocal = () => new Date().toLocaleDateString('en-CA');
+  const handleCancelPlanned = async () => {
+    if (!window.confirm(`Cancel the planned pause of ${selectedStudent.name}? Classes already removed or moved to the makeup bank stay as they are.`)) return;
+    setIsPauseBusy(true);
+    try {
+      const data = await pauseRequest('post', '/pause/cancel-planned');
+      setPauseClasses(null);
+      setAwayClasses(null);
+      setPauseStartDate(todayLocal());
+      alert(data.message);
+      fetchUsers();
+    } catch (error) {
+      alert(error.response?.data?.message || '❌ Failed to cancel the planned pause.');
+    } finally {
+      setIsPauseBusy(false);
+    }
+  };
+
   const handleReactivate = async () => {
     if (!window.confirm(`Reactivate ${selectedStudent.name}? Reminders will start again${selectedStudent.pause?.kind === 'full' ? ' and the saved cycle resumes from today' : ''}.`)) return;
     setIsPauseBusy(true);
@@ -528,6 +549,65 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
       {pauseReturnMode === 'month' && <input type="month" value={pauseReturnMonth} onChange={(e) => setPauseReturnMonth(e.target.value)} style={{ flex: '1 1 140px', padding: '8px', borderRadius: '4px', border: '1px solid #ccc', boxSizing: 'border-box' }} />}
     </div>
   );
+  // 🎒 Item 12 / 📅 Item 15: the class lists (Full: remove; Away: makeup bank), for a running or a planned pause
+  const pauseClassLists = (kind) => (
+    <>
+                  {kind === 'full' && (
+                    <div style={{ marginBottom: '10px' }}>
+                      {pauseClasses === null ? (
+                        <button type="button" onClick={handleLoadPauseClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#e67e22', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                          🔎 Show ALL future classes to remove (a new time is booked when they are back)
+                        </button>
+                      ) : pauseClasses.length === 0 ? (
+                        <p style={{ fontSize: '13px', color: '#636e72', margin: 0 }}>✅ No future classes found in Google Calendar for this student.</p>
+                      ) : (
+                        <div>
+                          <div style={{ maxHeight: '150px', overflowY: 'auto', backgroundColor: 'white', border: '1px solid #ddd', borderRadius: '5px', padding: '8px', marginBottom: '8px', fontSize: '13px' }}>
+                            {pauseClasses.map(c => (
+                              <div key={c.id} style={{ color: c.shared ? '#b2bec3' : 'inherit' }}>📅 {new Date(c.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: {c.title}{c.shared ? ' (shared with another student: kept)' : ''}{c.seriesId && !c.shared ? ' 🔁' : ''}</div>
+                            ))}
+                          </div>
+                          <button type="button" onClick={handleRemovePauseClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#c0392b', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                            🗑️ Remove {pauseClasses.filter(c => !c.shared).length} future class(es){pauseClasses.some(c => c.seriesId && !c.shared) ? ' and stop the weekly series 🔁' : ''}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 🎒 Item 12 (7 Dec): Away → the makeup bank (every class ticked; untick the ones to keep) */}
+                  {kind === 'away' && (
+                    <div style={{ marginBottom: '10px' }}>
+                      {awayClasses === null ? (
+                        <button type="button" onClick={handleLoadAwayClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#e67e22', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                          🎒 Move away classes to the makeup bank
+                        </button>
+                      ) : awayClasses.length === 0 ? (
+                        <p style={{ fontSize: '13px', color: '#636e72', margin: 0 }}>✅ No classes found in Google Calendar for this student until the return date.</p>
+                      ) : (
+                        <div>
+                          <div style={{ fontSize: '12px', color: '#636e72', marginBottom: '4px' }}>Untick any class to keep on the calendar. Each ticked class becomes one makeup (90 days from the return date).</div>
+                          <div style={{ maxHeight: '170px', overflowY: 'auto', backgroundColor: 'white', border: '1px solid #ddd', borderRadius: '5px', padding: '8px', marginBottom: '8px', fontSize: '13px' }}>
+                            {awayClasses.map(c => (
+                              <label key={c.id} style={{ display: 'block', color: c.shared ? '#b2bec3' : 'inherit', cursor: c.shared ? 'default' : 'pointer' }}>
+                                <input type="checkbox" checked={!c.shared && awayTicked.includes(c.id)} disabled={c.shared || isPauseBusy} onChange={() => toggleAwayTick(c.id)} style={{ marginRight: '6px' }} />
+                                📅 {new Date(c.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: {c.title}{c.shared ? ' (shared with another student: kept)' : ''}
+                              </label>
+                            ))}
+                          </div>
+                          <button type="button" onClick={handleMoveAwayToBank} disabled={isPauseBusy || !awayTicked.length} style={{ width: '100%', padding: '10px', backgroundColor: '#d35400', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy || !awayTicked.length ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                            🎒 Move {awayTicked.length} class(es) to the makeup bank
+                          </button>
+                          <button type="button" onClick={() => { setAwayClasses(null); setAwayTicked([]); }} disabled={isPauseBusy} style={{ width: '100%', marginTop: '6px', padding: '8px', backgroundColor: '#b2bec3', color: '#2d3436', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+    </>
+  );
+
   const pauseUntilShown = (p) => {
     if (!p || !p.returnDate || p.returnPrecision === 'none') return 'return not known yet';
     return p.returnPrecision === 'month'
@@ -537,10 +617,12 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
 
   const openWallet = (student) => {
     setSelectedStudent(student);
-    setPauseKind(student.pause?.kind || 'full');
-    setPauseReturnDate(student.pause?.returnDate ? student.pause.returnDate.split('T')[0] : '');
-    setPauseReturnMonth(student.pause?.returnDate ? student.pause.returnDate.slice(0, 7) : ''); // ⏸️ Step 30
-    setPauseReturnMode(student.pause?.kind ? (student.pause.returnPrecision === 'month' ? 'month' : (!student.pause.returnDate || student.pause.returnPrecision === 'none') ? 'none' : 'date') : 'date');
+    const sp = student.pause?.kind ? student.pause : (student.plannedPause?.kind ? student.plannedPause : null); // 📅 Item 15: or the planned pause
+    setPauseKind(sp?.kind || 'full');
+    setPauseReturnDate(sp?.returnDate ? sp.returnDate.split('T')[0] : '');
+    setPauseReturnMonth(sp?.returnDate ? sp.returnDate.slice(0, 7) : ''); // ⏸️ Step 30
+    setPauseReturnMode(sp?.kind ? (sp.returnPrecision === 'month' ? 'month' : (!sp.returnDate || sp.returnPrecision === 'none') ? 'none' : 'date') : 'date');
+    setPauseStartDate(!student.pause?.kind && student.plannedPause?.startDate ? student.plannedPause.startDate.split('T')[0] : new Date().toLocaleDateString('en-CA')); // 📅 Item 15
     setPauseClasses(null);
     setAwayClasses(null); // 🎒 Item 12
     
@@ -1143,73 +1225,50 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                     <button type="button" onClick={handleSavePause} disabled={isPauseBusy} style={{ padding: '9px 15px', backgroundColor: '#8e44ad', color: 'white', border: 'none', borderRadius: '4px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>Save / Extend</button>
                   </div>
 
-                  {selectedStudent.pause.kind === 'full' && (
-                    <div style={{ marginBottom: '10px' }}>
-                      {pauseClasses === null ? (
-                        <button type="button" onClick={handleLoadPauseClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#e67e22', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                          🔎 Show ALL future classes to remove (a new time is booked when they are back)
-                        </button>
-                      ) : pauseClasses.length === 0 ? (
-                        <p style={{ fontSize: '13px', color: '#636e72', margin: 0 }}>✅ No future classes found in Google Calendar for this student.</p>
-                      ) : (
-                        <div>
-                          <div style={{ maxHeight: '150px', overflowY: 'auto', backgroundColor: 'white', border: '1px solid #ddd', borderRadius: '5px', padding: '8px', marginBottom: '8px', fontSize: '13px' }}>
-                            {pauseClasses.map(c => (
-                              <div key={c.id} style={{ color: c.shared ? '#b2bec3' : 'inherit' }}>📅 {new Date(c.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: {c.title}{c.shared ? ' (shared with another student: kept)' : ''}{c.seriesId && !c.shared ? ' 🔁' : ''}</div>
-                            ))}
-                          </div>
-                          <button type="button" onClick={handleRemovePauseClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#c0392b', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                            🗑️ Remove {pauseClasses.filter(c => !c.shared).length} future class(es){pauseClasses.some(c => c.seriesId && !c.shared) ? ' and stop the weekly series 🔁' : ''}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* 🎒 Item 12 (7 Dec): Away → the makeup bank (every class ticked; untick the ones to keep) */}
-                  {selectedStudent.pause.kind === 'away' && (
-                    <div style={{ marginBottom: '10px' }}>
-                      {awayClasses === null ? (
-                        <button type="button" onClick={handleLoadAwayClasses} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#e67e22', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                          🎒 Move away classes to the makeup bank
-                        </button>
-                      ) : awayClasses.length === 0 ? (
-                        <p style={{ fontSize: '13px', color: '#636e72', margin: 0 }}>✅ No classes found in Google Calendar for this student until the return date.</p>
-                      ) : (
-                        <div>
-                          <div style={{ fontSize: '12px', color: '#636e72', marginBottom: '4px' }}>Untick any class to keep on the calendar. Each ticked class becomes one makeup (90 days from the return date).</div>
-                          <div style={{ maxHeight: '170px', overflowY: 'auto', backgroundColor: 'white', border: '1px solid #ddd', borderRadius: '5px', padding: '8px', marginBottom: '8px', fontSize: '13px' }}>
-                            {awayClasses.map(c => (
-                              <label key={c.id} style={{ display: 'block', color: c.shared ? '#b2bec3' : 'inherit', cursor: c.shared ? 'default' : 'pointer' }}>
-                                <input type="checkbox" checked={!c.shared && awayTicked.includes(c.id)} disabled={c.shared || isPauseBusy} onChange={() => toggleAwayTick(c.id)} style={{ marginRight: '6px' }} />
-                                📅 {new Date(c.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: {c.title}{c.shared ? ' (shared with another student: kept)' : ''}
-                              </label>
-                            ))}
-                          </div>
-                          <button type="button" onClick={handleMoveAwayToBank} disabled={isPauseBusy || !awayTicked.length} style={{ width: '100%', padding: '10px', backgroundColor: '#d35400', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy || !awayTicked.length ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                            🎒 Move {awayTicked.length} class(es) to the makeup bank
-                          </button>
-                          <button type="button" onClick={() => { setAwayClasses(null); setAwayTicked([]); }} disabled={isPauseBusy} style={{ width: '100%', marginTop: '6px', padding: '8px', backgroundColor: '#b2bec3', color: '#2d3436', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  {pauseClassLists(selectedStudent.pause.kind)}
 
                   <button type="button" onClick={handleReactivate} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#27ae60', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
                     ▶️ Reactivate {selectedStudent.name}
                   </button>
                 </div>
+              ) : selectedStudent.plannedPause?.kind ? (
+                <div>
+                  {/* 📅 Item 15 (7 Dec): a pause planned ahead; nothing changes until its start day */}
+                  <p style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#2d3436' }}>
+                    📅 <strong>Planned: {selectedStudent.plannedPause.kind === 'full' ? '⏸️ Full pause' : '🧳 Away'}</strong> from <strong>{new Date(selectedStudent.plannedPause.startDate).toLocaleDateString(undefined, { timeZone: 'UTC', dateStyle: 'medium' })}</strong> until <strong>{pauseUntilShown(selectedStudent.plannedPause)}</strong>.
+                    <br/>Nothing changes until then: classes, reminders and the subscription go on. It starts by itself that day.
+                    {selectedStudent.plannedPause.classesRemovedCount ? <><br/>🗑️ {selectedStudent.plannedPause.classesRemovedCount} class(es) already removed from Google Calendar.</> : null}
+                    {selectedStudent.plannedPause.teachersToldAt ? <><br/>💬 Teacher(s) told on WhatsApp.</> : null}
+                  </p>
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', marginBottom: '10px', flexWrap: 'wrap' }}>
+                    <div style={{ flex: '0 0 150px' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold' }}>From</label>
+                      <input type="date" value={pauseStartDate} onChange={(e) => setPauseStartDate(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #ccc', boxSizing: 'border-box' }} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold' }}>Return</label>
+                      {pauseReturnPicker()}
+                    </div>
+                    <button type="button" onClick={handleSavePause} disabled={isPauseBusy} style={{ padding: '9px 15px', backgroundColor: '#8e44ad', color: 'white', border: 'none', borderRadius: '4px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>Save changes</button>
+                  </div>
+                  {pauseClassLists(selectedStudent.plannedPause.kind)}
+                  <button type="button" onClick={handleCancelPlanned} disabled={isPauseBusy} style={{ width: '100%', padding: '10px', backgroundColor: '#636e72', color: 'white', border: 'none', borderRadius: '5px', cursor: isPauseBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                    ✖️ Cancel the planned pause
+                  </button>
+                </div>
               ) : (
                 <div>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end' }}>
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
                     <div style={{ flex: 1 }}>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold' }}>Kind</label>
                       <select value={pauseKind} onChange={(e) => setPauseKind(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #ccc' }}>
                         <option value="full">⏸️ Full pause (subscription stops, cycle saved)</option>
                         <option value="away">🧳 Away (subscription continues, reminders muted)</option>
                       </select>
+                    </div>
+                    <div style={{ flex: '0 0 150px' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold' }}>From (📅 Item 15)</label>
+                      <input type="date" value={pauseStartDate} onChange={(e) => setPauseStartDate(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #ccc', boxSizing: 'border-box' }} />
                     </div>
                     <div style={{ flex: 1 }}>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold' }}>Return</label>

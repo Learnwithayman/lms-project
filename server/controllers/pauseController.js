@@ -39,6 +39,33 @@ const readReturn = (body) => {
   return { ret, precision: 'day' };
 };
 const cairoDay = (d) => new Date(d).toLocaleDateString('en-US', { timeZone: 'Africa/Cairo', weekday: 'short', month: 'short', day: 'numeric' });
+
+// ==========================================
+// 📅 ITEM 15 (7 Dec): A PAUSE CAN START LATER ("from the 10th to the 20th")
+// ==========================================
+// From = today (or empty) → the pause starts now, exactly as before. A later From → saved as plannedPause; nothing changes
+// until that day (Cairo), then startPlannedPauses() starts it as if Save was pressed that day. The class lists (remove /
+// move to the makeup bank) work on the planned pause too, from its start day to the return.
+const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }); // YYYY-MM-DD
+const dayOf = (d) => new Date(d).toISOString().slice(0, 10); // a date-only value (UTC midnight) as YYYY-MM-DD
+const readStart = (body) => {
+  const day = String(body.startDate || '').trim();
+  if (!day) return { day: null };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || isNaN(new Date(`${day}T00:00:00Z`))) return { error: 'Please choose a valid start date.' };
+  return { day };
+};
+// The running pause, else the planned one (null when neither)
+const hasKind = (p) => !!(p && p.kind);
+const pauseOf = (user) => (hasKind(user.pause) ? user.pause : hasKind(user.plannedPause) ? user.plannedPause : null);
+// The moment the class lists start: now, or the planned start day at midnight Cairo when that is later
+const listFrom = (user) => {
+  const now = new Date();
+  const p = pauseOf(user);
+  if (!p || !p.startDate || hasKind(user.pause)) return now;
+  const start = require('../utils/availability').zonedToUtc(dayOf(p.startDate), '00:00', 'Africa/Cairo');
+  return start && start > now ? start : now;
+};
+const fromText = (p) => (p && p.startDate ? fmtDay(p.startDate) : '');
 const SIGN = '*Learn With Ayman Admin Team*';
 const teacherPausedMessage = (name, from, until, extended) => extended
   ? `السلام عليكم / Assalamu Alaikum 🌿\n\n⏸️ *Pause extended*\n👤 *Student:* ${name}\n${until ? `🔙 *Now paused until:* ${until}` : '🔙 *Return:* not known yet'}\n\nMore of their classes have been removed from the calendar (from ${from}). We'll let you know when they come back.\n\n${SIGN}`
@@ -46,7 +73,7 @@ const teacherPausedMessage = (name, from, until, extended) => extended
 const studentPausedMessage = (name, from, until, extended) => `السلام عليكم / Assalamu Alaikum 🌙\n\n⏸️ *${extended ? 'Pause extended' : 'Classes paused'}*\n👤 *Student:* ${name}\n\n${extended
   ? `Your pause is now extended${until ? ` until *${until}*` : ''}.`
   : `As requested, your classes are paused from *${from}*${until ? ` until *${until}*` : ''}.`} We'll be happy to welcome you back, in shā’ Allāh. Contact us anytime to resume.\n\n*Learn With Ayman Admin Team* 💚`;
-const teacherAwayMessage = (name, until, extended) => `السلام عليكم / Assalamu Alaikum 🌿\n\n🧳 *${extended ? 'Student still away' : 'Student away'}*\n👤 *Student:* ${name}\n📅 *Away until:* ${until || 'further notice'}\n\nNo need to wait for them in class; their reminders are paused. We'll let you know when they're back.\n\n${SIGN}`;
+const teacherAwayMessage = (name, until, extended, from) => `السلام عليكم / Assalamu Alaikum 🌿\n\n🧳 *${extended ? 'Student still away' : 'Student away'}*\n👤 *Student:* ${name}${from ? `\n📅 *Away from:* ${from}` : ''}\n📅 *Away until:* ${until || 'further notice'}\n\nNo need to wait for them in class; their reminders are paused. We'll let you know when they're back.\n\n${SIGN}`;
 
 // The teachers of a list of classes (each with teacherCodes): [{ teacher, first }]
 const teachersOfClasses = async (classes) => {
@@ -69,12 +96,35 @@ const tellAwayTeachers = async (user, extended) => {
   const classes = await findFutureClasses(user);
   const list = await teachersOfClasses(classes);
   const told = [];
-  for (const { teacher } of list) if (await send(teacher.teacherGroupId, teacherAwayMessage(user.name, untilText(user.pause), extended))) told.push(teacher.name);
+  const p = pauseOf(user); // 📅 Item 15: a planned Away says "from"
+  for (const { teacher } of list) if (await send(teacher.teacherGroupId, teacherAwayMessage(user.name, untilText(p), extended, hasKind(user.pause) ? '' : fromText(p)))) told.push(teacher.name);
   return told;
 };
 
+// Start a pause on the student now (saved by the caller). Full: the cycle is saved and the subscription paused.
+// 📅 Item 15: carry = the planned pause it comes from (its start day, classes already removed, people already told).
+const startPauseNow = (user, { kind, ret, precision, carry = {} }) => {
+  const now = new Date();
+  const pause = {
+    kind, startedAt: now, returnDate: ret, returnPrecision: precision,
+    startDate: carry.startDate, classesRemovedAt: carry.classesRemovedAt, classesRemovedCount: carry.classesRemovedCount,
+    teachersToldAt: carry.teachersToldAt, studentToldAt: carry.studentToldAt
+  };
+  if (kind === 'full') {
+    const sub = user.subscription || {};
+    pause.savedClassesUsed = sub.classesUsed || 0;
+    pause.savedTotalClasses = sub.totalClassesBought || 0;
+    pause.savedDaysLeft = sub.endDate ? Math.max(0, Math.ceil((new Date(sub.endDate) - now) / DAY_MS)) : 0;
+    if (!user.subscription) user.subscription = {};
+    user.subscription.status = 'paused';
+  }
+  user.pause = pause;
+  user.plannedPause = undefined;
+  return user.pause;
+};
+
 // @desc    Start (or update the return date of) a pause
-// @route   POST /api/users/:id/pause   body: { kind: 'full' | 'away', returnDate: 'YYYY-MM-DD' }
+// @route   POST /api/users/:id/pause   body: { kind: 'full' | 'away', returnDate: 'YYYY-MM-DD', startDate: 'YYYY-MM-DD' (📅 Item 15, optional) }
 // @access  Admin
 const setPause = async (req, res) => {
   try {
@@ -105,23 +155,53 @@ const setPause = async (req, res) => {
       return res.status(200).json({ message: `Return updated: ${until}. If the pause is longer now, press "Show future classes to remove" to remove the extra classes; the teachers and the student group are told then.`, user });
     }
 
-    const now = new Date();
-    const pause = { kind, startedAt: now, returnDate: ret, returnPrecision: back.precision };
-
-    if (kind === 'full') {
-      const sub = user.subscription || {};
-      pause.savedClassesUsed = sub.classesUsed || 0;
-      pause.savedTotalClasses = sub.totalClassesBought || 0;
-      pause.savedDaysLeft = sub.endDate ? Math.max(0, Math.ceil((new Date(sub.endDate) - now) / DAY_MS)) : 0;
-      if (!user.subscription) user.subscription = {};
-      user.subscription.status = 'paused';
+    // 📅 Item 15: a planned pause of the other kind must be cancelled first
+    const planned = hasKind(user.plannedPause) ? user.plannedPause : null;
+    if (planned && planned.kind !== kind) {
+      return res.status(400).json({ message: `A ${planned.kind === 'full' ? 'Full pause' : 'Away'} is already planned for this student. Cancel the planned pause first.` });
     }
 
-    user.pause = pause;
+    // 📅 Item 15: a later From → a PLANNED pause; nothing changes until that day
+    const start = readStart(req.body);
+    if (start.error) return res.status(400).json({ message: start.error });
+    if (start.day && start.day > cairoToday()) {
+      if (ret && back.precision !== 'none' && dayOf(ret) <= start.day) {
+        return res.status(400).json({ message: 'The return must be after the start date.' });
+      }
+      const wasPlanned = !!planned;
+      const keep = planned || {};
+      user.plannedPause = {
+        kind,
+        startDate: new Date(`${start.day}T00:00:00Z`),
+        returnDate: ret,
+        returnPrecision: back.precision,
+        savedAt: keep.savedAt || new Date(),
+        classesRemovedAt: keep.classesRemovedAt,
+        classesRemovedCount: keep.classesRemovedCount,
+        teachersToldAt: keep.teachersToldAt,
+        studentToldAt: keep.studentToldAt
+      };
+      await user.save();
+      const until = untilText(user.plannedPause) || 'not known yet';
+      let awayNote = '';
+      if (kind === 'away') { // the teachers of the classes in that time are told now: "away from … until …"
+        const told = await tellAwayTeachers(user, wasPlanned);
+        if (told.length) { user.plannedPause.teachersToldAt = new Date(); await user.save(); }
+        awayNote = told.length ? ` Teachers told: ${told.join(', ')}.` : ' No classes in that time, so no teacher was messaged.';
+      }
+      return res.status(200).json({
+        message: `📅 ${kind === 'full' ? 'Full pause' : 'Away'} planned from ${fmtDay(user.plannedPause.startDate)} (return: ${until}). Nothing changes until then; it starts by itself that day.${awayNote}` +
+          (kind === 'full' ? ' You can remove the classes from that day now ("Show future classes to remove").' : ' You can move the classes of that time to the makeup bank now.'),
+        user
+      });
+    }
+
+    // Starts today (as before). A planned pause of the same kind starts now, keeping what was already done for it.
+    const pause = startPauseNow(user, { kind, ret, precision: back.precision, carry: planned || {} });
     await user.save();
     const until = untilText(user.pause) || 'not known yet';
     let awayNote = '';
-    if (kind === 'away') { // ⏸️ Step 30: tell the teachers of the upcoming classes
+    if (kind === 'away' && !pause.teachersToldAt) { // ⏸️ Step 30: tell the teachers of the upcoming classes
       const told = await tellAwayTeachers(user, false);
       user.pause.teachersToldAt = told.length ? new Date() : undefined;
       if (told.length) await user.save();
@@ -144,8 +224,9 @@ const setPause = async (req, res) => {
 // Every calendar page is read (before, only the first 250 events, about 3½ weeks, were checked).
 // shared = the class also belongs to another student (e.g. "Celia Dahir  Saber Dahir"): never removed by the pause.
 const findFutureClasses = async (user, { all = false } = {}) => {
-  const now = new Date();
-  const until = all ? new Date(now.getTime() + 366 * DAY_MS) : (user.pause?.returnDate ? new Date(user.pause.returnDate) : new Date(now.getTime() + 90 * DAY_MS));
+  const now = listFrom(user); // 📅 Item 15: a planned pause lists from its start day
+  const p = pauseOf(user);
+  const until = all ? new Date(now.getTime() + 366 * DAY_MS) : (p?.returnDate ? new Date(p.returnDate) : new Date(now.getTime() + 90 * DAY_MS));
   const items = [];
   let pageToken;
   do {
@@ -175,16 +256,17 @@ const findFutureClasses = async (user, { all = false } = {}) => {
     }));
 };
 
-// Stop a weekly series from now on (past classes stay); a series that has not started yet is deleted
-const endSeriesNow = async (seriesId) => {
+// Stop a weekly series from `from` on (now, or 📅 Item 15: the planned start day); earlier classes stay. A series that
+// has not started by then is deleted.
+const endSeriesNow = async (seriesId, from = new Date()) => {
   const master = (await calendar.events.get({ calendarId: CALENDAR_ID, eventId: seriesId })).data;
   if (!master || master.status === 'cancelled') return null;
-  if (new Date(master.start.dateTime || master.start.date).getTime() > Date.now()) {
+  if (new Date(master.start.dateTime || master.start.date).getTime() >= new Date(from).getTime()) {
     await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: seriesId });
     return { id: seriesId, deleted: U.snapshot(master) }; // ↩️ Step 31: to put it back
   }
   const before = { id: seriesId, recurrence: master.recurrence || [] }; // ↩️ Step 31: to put it back
-  const until = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const until = new Date(new Date(from).getTime() - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const recurrence = (master.recurrence || []).map((line) => (/^RRULE:/i.test(line)
     ? `${line.replace(/;(UNTIL|COUNT)=[^;]*/gi, '')};UNTIL=${until}`
     : line));
@@ -199,7 +281,7 @@ const getPauseClasses = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'Student not found' });
-    if (user.pause?.kind !== 'full') return res.status(400).json({ message: 'Classes are only removed for a Full pause.' });
+    if (pauseOf(user)?.kind !== 'full') return res.status(400).json({ message: 'Classes are only removed for a Full pause.' }); // 📅 Item 15: or a planned one
     const classes = await findFutureClasses(user, { all: true }); // 28 Nov: a full pause removes ALL future classes
     res.status(200).json({ classes });
   } catch (error) {
@@ -218,7 +300,7 @@ const removePauseClasses = async (req, res) => {
 
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'Student not found' });
-    if (user.pause?.kind !== 'full') return res.status(400).json({ message: 'Classes are only removed for a Full pause.' });
+    if (pauseOf(user)?.kind !== 'full') return res.status(400).json({ message: 'Classes are only removed for a Full pause.' }); // 📅 Item 15: or a planned one
 
     // Safety: only classes that still belong to this student (never a class shared with another student)
     const future = await findFutureClasses(user, { all: true });
@@ -231,10 +313,12 @@ const removePauseClasses = async (req, res) => {
     eventIds.filter((id) => !byId.has(id)).forEach((id) => failed.push(id));
     // 28 Nov: weekly series are stopped from now on (so no class comes back later), single classes are deleted
     const ctx = U.newAction(req, 'pause-remove', { student: user }); // ↩️ Step 31
-    ctx.undo = { studentId: user._id, series: [], singles: [], count: 0, title: 'paused classes', correction: '✅ The classes continue as before; nothing is paused.', firstTell: !user.pause.teachersToldAt };
+    ctx.undo = { studentId: user._id, series: [], singles: [], count: 0, title: 'paused classes', correction: '✅ The classes continue as before; nothing is paused.', firstTell: !pauseOf(user).teachersToldAt };
+    const P = pauseOf(user); // 📅 Item 15: the running pause, or the planned one
+    const from = listFrom(user);
     const series = new Set(chosen.filter((c) => !c.shared && c.seriesId).map((c) => c.seriesId));
     for (const s of series) {
-      try { const before = await endSeriesNow(s); if (before) ctx.undo.series.push(before); } catch (err) { console.error(`Pause: could not stop series ${s}:`, err.message); }
+      try { const before = await endSeriesNow(s, from); if (before) ctx.undo.series.push(before); } catch (err) { console.error(`Pause: could not stop series ${s}:`, err.message); }
     }
     for (const c of chosen) {
       if (c.shared) { keptShared.push(c); continue; }
@@ -253,22 +337,22 @@ const removePauseClasses = async (req, res) => {
       removedClasses.push(c);
     }
 
-    user.pause.classesRemovedAt = new Date();
-    user.pause.classesRemovedCount = (user.pause.classesRemovedCount || 0) + removed;
+    P.classesRemovedAt = new Date();
+    P.classesRemovedCount = (P.classesRemovedCount || 0) + removed;
 
     // ⏸️ Step 30: tell each teacher whose classes were removed + the student group (once; a later removal = "extended")
     let note = '';
     if (removedClasses.length) {
-      const extended = !!user.pause.teachersToldAt;
-      const until = untilText(user.pause);
+      const extended = !!P.teachersToldAt;
+      const until = untilText(P);
       const first = removedClasses.reduce((a, c) => (new Date(c.startTime) < new Date(a.startTime) ? c : a)).startTime;
       const told = [];
       for (const { teacher, first: tFirst } of await teachersOfClasses(removedClasses)) {
         if (await U.heldSend(ctx, teacher.teacherGroupId, teacherPausedMessage(user.name, cairoDay(tFirst), until, extended))) told.push(teacher.name);
       }
       const studentTold = await U.heldSend(ctx, user.studentGroupId, studentPausedMessage(user.name, cairoDay(first), until, extended));
-      if (told.length) user.pause.teachersToldAt = new Date();
-      if (studentTold) user.pause.studentToldAt = new Date();
+      if (told.length) P.teachersToldAt = new Date();
+      if (studentTold) P.studentToldAt = new Date();
       note = ` Teachers told: ${told.length ? told.join(', ') : 'none (no teacher found for these classes)'}. Student group: ${studentTold ? 'told' : 'NOT told (no group link saved)'}.`;
     }
     await user.save();
@@ -312,7 +396,7 @@ const getAwayClasses = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'Student not found' });
-    if (user.pause?.kind !== 'away') return res.status(400).json({ message: 'Only an Away student\'s classes go to the makeup bank.' });
+    if (pauseOf(user)?.kind !== 'away') return res.status(400).json({ message: 'Only an Away student\'s classes go to the makeup bank.' }); // 📅 Item 15: or a planned one
     const classes = await findFutureClasses(user);
     res.status(200).json({ classes });
   } catch (error) {
@@ -330,7 +414,7 @@ const moveAwayToBank = async (req, res) => {
     if (!Array.isArray(eventIds) || !eventIds.length) return res.status(400).json({ message: 'No classes selected.' });
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'Student not found' });
-    if (user.pause?.kind !== 'away') return res.status(400).json({ message: 'Only an Away student\'s classes go to the makeup bank.' });
+    if (pauseOf(user)?.kind !== 'away') return res.status(400).json({ message: 'Only an Away student\'s classes go to the makeup bank.' }); // 📅 Item 15: or a planned one
 
     // Safety: only classes that still belong to this student, before the return date, never a shared class
     const future = await findFutureClasses(user);
@@ -342,7 +426,7 @@ const moveAwayToBank = async (req, res) => {
     if (!toMove.length) return res.status(400).json({ message: keptShared.length ? 'These classes are shared with another student, so they stay on the calendar.' : 'These classes were not found any more. Load the list again.' });
 
     const teachers = await User.find({ role: 'teacher' }, 'name teacherGroupId legacyGroupIds');
-    const expires = awayCreditExpiry(user.pause, toMove);
+    const expires = awayCreditExpiry(pauseOf(user), toMove);
     const ctx = U.newAction(req, 'away-bank', { student: user });
     ctx.undo = { studentId: user._id, singles: [], creditIds: [], count: 0, title: 'classes moved to the makeup bank', correction: '✅ The classes stay on the calendar as before; nothing was moved to the makeup bank.' };
     const moved = [];
@@ -374,7 +458,7 @@ const moveAwayToBank = async (req, res) => {
     await user.save();
 
     // Messages (held 1 minute, so an undo stops them): each teacher with their dates, and the student group once
-    const until = untilText(user.pause);
+    const until = untilText(pauseOf(user));
     const told = [];
     const byTeacher = new Map();
     moved.filter((c) => c.teacher).forEach((c) => {
@@ -404,6 +488,67 @@ const moveAwayToBank = async (req, res) => {
   } catch (error) {
     console.error('Error moving away classes to the makeup bank:', error);
     res.status(500).json({ message: 'Server error while moving the classes to the makeup bank.' });
+  }
+};
+
+// ==========================================
+// 📅 ITEM 15 (7 Dec): planned pauses start on their day; a planned pause can be cancelled
+// ==========================================
+const ADMIN_GROUP_TARGET = process.env.ADMIN_WHATSAPP_NUMBER || 'https://chat.whatsapp.com/BYFE1IPRs2KGJNhGaxvpJd';
+
+// Every planned pause whose start day (Cairo) has come starts now, exactly like Save Pause. Run every hour.
+const startPlannedPauses = async () => {
+  const today = cairoToday();
+  const due = (await User.find({ 'plannedPause.kind': { $in: ['full', 'away'] } }))
+    .filter((u) => u.plannedPause.startDate && dayOf(u.plannedPause.startDate) <= today);
+  const started = [];
+  for (const user of due) {
+    try {
+      if (hasKind(user.pause)) { // the admin paused them by hand meanwhile: the plan is not needed any more
+        user.plannedPause = undefined;
+        await user.save();
+        continue;
+      }
+      const p = user.plannedPause;
+      const pause = startPauseNow(user, { kind: p.kind, ret: p.returnDate, precision: p.returnPrecision, carry: p });
+      await user.save();
+      started.push(user.name);
+      await send(ADMIN_GROUP_TARGET, `السلام عليكم\n\n${pause.kind === 'full' ? '⏸️ *Planned full pause started*' : '🧳 *Planned Away started*'}\n👤 *Student:* ${user.name}\n🔙 *Return:* ${untilText(pause) || 'not known yet'}${pause.kind === 'full' ? `\n💾 *Cycle saved:* ${pause.savedClassesUsed}/${pause.savedTotalClasses} classes used, ${pause.savedDaysLeft} days left` : '\n🔕 Their reminders are muted from today.'}`);
+    } catch (error) {
+      console.error(`📅 Could not start the planned pause of ${user.name}:`, error.message);
+    }
+  }
+  if (started.length) console.log(`📅 Planned pauses started: ${started.join(', ')}`);
+  return started;
+};
+
+// @desc    Cancel a planned pause (before its start day). Classes already removed / moved stay as they are.
+// @route   POST /api/users/:id/pause/cancel-planned
+// @access  Admin
+const cancelPlannedPause = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: 'Student not found' });
+    if (!hasKind(user.plannedPause)) return res.status(400).json({ message: 'This student has no planned pause.' });
+    const p = user.plannedPause;
+    const words = `${p.kind === 'full' ? 'Full pause' : 'Away'} from ${fmtDay(p.startDate)}`;
+    // the teachers told about a planned Away are told it is off (before the plan is removed, so the same classes are found)
+    const told = [];
+    if (p.kind === 'away' && p.teachersToldAt) {
+      for (const { teacher } of await teachersOfClasses(await findFutureClasses(user))) {
+        if (await send(teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n✅ *Plans changed*\n👤 *Student:* ${user.name}\n\nThey are NOT going away after all (planned from ${fmtDay(p.startDate)}). Their classes go on as normal.\n\n${SIGN}`)) told.push(teacher.name);
+      }
+    }
+    const removed = p.classesRemovedCount || 0;
+    user.plannedPause = undefined;
+    await user.save();
+    res.status(200).json({
+      message: `Cancelled the planned ${words}.${told.length ? ` Teachers told: ${told.join(', ')}.` : ''}${removed ? ` ${removed} class(es) already removed stay as they are: book them again by hand if needed.` : ''}${p.kind === 'away' ? ' Classes already moved to the makeup bank (if any) stay there.' : ''}`,
+      user
+    });
+  } catch (error) {
+    console.error('Error cancelling a planned pause:', error);
+    res.status(500).json({ message: 'Server error while cancelling the planned pause.' });
   }
 };
 
@@ -465,4 +610,4 @@ const getAwayStudents = async (req, res) => {
   }
 };
 
-module.exports = { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents, getAwayClasses, moveAwayToBank, awayCreditExpiry }; // 🎒 Item 12
+module.exports = { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents, getAwayClasses, moveAwayToBank, awayCreditExpiry, startPlannedPauses, cancelPlannedPause }; // 🎒 Item 12 · 📅 Item 15
