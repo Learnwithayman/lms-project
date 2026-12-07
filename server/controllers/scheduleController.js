@@ -7,6 +7,7 @@ const whatsappClient = require('../utils/whatsappBot');
 const { google } = require('googleapis');
 const { userGroupCodes, codesMatch, eventTeacherCodes, eventStudentCodes, cleanCode } = require('../utils/classMatch'); // 🔗 old group IDs + invite links
 const { findClassStudent } = require('../utils/classStudent'); // 👪 22 Nov: named child when siblings share a link
+const { joinLinkFor } = require('../utils/zoomInfo'); // 🎥 7 Dec: the teacher's saved room when a class has no link
 const groupCtl = () => require('./groupController'); // 👥 Step 13: group courses (loaded when used: availability.js loads this file)
 const mongoose = require('mongoose');
 const path = require('path');
@@ -630,6 +631,13 @@ const getTeacherSchedule = async (req, res) => {
       if (alreadyDone) return false; 
       return true; 
     });
+
+    // 🎥 7 Dec: a class with no meeting link (every free trial) gets the teacher's saved room, the same link the
+    // WhatsApp reminders use, so the card shows a Join button instead of "No meeting link attached".
+    for (const cls of finalSchedule) {
+      if (cls.zoomLink || !cls.teacherGroupId) continue;
+      try { cls.zoomLink = (await joinLinkFor('', cls.teacherGroupId)) || null; } catch (e) { /* the card keeps "No meeting link" */ }
+    }
 
     // 👥 Step 13: the teacher gets the member list of each group class (for the End class box)
     if (isTeacher) {
