@@ -111,6 +111,8 @@ function AdminEnrollments() {
   // 🎓 7 Dec (Item 17): the Enroll box (student account + weekly classes, then Enrolled)
   const [enrollFor, setEnrollFor] = useState('');
   const [en, setEn] = useState(null);
+  // 🎓 7 Dec (Item 18): the student accounts, for "Student account" (read once, the first time the box opens)
+  const [students, setStudents] = useState(null);
 
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
   const errText = (e) => (e && e.response && e.response.data && e.response.data.message) || 'Something went wrong. Please try again.';
@@ -170,16 +172,37 @@ function AdminEnrollments() {
       setEn((x) => (x ? { ...x, error: `The teacher list could not be read: ${errText(e)}` } : x));
     }
   };
+  const loadStudents = async () => {
+    if (students) return;
+    try {
+      const res = await axios.get(`${API_URL}/api/users`, auth());
+      setStudents((res.data || []).filter((u) => u.role === 'student')
+        .map((u) => ({ id: u._id, name: u.name || '', email: u.email || '', group: u.studentGroupId || '', classroom: u.classroomLink || '' }))
+        .sort((a, b) => a.name.localeCompare(b.name)));
+    } catch (e) {
+      setEn((x) => (x ? { ...x, error: `The student list could not be read: ${errText(e)}` } : x));
+    }
+  };
   const openEnroll = (lead) => {
     setBookingFor('');
     setEnrollFor(lead._id);
     setEn({
       name: lead.fullName || '', email: lead.email || '', group: '', zone: lead.timezone || DEFAULT_FAMILY_TZ,
       teacherId: lead.trialTeacherId || '', startDate: '', welcome: true,
-      slots: [{ weekday: 1, time: '17:00', minutes: 60 }], busy: false, error: ''
+      slots: [{ weekday: 1, time: '17:00', minutes: 60 }], busy: false, error: '',
+      account: '', search: '', classroom: '' // Item 18: '' = make a new student
     });
     loadTeachers();
+    loadStudents();
   };
+  // Item 18: "Student account": a new student, or an existing one (their saved group + Classroom links are filled in)
+  const pickAccount = (e) => {
+    const id = e.target.value;
+    const s = (students || []).find((x) => x.id === id);
+    setEn((x) => ({ ...x, account: id, error: '', ...(s ? { group: s.group || x.group, classroom: s.classroom || x.classroom } : {}) }));
+  };
+  const pickedStudent = () => (en && en.account ? (students || []).find((x) => x.id === en.account) : null);
+  const takenBy = () => (en && !en.account && en.email.trim() ? (students || []).find((x) => x.email.toLowerCase() === en.email.trim().toLowerCase()) : null);
   const closeEnroll = () => { setEnrollFor(''); setEn(null); };
   const setEnField = (key) => (e) => {
     const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
@@ -192,16 +215,23 @@ function AdminEnrollments() {
   const addSlot = () => setEn((x) => (x.slots.length >= 7 ? x : { ...x, slots: [...x.slots, { weekday: 3, time: x.slots[0] ? x.slots[0].time : '17:00', minutes: x.slots[0] ? x.slots[0].minutes : 60 }] }));
   const removeSlot = (i) => setEn((x) => ({ ...x, slots: x.slots.filter((_, j) => j !== i) }));
   const enrollLead = async (lead) => {
-    if (!en.name.trim() || !en.email.trim()) return setEn((x) => ({ ...x, error: 'Type the student\'s name and email.' }));
+    const picked = pickedStudent();
+    if (en.account && !picked) return setEn((x) => ({ ...x, error: 'Choose the student account again.' }));
+    if (!picked && (!en.name.trim() || !en.email.trim())) return setEn((x) => ({ ...x, error: 'Type the student\'s name and email.' }));
+    const taken = takenBy();
+    if (taken) return setEn((x) => ({ ...x, error: `${en.email.trim()} is already the login of ${taken.name}. Pick ${taken.name} under "Student account", or type another email.` }));
+    if (en.classroom.trim() && !/^https:\/\/\S+$/.test(en.classroom.trim())) return setEn((x) => ({ ...x, error: 'The Google Classroom link must start with https:// (or leave it empty).' }));
     if (!/^https:\/\/chat\.whatsapp\.com\//.test(en.group.trim())) return setEn((x) => ({ ...x, error: 'Paste the family\'s WhatsApp group link (https://chat.whatsapp.com/...).' }));
     if (!en.teacherId) return setEn((x) => ({ ...x, error: 'Choose the teacher.' }));
     if (!en.slots.length || en.slots.some((sl) => !sl.time)) return setEn((x) => ({ ...x, error: 'Each weekly class needs a day and a time.' }));
     const teacher = (teachers || []).find((t) => t.id === en.teacherId);
     const list = en.slots.map((sl) => `• ${WEEKDAYS[sl.weekday]} ${sl.time} (${sl.minutes} min)`).join('\n');
-    if (!window.confirm(`Enroll ${en.name} with ${teacher ? teacher.name : 'this teacher'}?\n\nWeekly classes, ${en.zone} time, every week${en.startDate ? ` from ${en.startDate}` : ''}:\n${list}\n\nThe student account is made (shared student password), the classes go on Google Calendar${en.welcome ? ', the welcome message goes to the family group' : ''}, and the teacher is told. The card turns Enrolled.`)) return;
+    const who = picked ? picked.name : en.name.trim();
+    if (!window.confirm(`Enroll ${who} with ${teacher ? teacher.name : 'this teacher'}?\n\nWeekly classes, ${en.zone} time, every week${en.startDate ? ` from ${en.startDate}` : ''}:\n${list}\n\n${picked ? `The existing account of ${picked.name} (login ${picked.email}) is used` : `A new student account is made (login ${en.email.trim()}, shared student password)`}, the classes go on Google Calendar${en.welcome ? ', the welcome message goes to the family group' : ''}, and the teacher is told. The card turns Enrolled.`)) return;
     setEn((x) => ({ ...x, busy: true, error: '' }));
     try {
       const res = await axios.post(`${API_URL}/api/admin/leads/${lead._id}/enroll`, {
+        studentId: picked ? picked.id : undefined, classroomLink: en.classroom.trim(),
         studentName: en.name.trim(), email: en.email.trim(), studentGroupLink: en.group.trim(), timeZone: en.zone,
         teacherId: en.teacherId, slots: en.slots, startDate: en.startDate || undefined, sendWelcome: en.welcome
       }, auth());
@@ -501,18 +531,49 @@ function AdminEnrollments() {
                   Makes the student account (shared student password), puts the weekly classes on Google Calendar (every week),
                   sends the welcome message and tells the teacher, then the card turns Enrolled. Same as "📅 Set up weekly classes" in Manage Users, with its 10-minute undo.
                 </div>
+                {/* 🎓 7 Dec (Item 18): choose the account: a new student, or an existing one (a sibling, a returning student) */}
+                <div style={{ marginBottom: '10px' }}>
+                  <span style={label}>STUDENT ACCOUNT</span>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <input style={{ ...input, flex: '1 1 160px' }} placeholder="🔍 Search a student" value={en.search} onChange={setEnField('search')} disabled={en.busy || !students} />
+                    <select style={{ ...input, flex: '2 1 240px' }} value={en.account} onChange={pickAccount} disabled={en.busy || !students}>
+                      <option value="">{students ? '➕ Make a new student' : 'Loading the students...'}</option>
+                      {(students || [])
+                        .filter((s) => s.id === en.account || !en.search.trim() || `${s.name} ${s.email}`.toLowerCase().includes(en.search.trim().toLowerCase()))
+                        .map((s) => <option key={s.id} value={s.id}>{s.name} ({s.email})</option>)}
+                    </select>
+                  </div>
+                  {pickedStudent() && (
+                    <div style={{ fontSize: '13px', color: '#636e72', marginTop: '4px' }}>
+                      Their existing account is used. Login: <b>{pickedStudent().email}</b> (no new account is made).
+                    </div>
+                  )}
+                  {takenBy() && (
+                    <div style={{ fontSize: '13px', color: '#c0392b', marginTop: '4px' }}>
+                      ⚠️ {en.email.trim()} is already the login of {takenBy().name}. Pick them above, or type another email.
+                    </div>
+                  )}
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
-                  <div>
-                    <span style={label}>STUDENT NAME</span>
-                    <input style={{ ...input, width: '100%' }} value={en.name} onChange={setEnField('name')} disabled={en.busy} />
-                  </div>
-                  <div>
-                    <span style={label}>EMAIL (THEIR LOGIN)</span>
-                    <input type="email" style={{ ...input, width: '100%' }} value={en.email} onChange={setEnField('email')} disabled={en.busy} />
-                  </div>
+                  {!en.account && (
+                    <div>
+                      <span style={label}>STUDENT NAME</span>
+                      <input style={{ ...input, width: '100%' }} value={en.name} onChange={setEnField('name')} disabled={en.busy} />
+                    </div>
+                  )}
+                  {!en.account && (
+                    <div>
+                      <span style={label}>EMAIL (THEIR LOGIN)</span>
+                      <input type="email" style={{ ...input, width: '100%' }} value={en.email} onChange={setEnField('email')} disabled={en.busy} />
+                    </div>
+                  )}
                   <div>
                     <span style={label}>WHATSAPP GROUP LINK</span>
                     <input style={{ ...input, width: '100%' }} placeholder="https://chat.whatsapp.com/..." value={en.group} onChange={setEnField('group')} disabled={en.busy} />
+                  </div>
+                  <div>
+                    <span style={label}>GOOGLE CLASSROOM LINK (OPTIONAL)</span>
+                    <input style={{ ...input, width: '100%' }} placeholder="https://classroom.google.com/..." value={en.classroom} onChange={setEnField('classroom')} disabled={en.busy} />
                   </div>
                   <div>
                     <span style={label}>THEIR TIME ZONE</span>

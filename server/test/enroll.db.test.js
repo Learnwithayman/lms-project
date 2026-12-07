@@ -106,13 +106,38 @@ describe('🎓 Enroll from Enrollments', { skip: H.SKIP }, () => {
     assert.equal(again.status, 409);
   });
 
-  test('an existing student with that email is used, not made twice', async () => {
+  test('Item 18: a new student with a taken email is refused; the picked existing student is used, not made twice', async () => {
     const old = await H.makeUser({ name: 'Nour Old', email: 'nour.family@test.local', role: 'student', studentGroupId: FAMILY_LINK });
-    const r = await enroll(goodBody());
+    let r = await enroll(goodBody());
+    assert.equal(r.status, 409);
+    assert.ok(r.data.message.includes('Nour Old'));
+    assert.equal(inserted.length, 0);
+    r = await enroll({ ...goodBody(), studentId: String(old._id), email: '', classroomLink: 'https://classroom.google.com/c/TEST123' });
     assert.equal(r.status, 201, JSON.stringify(r.data));
     assert.equal(r.data.studentId, String(old._id));
     assert.ok(r.data.message.includes('existing student'));
     assert.equal(await User.countDocuments({ role: 'student' }), 1);
+    assert.equal((await User.findById(old._id)).classroomLink, 'https://classroom.google.com/c/TEST123');
+  });
+
+  test('Item 18: the Classroom link is saved and the welcome has it, the quick rules and the policy link', async () => {
+    const r = await enroll({ ...goodBody(), classroomLink: 'https://classroom.google.com/c/TEST123' });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    assert.equal((await User.findById(r.data.studentId)).classroomLink, 'https://classroom.google.com/c/TEST123');
+    const welcome = sent.find((m) => m.to === FAMILY_LINK);
+    assert.ok(welcome.text.includes('https://classroom.google.com/c/TEST123'));
+    assert.ok(welcome.text.includes('Quick rules') && welcome.text.includes('15 minutes') && welcome.text.includes('Postpone'));
+    assert.ok(welcome.text.includes('https://learnwithayman.com/student-policy/'));
+    assert.ok(sent.find((m) => m.to === TEACHER_LINK).text.includes('https://classroom.google.com/c/TEST123'));
+    const bad = await enroll({ ...goodBody(), classroomLink: 'classroom please' });
+    assert.equal(bad.status, 409); // already enrolled is checked first
+  });
+
+  test('Item 18: a bad Classroom link is refused before anything is made', async () => {
+    const r = await enroll({ ...goodBody(), classroomLink: 'classroom please' });
+    assert.equal(r.status, 400);
+    assert.equal(await User.countDocuments({ role: 'student' }), 0);
+    assert.equal(inserted.length, 0);
   });
 
   test('the calendar refuses: nothing half done (no new account, the card not Enrolled)', async () => {

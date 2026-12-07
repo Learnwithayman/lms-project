@@ -745,6 +745,7 @@ const firstSlotDay = (weekday, hm, tz, fromDay) => {
   return day;
 };
 const hm12 = (hm) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+// 7 Dec (Item 18): + "Quick rules" (Ayman's wording) and the link to the full student policy on the website
 const welcomeMessage = async (student, teacher, slots, tz, firstStart) => {
   const { zoomLines } = require('../utils/zoomInfo');
   const { loginBlock } = require('../utils/studentLogin');
@@ -766,6 +767,12 @@ ${zoom}${await zoomLines(zoom)}` : ''}${student.classroomLink ? `
 
 📚 *Google Classroom* (homework & materials):
 ${student.classroomLink}` : ''}
+
+📌 *Quick rules:*
+• Be ready *2 minutes early*. If you're late, the class still ends on time.
+• If nobody joins within *15 minutes*, the class is counted as missed.
+• Need to move a class? Press *Postpone* on your LMS dashboard at least *${A.NOTICE_HOURS} hours before*. The hour goes to your makeup credits. Later than that, the class counts.
+📖 Full student policy: https://learnwithayman.com/student-policy/
 
 💻 *Your LMS account* (schedule, progress & reports):
 ${loginBlock(student)}
