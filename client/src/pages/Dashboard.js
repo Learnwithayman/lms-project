@@ -6,6 +6,13 @@ import '../App.css';
 import ScheduleEditor from '../components/ScheduleEditor'; // 🗓️ Step 19: easier My Schedule editor
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
+// 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
+const STUDENT_VIDEOS = [
+  { file: 'en-1-your-dashboard.mp4', title: '1. Log in and your dashboard', len: '1:21' },
+  { file: 'en-2-postpone-a-class.mp4', title: '2. Postpone a class', len: '0:45' },
+  { file: 'en-3-book-a-makeup.mp4', title: '3. Book a makeup class', len: '0:44' },
+  { file: 'en-4-progress-and-reports.mp4', title: '4. Your progress and monthly reports', len: '0:48' }
+];
 
 const FEEDBACK_TEMPLATES = {
   "Commendation": {
@@ -91,6 +98,7 @@ function Dashboard() {
   // 🎓 Step 35: training videos (teachers, Arabic)
   const [isTrainingOpen, setIsTrainingOpen] = useState(false);
   const [trainingVideo, setTrainingVideo] = useState(null);
+  const isStudentVideos = user?.role?.toLowerCase() === 'student'; // 🎓 7 Dec (Item 1): students get the English how-to videos
 
   const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
   const [planStudentIdentifier, setPlanStudentIdentifier] = useState('');
@@ -934,6 +942,17 @@ function Dashboard() {
           <div style={{ color: '#2d3436' }}>
             <strong>🎓 Training videos</strong>
             <div style={{ fontSize: '13px', color: '#636e72', marginTop: '4px' }} dir="rtl">فيديوهات قصيرة تشرح لك كيف تستخدم النظام</div>
+          </div>
+          <button onClick={() => { setTrainingVideo(null); setIsTrainingOpen(true); }} style={{ backgroundColor: '#6c5ce7', color: 'white', padding: '9px 14px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🎓 Watch the videos</button>
+        </div>
+      )}
+
+      {/* 🎓 7 Dec (Item 1): HOW-TO VIDEOS (students, English) - the same window as the teachers' videos */}
+      {user?.role?.toLowerCase() === 'student' && (
+        <div style={{ backgroundColor: 'white', border: '1px solid #dfe6e9', padding: '15px 20px', borderRadius: '10px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ color: '#2d3436' }}>
+            <strong>🎓 How-to videos</strong>
+            <div style={{ fontSize: '13px', color: '#636e72', marginTop: '4px' }}>Short videos that show you how to use your dashboard</div>
           </div>
           <button onClick={() => { setTrainingVideo(null); setIsTrainingOpen(true); }} style={{ backgroundColor: '#6c5ce7', color: 'white', padding: '9px 14px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🎓 Watch the videos</button>
         </div>
@@ -1827,27 +1846,31 @@ function Dashboard() {
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
           <div style={{ backgroundColor: 'white', padding: '25px', borderRadius: '15px', width: '760px', maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', color: '#2d3436' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-              <h2 style={{ margin: 0 }}>🎓 Training videos</h2>
+              <h2 style={{ margin: 0 }}>{isStudentVideos ? '🎓 How-to videos' : '🎓 Training videos'}</h2>
               <button onClick={() => { setIsTrainingOpen(false); setTrainingVideo(null); }} style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer' }}>✖</button>
             </div>
             {trainingVideo && (
               <div style={{ marginBottom: '15px' }}>
                 <video key={trainingVideo.file} src={`/training/${trainingVideo.file}`} controls autoPlay playsInline style={{ width: '100%', borderRadius: '8px', backgroundColor: 'black' }} />
-                <p style={{ margin: '8px 0 0 0', fontWeight: 'bold', textAlign: 'right' }} dir="rtl">{trainingVideo.title}</p>
+                <p style={{ margin: '8px 0 0 0', fontWeight: 'bold', textAlign: isStudentVideos ? 'left' : 'right' }} dir={isStudentVideos ? 'ltr' : 'rtl'}>{trainingVideo.title}</p>
               </div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {[
+              {(isStudentVideos ? STUDENT_VIDEOS : [
                 { file: 'ar-1-monthly-report.mp4', title: '١. التقرير الشهري', en: 'Monthly report', len: '2:36' },
                 { file: 'ar-2-the-class.mp4', title: '٢. الحصة: الدخول والتأخر والغياب وإنهاء الحصة', en: 'The class: join, late, absent, end', len: '2:15' },
                 { file: 'ar-3-monthly-plan.mp4', title: '٣. الخطة الشهرية', en: 'Monthly plan', len: '1:49' },
                 { file: 'ar-4-my-schedule.mp4', title: '٤. جدولي: ساعات العمل', en: 'My Schedule', len: '1:58' },
                 { file: 'ar-5-group-class.mp4', title: '٥. الحصة الجماعية', en: 'Group class', len: '1:25' },
                 { file: 'ar-6-hours-and-earnings.mp4', title: '٦. ساعاتك وأرباحك', en: 'Hours and earnings', len: '1:07' }
-              ].map(v => (
+              ]).map(v => (
                 <button key={v.file} onClick={() => setTrainingVideo(v)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '12px 14px', border: trainingVideo?.file === v.file ? '2px solid #6c5ce7' : '1px solid #dfe6e9', borderRadius: '8px', backgroundColor: trainingVideo?.file === v.file ? '#f1efff' : 'white', cursor: 'pointer', textAlign: 'left', color: '#2d3436' }}>
-                  <span>▶️ <span style={{ fontSize: '12px', color: '#636e72' }}>{v.en} · {v.len}</span></span>
-                  <strong dir="rtl" style={{ textAlign: 'right' }}>{v.title}</strong>
+                  {isStudentVideos ? (
+                    <><strong>▶️ {v.title}</strong><span style={{ fontSize: '12px', color: '#636e72' }}>{v.len}</span></>
+                  ) : (
+                    <><span>▶️ <span style={{ fontSize: '12px', color: '#636e72' }}>{v.en} · {v.len}</span></span>
+                    <strong dir="rtl" style={{ textAlign: 'right' }}>{v.title}</strong></>
+                  )}
                 </button>
               ))}
             </div>

@@ -776,6 +776,8 @@ ${student.classroomLink}` : ''}
 
 💻 *Your LMS account* (schedule, progress & reports):
 ${loginBlock(student)}
+🎓 New here? Watch the short *How-to videos* on your dashboard: logging in, postponing a class, booking a makeup and your reports.
+
 If you have any question, just reply here. We look forward to learning together, in shā’ Allāh! 💚
 
 *Learn With Ayman Team*`;

@@ -128,6 +128,7 @@ describe('🎓 Enroll from Enrollments', { skip: H.SKIP }, () => {
     assert.ok(welcome.text.includes('https://classroom.google.com/c/TEST123'));
     assert.ok(welcome.text.includes('Quick rules') && welcome.text.includes('15 minutes') && welcome.text.includes('Postpone'));
     assert.ok(welcome.text.includes('https://learnwithayman.com/student-policy/'));
+    assert.ok(welcome.text.includes('How-to videos')); // Item 1 (7 Dec): the students' how-to videos
     assert.ok(sent.find((m) => m.to === TEACHER_LINK).text.includes('https://classroom.google.com/c/TEST123'));
     const bad = await enroll({ ...goodBody(), classroomLink: 'classroom please' });
     assert.equal(bad.status, 409); // already enrolled is checked first
