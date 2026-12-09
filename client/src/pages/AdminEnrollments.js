@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
+import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
 
 // 📝 ENROLLMENTS (3 Dec 2026): every family who filled in the free-trial form on the website.
 // Until now a submission could not be read anywhere: the email was saved and then invisible,
@@ -113,6 +114,7 @@ function AdminEnrollments() {
   const [en, setEn] = useState(null);
   // 🎓 7 Dec (Item 18): the student accounts, for "Student account" (read once, the first time the box opens)
   const [students, setStudents] = useState(null);
+  const [linksReload, setLinksReload] = useState(0); // 📅 Item 21: reload the links panel after a link is sent
 
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
   const errText = (e) => (e && e.response && e.response.data && e.response.data.message) || 'Something went wrong. Please try again.';
@@ -190,7 +192,8 @@ function AdminEnrollments() {
       name: lead.fullName || '', email: lead.email || '', group: '', zone: lead.timezone || DEFAULT_FAMILY_TZ,
       teacherId: lead.trialTeacherId || '', startDate: '', welcome: true,
       slots: [{ weekday: 1, time: '17:00', minutes: 60 }], busy: false, error: '',
-      account: '', search: '', classroom: '' // Item 18: '' = make a new student
+      account: '', search: '', classroom: '', // Item 18: '' = make a new student
+      mode: 'link', perWeek: 2, minutes: 60 // 📅 Item 21: 'link' = the family chooses the times; 'now' = I set them here
     });
     loadTeachers();
     loadStudents();
@@ -223,20 +226,25 @@ function AdminEnrollments() {
     if (en.classroom.trim() && !/^https:\/\/\S+$/.test(en.classroom.trim())) return setEn((x) => ({ ...x, error: 'The Google Classroom link must start with https:// (or leave it empty).' }));
     if (!/^https:\/\/chat\.whatsapp\.com\//.test(en.group.trim())) return setEn((x) => ({ ...x, error: 'Paste the family\'s WhatsApp group link (https://chat.whatsapp.com/...).' }));
     if (!en.teacherId) return setEn((x) => ({ ...x, error: 'Choose the teacher.' }));
-    if (!en.slots.length || en.slots.some((sl) => !sl.time)) return setEn((x) => ({ ...x, error: 'Each weekly class needs a day and a time.' }));
+    const byLink = en.mode === 'link'; // 📅 Item 21: the family chooses the times
+    if (!byLink && (!en.slots.length || en.slots.some((sl) => !sl.time))) return setEn((x) => ({ ...x, error: 'Each weekly class needs a day and a time.' }));
     const teacher = (teachers || []).find((t) => t.id === en.teacherId);
     const list = en.slots.map((sl) => `• ${WEEKDAYS[sl.weekday]} ${sl.time} (${sl.minutes} min)`).join('\n');
     const who = picked ? picked.name : en.name.trim();
-    if (!window.confirm(`Enroll ${who} with ${teacher ? teacher.name : 'this teacher'}?\n\nWeekly classes, ${en.zone} time, every week${en.startDate ? ` from ${en.startDate}` : ''}:\n${list}\n\n${picked ? `The existing account of ${picked.name} (login ${picked.email}) is used` : `A new student account is made (login ${en.email.trim()}, shared student password)`}, the classes go on Google Calendar${en.welcome ? ', the welcome message goes to the family group' : ''}, and the teacher is told. The card turns Enrolled.`)) return;
+    const account = picked ? `The existing account of ${picked.name} (login ${picked.email}) is used` : `A new student account is made (login ${en.email.trim()}, shared student password)`;
+    if (byLink && !window.confirm(`Send ${who} the "choose your weekly times" link?\n\nTeacher: ${teacher ? teacher.name : '?'} · ${en.perWeek} class(es) a week · ${en.minutes} min${en.startDate ? ` · from ${en.startDate}` : ''}\n\n${account}. The link (it signs them in, 7 days) goes to the family group with their login. You get a WhatsApp alert when they choose; then Confirm it in 📅 Schedule links at the top of this page.`)) return;
+    if (!byLink && !window.confirm(`Enroll ${who} with ${teacher ? teacher.name : 'this teacher'}?\n\nWeekly classes, ${en.zone} time, every week${en.startDate ? ` from ${en.startDate}` : ''}:\n${list}\n\n${picked ? `The existing account of ${picked.name} (login ${picked.email}) is used` : `A new student account is made (login ${en.email.trim()}, shared student password)`}, the classes go on Google Calendar${en.welcome ? ', the welcome message goes to the family group' : ''}, and the teacher is told. The card turns Enrolled.`)) return;
     setEn((x) => ({ ...x, busy: true, error: '' }));
     try {
       const res = await axios.post(`${API_URL}/api/admin/leads/${lead._id}/enroll`, {
         studentId: picked ? picked.id : undefined, classroomLink: en.classroom.trim(),
         studentName: en.name.trim(), email: en.email.trim(), studentGroupLink: en.group.trim(), timeZone: en.zone,
-        teacherId: en.teacherId, slots: en.slots, startDate: en.startDate || undefined, sendWelcome: en.welcome
+        teacherId: en.teacherId, slots: en.slots, startDate: en.startDate || undefined, sendWelcome: en.welcome,
+        mode: en.mode, perWeek: en.perWeek, minutes: en.minutes // 📅 Item 21
       }, auth());
-      alert(`✅ ${res.data.message}`);
+      alert(`✅ ${res.data.message}${res.data.url ? `\n\nThe link (to copy if needed):\n${res.data.url}` : ''}`);
       closeEnroll();
+      setLinksReload((n) => n + 1);
       await loadAll();
     } catch (e) {
       setEn((x) => ({ ...x, busy: false, error: errText(e) }));
@@ -327,6 +335,9 @@ function AdminEnrollments() {
         Changing a status or deleting a submission here sends nothing and does not touch Google Calendar.
         Only <b>📅 Book the trial</b> does: it puts the class on the calendar and sends the usual WhatsApp messages.
       </p>
+
+      {/* 📅 Item 21 (9 Dec): the "choose your weekly times" links: who chose (→ Confirm), who has not yet */}
+      <ScheduleLinksPanel reloadKey={linksReload} onChanged={loadAll} />
 
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' }}>
         <CountBox title="All submissions" value={counts.total} colour="#636e72" />
@@ -595,6 +606,39 @@ function AdminEnrollments() {
                     <input type="date" style={{ ...input, width: '100%' }} value={en.startDate} onChange={setEnField('startDate')} disabled={en.busy} />
                   </div>
                 </div>
+                {/* 📅 Item 21 (9 Dec): the family chooses the times (a sign-in link), or I set them here */}
+                <div style={{ marginTop: '12px' }}>
+                  <span style={label}>THE WEEKLY TIMES</span>
+                  <label style={{ display: 'block', fontSize: '14px', marginBottom: '4px', cursor: 'pointer' }}>
+                    <input type="radio" name={`mode${l._id}`} checked={en.mode === 'link'} onChange={() => setEn((x) => ({ ...x, mode: 'link', error: '' }))} disabled={en.busy} style={{ marginRight: '6px' }} />
+                    📅 Send a link: the family chooses from the teacher's free times
+                  </label>
+                  <label style={{ display: 'block', fontSize: '14px', cursor: 'pointer' }}>
+                    <input type="radio" name={`mode${l._id}`} checked={en.mode !== 'link'} onChange={() => setEn((x) => ({ ...x, mode: 'now', error: '' }))} disabled={en.busy} style={{ marginRight: '6px' }} />
+                    ✍️ I set the times now
+                  </label>
+                </div>
+                {en.mode === 'link' && (
+                  <div style={{ marginTop: '10px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                    <div>
+                      <span style={label}>CLASSES A WEEK</span>
+                      <select style={input} value={en.perWeek} onChange={(e) => setEn((x) => ({ ...x, perWeek: Number(e.target.value), error: '' }))} disabled={en.busy}>
+                        {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <span style={label}>LENGTH</span>
+                      <select style={input} value={en.minutes} onChange={(e) => setEn((x) => ({ ...x, minutes: Number(e.target.value), error: '' }))} disabled={en.busy}>
+                        {[30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m} min</option>)}
+                      </select>
+                    </div>
+                    <div style={{ fontSize: '13px', color: '#636e72', flex: '1 1 260px' }}>
+                      The family gets a personal link (it signs them in, 7 days) with the teacher's free weekly times in their time zone.
+                      When they choose, you get a WhatsApp alert: press ✅ Confirm in 📅 Schedule links (top of this page). Then the classes are booked, the welcome goes out and the card turns Enrolled.
+                    </div>
+                  </div>
+                )}
+                {en.mode !== 'link' && (<>
                 <div style={{ marginTop: '10px' }}>
                   <span style={label}>WEEKLY CLASSES (THEIR TIME)</span>
                   {en.slots.map((sl, i) => (
@@ -615,9 +659,10 @@ function AdminEnrollments() {
                   <input type="checkbox" checked={en.welcome} onChange={setEnField('welcome')} disabled={en.busy} style={{ marginRight: '6px' }} />
                   Send the welcome message to the family group
                 </label>
+                </>)}
                 {en.error && <div style={{ marginTop: '10px', color: '#c0392b', fontSize: '14px' }}>⚠️ {en.error}</div>}
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
-                  <button onClick={() => enrollLead(l)} disabled={en.busy} style={btn('#6c5ce7')}>{en.busy ? 'Enrolling...' : '🎓 Enroll and set the classes'}</button>
+                  <button onClick={() => enrollLead(l)} disabled={en.busy} style={btn('#6c5ce7')}>{en.busy ? 'Working...' : en.mode === 'link' ? '📅 Make the account and send the link' : '🎓 Enroll and set the classes'}</button>
                   <button onClick={closeEnroll} disabled={en.busy} style={btn('#b2bec3', '#2d3436')}>Cancel</button>
                 </div>
               </div>

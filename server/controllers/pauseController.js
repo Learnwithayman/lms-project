@@ -610,4 +610,4 @@ const getAwayStudents = async (req, res) => {
   }
 };
 
-module.exports = { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents, getAwayClasses, moveAwayToBank, awayCreditExpiry, startPlannedPauses, cancelPlannedPause }; // 🎒 Item 12 · 📅 Item 15
+module.exports = { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents, getAwayClasses, moveAwayToBank, awayCreditExpiry, startPlannedPauses, cancelPlannedPause, endSeriesNow }; // 🎒 Item 12 · 📅 Item 15 · 📅 Item 21 (endSeriesNow)

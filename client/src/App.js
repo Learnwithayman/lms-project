@@ -11,6 +11,7 @@ import ProgressHistory from './pages/ProgressHistory'; // ✨ Updated to match t
 import AdminPayroll from './pages/AdminPayroll'; 
 import AdminGroups from './pages/AdminGroups'; // 👥 Step 13: group courses
 import AdminEnrollments from './pages/AdminEnrollments'; // 📝 the website form submissions
+import ChooseTimes from './pages/ChooseTimes'; // 📅 Item 21: "choose your weekly times" (the family's sign-in link)
 const OwnerApp = React.lazy(() => import('./owner/OwnerApp')); // 💼 Item 10: Owner Dashboard, downloaded only when /owner is opened
 
 function App() {
@@ -28,6 +29,7 @@ function App() {
         <Route path="/admin-groups" element={<AdminGroups />} /> {/* 👥 Step 13 */}
         <Route path="/enrollments" element={<AdminEnrollments />} /> {/* 📝 website form submissions */}
         <Route path="/progress" element={<ProgressHistory />} /> {/* ✨ New Parent Hub Route */}
+        <Route path="/choose-times" element={<ChooseTimes />} /> {/* 📅 Item 21 */}
         <Route path="/owner" element={<React.Suspense fallback={<div style={{ minHeight: '100vh', background: '#07090B' }} />}><OwnerApp /></React.Suspense>} /> {/* 💼 Item 10: Owner Dashboard */}
       </Routes>
     </Router>

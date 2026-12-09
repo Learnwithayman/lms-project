@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import '../App.css';
 import AdminManageWindow from '../components/AdminManageWindow'; // 🛠️ Step 11
 import WeeklyClassesForm, { emptyWeekly, saveWeeklyClasses } from '../components/WeeklyClassesForm'; // 📅 Step 33
+import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 
@@ -20,6 +21,10 @@ function UserList() {
   const [isCreatingUser, setIsCreatingUser] = useState(false);
   const [newWeekly, setNewWeekly] = useState(emptyWeekly()); // 📅 Step 33: weekly classes for a new student
   const [profileWeekly, setProfileWeekly] = useState(emptyWeekly()); // 📅 Step 33: weekly classes from the profile
+  // 📅 Item 21 (9 Dec): "choose your weekly times" link from the profile
+  const [linkForm, setLinkForm] = useState({ teacherId: '', perWeek: 2, minutes: 60, startDate: '' });
+  const [isSendingLink, setIsSendingLink] = useState(false);
+  const [linksReload, setLinksReload] = useState(0);
   const [isSettingUp, setIsSettingUp] = useState(false);
   const [newUser, setNewUser] = useState({
     name: '',
@@ -1201,6 +1206,44 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                   {isSettingUp ? 'Creating...' : '✅ Create the weekly classes'}
                 </button>
               )}
+
+              {/* 📅 Item 21 (9 Dec): or let the family choose the times themselves (a new schedule, or a CHANGE) */}
+              <div style={{ background: '#f5f3ff', border: '1px solid #d6cffd', borderRadius: '6px', padding: '10px', marginTop: '12px' }}>
+                <div style={{ fontWeight: 'bold', fontSize: '13px', marginBottom: '6px' }}>📅 Or send a link: the family chooses the times</div>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <select value={linkForm.teacherId} onChange={(e) => setLinkForm({ ...linkForm, teacherId: e.target.value })} style={{ padding: '7px', borderRadius: '4px', border: '1px solid #dfe6e9', flex: '2 1 180px' }}>
+                    <option value="">Choose the teacher...</option>
+                    {allTeachers.map((t) => <option key={t._id} value={t._id} disabled={!t.teacherGroupId}>{t.name}{t.teacherGroupId ? '' : ' (no group link!)'}</option>)}
+                  </select>
+                  <select value={linkForm.perWeek} onChange={(e) => setLinkForm({ ...linkForm, perWeek: Number(e.target.value) })} style={{ padding: '7px', borderRadius: '4px', border: '1px solid #dfe6e9', flex: '1 1 90px' }}>
+                    {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} a week</option>)}
+                  </select>
+                  <select value={linkForm.minutes} onChange={(e) => setLinkForm({ ...linkForm, minutes: Number(e.target.value) })} style={{ padding: '7px', borderRadius: '4px', border: '1px solid #dfe6e9', flex: '1 1 90px' }}>
+                    {[30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m} min</option>)}
+                  </select>
+                  <input type="date" title="First week from (optional)" value={linkForm.startDate} onChange={(e) => setLinkForm({ ...linkForm, startDate: e.target.value })} style={{ padding: '7px', borderRadius: '4px', border: '1px solid #dfe6e9', flex: '1 1 130px' }} />
+                </div>
+                <div style={{ fontSize: '12px', color: '#636e72', marginTop: '6px' }}>
+                  The student group gets a personal link (it signs them in, 7 days) with the teacher's free weekly times. When they choose, you get a WhatsApp alert; press ✅ Confirm below.
+                  If they already have weekly classes with this teacher, those stop just before the first new class (a change).
+                </div>
+                <button type="button" disabled={isSendingLink || !linkForm.teacherId} onClick={async () => {
+                  const t = allTeachers.find((x) => x._id === linkForm.teacherId);
+                  if (!window.confirm(`Send ${selectedStudent.name} the "choose your weekly times" link?\n\n${t ? t.name : 'Teacher'} · ${linkForm.perWeek} class(es) a week · ${linkForm.minutes} min${linkForm.startDate ? ` · from ${linkForm.startDate}` : ''}\n\nIt goes to the student group now.`)) return;
+                  setIsSendingLink(true);
+                  try {
+                    const res = await axios.post(`${API_URL}/api/schedule-links`, { studentId: selectedStudent._id, teacherId: linkForm.teacherId, perWeek: linkForm.perWeek, minutes: linkForm.minutes, startDate: linkForm.startDate || undefined, timeZone: selectedStudent.timezone || 'America/New_York' }, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+                    alert(`✅ ${res.data.message}\n\nThe link (to copy if needed):\n${res.data.url}`);
+                    setLinksReload((n) => n + 1);
+                  } catch (err) { alert(`❌ ${err.response?.data?.message || 'Could not send the link.'}`); }
+                  finally { setIsSendingLink(false); }
+                }} style={{ width: '100%', marginTop: '8px', padding: '9px', backgroundColor: isSendingLink || !linkForm.teacherId ? '#b2bec3' : '#6c5ce7', color: 'white', border: 'none', borderRadius: '5px', cursor: isSendingLink || !linkForm.teacherId ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                  {isSendingLink ? 'Sending...' : '📅 Send the link'}
+                </button>
+              </div>
+              <div style={{ marginTop: '10px' }}>
+                <ScheduleLinksPanel studentId={selectedStudent._id} reloadKey={linksReload} onChanged={() => loadProfileClasses(selectedStudent._id)} />
+              </div>
             </div>
 
             {/* ⏸️ STUDENT PAUSE (Step 3) */}

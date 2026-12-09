@@ -114,6 +114,11 @@ const undoAction = async (actionId) => {
     }
     if (u.assignedAdded && student) student.assignedTeachers = (student.assignedTeachers || []).filter((x) => String(x) !== String(u.teacherId));
     done.push(`${(u.createdSeries || []).length} weekly class(es) removed`);
+    for (const s of u.endedSeries || []) { // 📅 Item 21: a schedule change: the old weekly classes come back
+      if (s.deleted) await restoreEvent(s.deleted);
+      else await A().patchEvent(s.id, { recurrence: s.recurrence });
+    }
+    if ((u.endedSeries || []).length) done.push(`${u.endedSeries.length} old weekly class(es) back`);
   } else if (a.kind === 'pause-remove') {
     for (const s of u.series || []) {
       if (s.deleted) await restoreEvent(s.deleted);

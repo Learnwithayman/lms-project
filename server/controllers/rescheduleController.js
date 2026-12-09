@@ -783,7 +783,32 @@ If you have any question, just reply here. We look forward to learning together,
 *Learn With Ayman Team*`;
 };
 
-// @route POST /api/schedule/admin/student/:id/weekly-classes { teacherId, timeZone, slots: [{ weekday, time, minutes }], startDate?, sendWelcome } (Admin)
+// 📅 Item 21 (9 Dec): stop the student's weekly classes with this teacher just before `from` (the first new class).
+// Returns what was stopped (to undo it) and the old times as text: in the family's time and in Cairo time.
+const endTeacherSeries = async (student, teacher, from, keepIds, tz) => {
+  const { endSeriesNow } = require('./pauseController'); // loaded when used
+  const events = await A.listEvents(Date.now(), new Date(from).getTime() + 35 * A.DAY);
+  const students = await User.find({ role: 'student' });
+  const mine = events.filter((ev) => ev.recurringEventId && !keepIds.includes(ev.recurringEventId) &&
+    classIsStudents(ev, student, students) && classBelongsToTeacher(eventTeacherCodes(ev), teacher));
+  const seriesIds = [...new Set(mine.map((ev) => ev.recurringEventId))];
+  const firstOf = (id) => mine.find((ev) => ev.recurringEventId === id);
+  const textOf = (zone, label) => seriesIds.map((id) => {
+    const ev = firstOf(id);
+    const s = A.eventStart(ev);
+    return `• ${s.toLocaleString('en-US', { timeZone: zone, weekday: 'long' })} ${s.toLocaleString('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' })}${label}`;
+  }).join('\n') || '• (none)';
+  const oldFamily = textOf(tz, '');
+  const oldCairo = textOf(A.CAIRO_TZ, ' Cairo');
+  const ended = [];
+  for (const id of seriesIds) {
+    const out = await endSeriesNow(id, from);
+    if (out) ended.push(out);
+  }
+  return { ended, oldFamily, oldCairo };
+};
+
+// @route POST /api/schedule/admin/student/:id/weekly-classes { teacherId, timeZone, slots: [{ weekday, time, minutes }], startDate?, sendWelcome, replaceWithTeacher? } (Admin)
 const adminSetupWeekly = handle(async (req, res) => {
   const student = await User.findById(req.params.id);
   if (!student || student.role !== 'student') throw new HttpError(404, 'Student not found.');
@@ -835,13 +860,37 @@ const adminSetupWeekly = handle(async (req, res) => {
   await student.save();
 
   const firstStart = created.reduce((a, c) => (c.start < a ? c.start : a), created[0].start);
-  ctx.label = `Set up ${created.length} weekly class(es) for ${student.name} with ${teacher.name}`;
-  const sentStudent = req.body.sendWelcome !== false ? await U.heldSend(ctx, student.studentGroupId, await welcomeMessage(student, teacher, slots, tz, firstStart)) : null;
+
+  // 📅 Item 21 (9 Dec): a CHANGE of schedule (from a "choose your weekly times" link): the student's old weekly
+  // classes WITH THIS TEACHER stop just before the first new class (Ayman chose A); other teachers are not touched.
+  let replaced = null;
+  if (req.body.replaceWithTeacher === true) {
+    try {
+      replaced = await endTeacherSeries(student, teacher, firstStart, ctx.undo.createdSeries, tz);
+      ctx.undo.endedSeries = replaced.ended;
+    } catch (error) {
+      for (const id of ctx.undo.createdSeries) { try { await A.deleteEvent(id); } catch (e) {} } // nothing half done
+      throw new HttpError(500, `The old weekly classes could not be stopped (${error.message}). Nothing was changed.`);
+    }
+  }
+
+  ctx.label = `${replaced && replaced.ended.length ? 'Changed' : 'Set up'} ${created.length} weekly class(es) for ${student.name} with ${teacher.name}`;
   const cairoList = created.map((c) => `• ${A.fmtTime(c.start, A.CAIRO_TZ)} Cairo, then every week (${c.minutes} min)`).join('\n');
-  const sentTeacher = await U.heldSend(ctx, teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n📅 *New weekly classes*\n👤 *Student:* ${student.name}\n${cairoList}${student.classroomLink ? `\n📚 *Classroom:* ${student.classroomLink}` : ''}\n\nThey are on your dashboard now.\n\n*Learn With Ayman Admin Team*`);
+  let sentStudent;
+  let sentTeacher;
+  if (replaced && replaced.ended.length) {
+    const lines = slots.map((s) => `• ${WEEKDAYS[s.weekday]} ${hm12(s.time)}${s.minutes !== 60 ? ` (${s.minutes} min)` : ''}`).join('\n');
+    ctx.undo.correction = 'Your weekly classes were NOT changed: they stay as they were.';
+    ctx.undo.title = `${student.name}'s new weekly classes`;
+    sentStudent = await U.heldSend(ctx, student.studentGroupId, `السلام عليكم / Assalamu Alaikum 🌙\n\n📅 *Your weekly classes have changed*\n👩‍🏫 *Teacher:* ${teacher.name}\n\n❌ *Before:*\n${replaced.oldFamily}\n\n✅ *From now on* (${tz.replace(/_/g, ' ')} time):\n${lines}\n⏭️ *First new class:* ${A.fmtTime(firstStart, tz)}\n\nYour dashboard shows the new times already.\n\n*Learn With Ayman Team*`);
+    sentTeacher = await U.heldSend(ctx, teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n📅 *Weekly classes changed*\n👤 *Student:* ${student.name}\n\n❌ *Before:*\n${replaced.oldCairo}\n\n✅ *From now on:*\n${cairoList}\n\nThey are on your dashboard now.\n\n*Learn With Ayman Admin Team*`);
+  } else {
+    sentStudent = req.body.sendWelcome !== false ? await U.heldSend(ctx, student.studentGroupId, await welcomeMessage(student, teacher, slots, tz, firstStart)) : null;
+    sentTeacher = await U.heldSend(ctx, teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n📅 *New weekly classes*\n👤 *Student:* ${student.name}\n${cairoList}${student.classroomLink ? `\n📚 *Classroom:* ${student.classroomLink}` : ''}\n\nThey are on your dashboard now.\n\n*Learn With Ayman Admin Team*`);
+  }
   const act = await U.saveAction(ctx);
   res.status(200).json({
-    message: `📅 ${created.length} weekly class(es) created for ${student.name} with ${teacher.name}; first class ${A.fmtTime(firstStart, tz)} (${tz}).${sentStudent === null ? ' No welcome message (unticked).' : sentStudent ? ' Welcome message will go to the student group.' : ' Welcome NOT sent (no group link).'}${sentTeacher ? ' Teacher will be told.' : ''}${!teacher.zoomLink ? ' ⚠️ The teacher has no Zoom room saved: add it in Manage Users, then in the classes.' : ''}${!student.classroomLink ? ' ⚠️ No Classroom link saved for the student.' : ''}${undoNote(act)}`,
+    message: `📅 ${created.length} weekly class(es) created for ${student.name} with ${teacher.name}; first class ${A.fmtTime(firstStart, tz)} (${tz}).${replaced && replaced.ended.length ? ` ${replaced.ended.length} old weekly class(es) with ${teacher.name} stop before it; the family gets the old and new times.` : sentStudent === null ? ' No welcome message (unticked).' : sentStudent ? ' Welcome message will go to the student group.' : ' Welcome NOT sent (no group link).'}${sentTeacher ? ' Teacher will be told.' : ''}${!teacher.zoomLink ? ' ⚠️ The teacher has no Zoom room saved: add it in Manage Users, then in the classes.' : ''}${!student.classroomLink ? ' ⚠️ No Classroom link saved for the student.' : ''}${undoNote(act)}`,
     actionId: act.actionId
   });
 });

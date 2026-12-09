@@ -56,7 +56,12 @@ const enrollLead = async (req, res) => {
     const teacherId = String(req.body.teacherId || '');
     const teacher = mongoose.Types.ObjectId.isValid(teacherId) ? await User.findById(teacherId) : null;
     if (!teacher || teacher.role !== 'teacher' || !(teacher.teacherGroupId || '').trim()) return refuse(400, 'Choose a teacher who has a WhatsApp group link saved.');
-    if (!Array.isArray(req.body.slots) || !req.body.slots.length || req.body.slots.length > 7) return refuse(400, 'Add 1 to 7 weekly classes.');
+    // 📅 Item 21 (9 Dec): mode 'link' = the family chooses the times themselves (a sign-in link); no slots here
+    const L = require('./scheduleLinkController');
+    const byLink = req.body.mode === 'link';
+    const linkSettings = byLink ? L.readLinkSettings(req.body, lead.timezone) : null;
+    if (byLink && linkSettings.error) return refuse(400, linkSettings.error);
+    if (!byLink && (!Array.isArray(req.body.slots) || !req.body.slots.length || req.body.slots.length > 7)) return refuse(400, 'Add 1 to 7 weekly classes.');
 
     // The account: the existing student picked in the box, or a new one (Item 18)
     let student = null;
@@ -89,6 +94,17 @@ const enrollLead = async (req, res) => {
         timezone: lead.timezone || 'Africa/Cairo'
       });
       madeNow = true;
+    }
+
+    if (byLink) { // 📅 Item 21: send the "choose your weekly times" link; the card turns Enrolled on Confirm
+      const out = await L.createAndSendLink({ student, teacher, ...linkSettings, lead, by: req.user ? req.user._id : null });
+      if (req.body.timeZone && student.timezone !== linkSettings.timeZone) { student.timezone = linkSettings.timeZone; await student.save(); }
+      console.log(`🎓 Enrollments: schedule link sent to ${lead.fullName} (${student.name}).`);
+      return res.status(201).json({
+        message: `📅 ${madeNow ? 'Student account made (shared student password). ' : ''}${notes.join(' ')} The "choose your weekly times" link ${out.sent ? 'was sent to the family group' : 'was made, but the WhatsApp message could NOT be sent: copy the link and send it yourself'}: ${linkSettings.perWeek} weekly class(es) of ${linkSettings.minutes} min with ${teacher.name}, for ${L.LINK_DAYS} days. You get a WhatsApp alert when they choose; then press Confirm (Enrollments → 📅 Schedule links) and the card turns Enrolled.`.replace(/\s+/g, ' ').trim(),
+        studentId: String(student._id),
+        url: out.url
+      });
     }
 
     // The weekly classes: exactly "Set up weekly classes"
