@@ -73,5 +73,6 @@ router.get('/leads/trial-teachers', protect, admin, listTrialTeachers);
 router.post('/leads/:id/book-trial', protect, admin, bookAgreedTrial);
 // 🎓 7 Dec (Item 17): after the trial, enroll the family: student account + weekly classes, then Enrolled
 router.post('/leads/:id/enroll', protect, admin, require('../controllers/enrollController').enrollLead);
+router.get('/teacher-hours', protect, admin, require('../controllers/teacherHoursController').getTeacherHours); // 🗓️ Item 16: week view (read only)
 
 module.exports = router;
