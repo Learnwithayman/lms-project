@@ -3,7 +3,8 @@ const mongoose = require('mongoose');
 const leadSchema = mongoose.Schema(
   {
     fullName: { type: String, required: true },
-    email: { type: String, required: true },
+    email: { type: String, default: '', required: function () { return !this.fromTrialLink; } }, // 🎁 Item 23: a card made by a trial link may have none
+    fromTrialLink: { type: Boolean, default: false }, // 🎁 Item 23 (11 Dec): made by 🎁 Trial link in Enrollments
     whatsappNumber: { type: String, required: true },
     studentAge: { type: String, default: '' },
     preferredSubjects: { type: [String], default: [] },

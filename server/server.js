@@ -77,6 +77,7 @@ app.use('/api/progress', require('./routes/progressRoutes')); // Progress Hub Sp
 app.use('/api/student', require('./routes/studentRoutes')); 
 app.use('/api/groups', require('./routes/groupRoutes')); // 👥 Step 13: group courses
 app.use('/api/schedule-links', require('./routes/scheduleLinkRoutes')); // 📅 Item 21: "choose your weekly times" links
+app.use('/api/trial-links', require('./routes/trialLinkRoutes')); // 🎁 Item 23: free trial links
 app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)
 
 // 🚀 FIXED: Added '0.0.0.0' to explicitly open the port for Render!

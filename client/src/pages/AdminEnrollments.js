@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
+import TrialLinkBox from '../components/TrialLinkBox'; // 🎁 Item 23
 
 // 📝 ENROLLMENTS (3 Dec 2026): every family who filled in the free-trial form on the website.
 // Until now a submission could not be read anywhere: the email was saved and then invisible,
@@ -114,6 +115,7 @@ function AdminEnrollments() {
   const [en, setEn] = useState(null);
   // 🎓 7 Dec (Item 18): the student accounts, for "Student account" (read once, the first time the box opens)
   const [students, setStudents] = useState(null);
+  const [trialLinkFor, setTrialLinkFor] = useState(''); // 🎁 Item 23: 'new' = the box at the top, or a card's id
   const [linksReload, setLinksReload] = useState(0); // 📅 Item 21: reload the links panel after a link is sent
 
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
@@ -326,6 +328,7 @@ function AdminEnrollments() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
         <h1 style={{ margin: 0, color: '#2d3436' }}>📝 Enrollments</h1>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button onClick={() => setTrialLinkFor(trialLinkFor === 'new' ? '' : 'new')} style={btn('#00b894')}>🎁 Make a trial link</button>
           <button onClick={loadAll} style={btn('#3498db')}>🔄 Refresh</button>
           <button onClick={() => navigate('/admin')} style={btn('#636e72')}>⬅ Back to dashboard</button>
         </div>
@@ -335,6 +338,9 @@ function AdminEnrollments() {
         Changing a status or deleting a submission here sends nothing and does not touch Google Calendar.
         Only <b>📅 Book the trial</b> does: it puts the class on the calendar and sends the usual WhatsApp messages.
       </p>
+
+      {/* 🎁 Item 23 (11 Dec): a free-trial link for a family with no card yet */}
+      {trialLinkFor === 'new' && <TrialLinkBox onClose={() => { setTrialLinkFor(''); loadAll(); }} />}
 
       {/* 📅 Item 21 (9 Dec): the "choose your weekly times" links: who chose (→ Confirm), who has not yet */}
       <ScheduleLinksPanel reloadKey={linksReload} onChanged={loadAll} />
@@ -470,11 +476,16 @@ function AdminEnrollments() {
               {!l.trialBooked && bookingFor !== l._id && (
                 <button onClick={() => openBooking(l)} disabled={busyId === l._id} style={btn('#0984e3')}>📅 Book the trial</button>
               )}
+              {trialLinkFor !== l._id && (
+                <button onClick={() => setTrialLinkFor(l._id)} disabled={busyId === l._id} style={btn('#00b894')}>🎁 Trial link</button>
+              )}
               {!l.enrolledStudentId && enrollFor !== l._id && (
                 <button onClick={() => openEnroll(l)} disabled={busyId === l._id} style={btn('#6c5ce7')}>🎓 Enroll</button>
               )}
               {l.enrolledStudentId && <span style={{ fontSize: '13px', color: '#00b894', fontWeight: 'bold', alignSelf: 'center' }}>🎓 Enrolled{l.enrolledAt ? ` on ${new Date(l.enrolledAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}` : ''}</span>}
             </div>
+
+            {trialLinkFor === l._id && <TrialLinkBox lead={l} onClose={() => { setTrialLinkFor(''); loadAll(); }} />}
 
             {bookingFor === l._id && (() => {
               // 🗓️ 6 Dec: the booking box. The Cairo time is shown before anything is booked.
