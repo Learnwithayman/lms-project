@@ -65,7 +65,7 @@ const label = { display: 'block', fontSize: '12px', fontWeight: 'bold', color: '
 const btn = (bg, color = 'white') => ({ padding: '8px 14px', backgroundColor: bg, color, border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' });
 
 // The colour of the status pill, so the list can be read at a glance.
-const STATUS_COLOUR = { 'New Request': '#e17055', 'Trial Scheduled': '#0984e3', Enrolled: '#00b894' };
+const STATUS_COLOUR = { 'New Request': '#e17055', 'Trial Scheduled': '#0984e3', 'Trial Done': '#6c5ce7', Enrolled: '#00b894' }; // 🎁 Item 22: Trial Done
 const KIND_WORDS = { 'one-to-one': '👤 One to one', group: '👥 Group class', 'not sure': '❔ Not sure yet (asked us to advise)' };
 
 // When it arrived, in the admin's own clock.
@@ -97,8 +97,8 @@ const Fact = ({ title, children }) => (
 function AdminEnrollments() {
   const navigate = useNavigate();
   const [leads, setLeads] = useState([]);
-  const [counts, setCounts] = useState({ total: 0, 'New Request': 0, 'Trial Scheduled': 0, Enrolled: 0 });
-  const [statuses, setStatuses] = useState(['New Request', 'Trial Scheduled', 'Enrolled']);
+  const [counts, setCounts] = useState({ total: 0, 'New Request': 0, 'Trial Scheduled': 0, 'Trial Done': 0, Enrolled: 0 });
+  const [statuses, setStatuses] = useState(['New Request', 'Trial Scheduled', 'Trial Done', 'Enrolled']);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -343,6 +343,7 @@ function AdminEnrollments() {
         <CountBox title="All submissions" value={counts.total} colour="#636e72" />
         <CountBox title="New Request" value={counts['New Request']} colour={STATUS_COLOUR['New Request']} />
         <CountBox title="Trial Scheduled" value={counts['Trial Scheduled']} colour={STATUS_COLOUR['Trial Scheduled']} />
+        <CountBox title="Trial Done" value={counts['Trial Done']} colour={STATUS_COLOUR['Trial Done']} />
         <CountBox title="Enrolled" value={counts.Enrolled} colour={STATUS_COLOUR.Enrolled} />
       </div>
 

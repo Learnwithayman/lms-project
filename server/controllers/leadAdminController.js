@@ -14,7 +14,7 @@ const Lead = require('../models/Lead');
 // The public leadController.js is deliberately not touched by any of this.
 
 // The only statuses the page offers. Anything else is refused, so a typo cannot invent a status.
-const ALLOWED_STATUS = ['New Request', 'Trial Scheduled', 'Enrolled'];
+const ALLOWED_STATUS = ['New Request', 'Trial Scheduled', 'Trial Done', 'Enrolled']; // 🎁 Item 22: Trial Done = the teacher ended the trial
 
 // @route GET /api/admin/leads — every submission, newest first
 const getLeads = asyncHandler(async (req, res) => {
@@ -24,7 +24,7 @@ const getLeads = asyncHandler(async (req, res) => {
     .lean();
 
   // The counts for the four boxes at the top of the page.
-  const counts = { total: leads.length, 'New Request': 0, 'Trial Scheduled': 0, Enrolled: 0 };
+  const counts = { total: leads.length, 'New Request': 0, 'Trial Scheduled': 0, 'Trial Done': 0, Enrolled: 0 };
   leads.forEach((l) => {
     if (counts[l.status] !== undefined) counts[l.status] += 1;
   });

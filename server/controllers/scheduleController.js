@@ -10,6 +10,7 @@ const { findClassStudent } = require('../utils/classStudent'); // 👪 22 Nov: n
 const { joinLinkFor } = require('../utils/zoomInfo'); // 🎥 7 Dec: the teacher's saved room when a class has no link
 const groupCtl = () => require('./groupController'); // 👥 Step 13: group courses (loaded when used: availability.js loads this file)
 const mongoose = require('mongoose');
+const ADMIN_GROUP_TARGET = process.env.ADMIN_WHATSAPP_NUMBER || 'https://chat.whatsapp.com/BYFE1IPRs2KGJNhGaxvpJd'; // 🎁 Item 22: free trial reports
 const path = require('path');
 const fs = require('fs');
 
@@ -172,17 +173,9 @@ const endClass = async (req, res) => {
     } 
 
     const subjectToSearch = session ? session.subject : (title || studentName);
-    const codes = await extractGroupCodes(subjectToSearch);
-
-    let messageText = `🎓 *Class Completed!*\n*Teacher:* ${teacher.name}\n*Student:* ${studentName || session?.student?.name || 'Student'}\n\n📝 *Class Notes:*\n${notes || 'No notes provided.'}\n\n📚 *Homework:*\nHomework has been assigned! Please check Google Classroom to view the requirements and upload the completed assignment:\n🔗 ${classroomLink || 'https://classroom.google.com'}`;
-
-    let targetPhone = codes.student || session?.student?.studentGroupId || session?.student?.whatsappGroupId || studentGroupId || whatsappGroupId || studentGroupName || studentName;
-
-    if (targetPhone) {
-      whatsappClient.sendMessage(targetPhone, messageText);
-    }
 
     // 🕒 Step 22 (23 Nov): the length comes from the Google Calendar event (end minus start), not from the browser
+    // (🎁 Item 22, 10 Dec: read BEFORE any message, because the description also says whether this is a free trial)
     let calendarMinutes = null;
     let calendarDescription = '';
     if (classId && !mongoose.Types.ObjectId.isValid(classId)) {
@@ -196,6 +189,42 @@ const endClass = async (req, res) => {
         console.error('End class: could not read the calendar event, using the browser length:', err.message);
       }
     }
+
+    // 🎁 Item 22 (10 Dec): a FREE TRIAL → the trial report goes to the ADMIN GROUP ONLY (Ayman edits it, then sends it
+    // to the parent himself). Before this, a trial had no family group in its description, so the notes fell back to
+    // the TEACHER group.
+    const TR = require('../utils/trialReport');
+    const isTrial = TR.isTrialClass(calendarDescription, subjectToSearch);
+    let savedNotes = notes;
+    if (isTrial) {
+      const trialInfo = require('../utils/trialReminder').parseTrial(calendarDescription) || {};
+      const answers = TR.cleanAnswers(req.body.trial);
+      const hasAnswers = Object.values(answers).some((v) => v);
+      const body = hasAnswers ? TR.reportBody(answers) : `📝 *Notes:*\n${notes || 'No notes provided.'}`;
+      savedNotes = hasAnswers ? body : notes;
+      const child = trialInfo.name || String(subjectToSearch || '').replace(/^\s*🎁\s*Free trial\s*:?\s*/i, '') || studentName;
+      whatsappClient.sendMessage(ADMIN_GROUP_TARGET, TR.adminMessage({ child, teacherName: teacher.name, parentPhone: trialInfo.phone, body }));
+      const leadId = TR.leadIdOf(calendarDescription);
+      if (leadId) {
+        try {
+          const Lead = require('../models/Lead');
+          const lead = await Lead.findById(leadId);
+          if (lead && lead.status !== 'Enrolled') { lead.status = 'Trial Done'; await lead.save(); }
+        } catch (err) {
+          console.error('🎁 End class: could not mark the lead Trial Done:', err.message);
+        }
+      }
+    } else {
+      const codes = await extractGroupCodes(subjectToSearch);
+
+      let messageText = `🎓 *Class Completed!*\n*Teacher:* ${teacher.name}\n*Student:* ${studentName || session?.student?.name || 'Student'}\n\n📝 *Class Notes:*\n${notes || 'No notes provided.'}\n\n📚 *Homework:*\nHomework has been assigned! Please check Google Classroom to view the requirements and upload the completed assignment:\n🔗 ${classroomLink || 'https://classroom.google.com'}`;
+
+      let targetPhone = codes.student || session?.student?.studentGroupId || session?.student?.whatsappGroupId || studentGroupId || whatsappGroupId || studentGroupName || studentName;
+
+      if (targetPhone) {
+        whatsappClient.sendMessage(targetPhone, messageText);
+      }
+    }
     const finalDuration = calendarMinutes || (durationMinutes ? Number(durationMinutes) : 60);
     const finalStudentGroup = studentGroupName || studentName || title || 'Student';
     // 👥 Step 13: a group class is never a personal class (no student, attendance per member)
@@ -204,7 +233,7 @@ const endClass = async (req, res) => {
 
     if (session) {
       session.status = 'completed';
-      session.notes = notes;
+      session.notes = savedNotes;
       session.durationMinutes = finalDuration;
       if (!session.studentGroupName || session.studentGroupName.trim() === '') {
           session.studentGroupName = finalStudentGroup;
@@ -220,7 +249,7 @@ const endClass = async (req, res) => {
         startTime: new Date(),
         durationMinutes: finalDuration,
         status: 'completed',
-        notes: notes,
+        notes: savedNotes,
         teacherGroupName: teacherGroupName || '', 
         studentGroupName: finalStudentGroup  
       });
@@ -772,6 +801,13 @@ const resendNotes = async (req, res) => {
     const session = await ClassSession.findById(classId).populate('teacher', 'name').populate('student', 'name studentGroupId whatsappGroupId');
     
     if (!session) return res.status(404).json({ message: 'Class not found' });
+    // 🎁 Item 22 (10 Dec): a free trial's report is resent to the ADMIN GROUP only, like when it was ended
+    const TR = require('../utils/trialReport');
+    if (TR.isTrialClass('', session.subject)) {
+      const child = String(session.subject || '').replace(/^\s*🎁\s*Free trial\s*:?\s*/i, '') || session.studentGroupName;
+      whatsappClient.sendMessage(ADMIN_GROUP_TARGET, TR.adminMessage({ child, teacherName: session.teacher?.name, body: session.notes || 'No notes provided.', resent: true }));
+      return res.status(200).json({ message: 'Free trial report sent to the admin group.' });
+    }
     const codes = await extractGroupCodes(session.subject);
     let targetPhone = codes.student || session.student?.studentGroupId || session.student?.whatsappGroupId || session.studentGroupName || 'Student';
 

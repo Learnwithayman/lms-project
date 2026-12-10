@@ -74,6 +74,9 @@ function Dashboard() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentClassId, setCurrentClassId] = useState(null);
   const [notes, setNotes] = useState('');
+  // 🎁 Item 22 (10 Dec): a free trial's End Class form asks the trial questions (the report goes to the admin group only)
+  const emptyTrial = { level: '', canDo: '', strengths: '', workOn: '', syllabus: '', roadmap: '', howClasses: '', perWeek: '', minutes: '', extra: '' };
+  const [trialAns, setTrialAns] = useState(emptyTrial);
   const [classroomChecked, setClassroomChecked] = useState(false);
   const [planOthers, setPlanOthers] = useState({}); // 🧩 Step 28: other teachers' parts per subject (read-only)
   const [alsoStudies, setAlsoStudies] = useState({}); // 🧩 Step 28b: subjects studied with ANOTHER teacher (count for the max score only)
@@ -499,6 +502,14 @@ function Dashboard() {
   };
 
   const handleEndClass = async () => {
+    // 🎁 Item 22: a free trial needs the trial questions answered (the last one is optional)
+    const trialClass = classes.find(c => (c.id === currentClassId || c._id === currentClassId));
+    const isTrialEnd = /^\s*🎁\s*Free trial/i.test(trialClass?.title || '');
+    if (isTrialEnd) {
+      const missing = [['level', 'Level today'], ['strengths', 'Strengths'], ['workOn', 'What to work on'], ['syllabus', 'Syllabus / book'], ['roadmap', 'Roadmap'], ['howClasses', 'How the classes will work'], ['perWeek', 'Classes a week'], ['minutes', 'Class length']]
+        .filter(([k]) => !String(trialAns[k] || '').trim()).map(([, label]) => label);
+      if (missing.length) return alert(`Please answer the trial questions first:\n• ${missing.join('\n• ')}`);
+    }
     if (!classroomChecked) return alert("Please upload the homework and check the confirmation box first!");
     setIsSubmitting(true);
 
@@ -527,11 +538,13 @@ function Dashboard() {
         durationMinutes: dynamicDuration,
         // 👥 Step 13: group class → who attended + the recording link
         groupAttendance: targetClass?.group ? (targetClass.group.members || []).map((m) => ({ studentId: m.studentId, present: groupPresence[m.studentId] !== false })) : undefined,
-        recordingLink: targetClass?.group ? recordingLink.trim() : undefined
+        recordingLink: targetClass?.group ? recordingLink.trim() : undefined,
+        trial: isTrialEnd ? trialAns : undefined // 🎁 Item 22
       }, config);
 
       setIsModalOpen(false);
       setNotes('');
+      setTrialAns(emptyTrial);
       setClassroomChecked(false);
       setGroupPresence({});
       setRecordingLink('');
@@ -1692,11 +1705,59 @@ function Dashboard() {
       {/* END CLASS MODAL */}
       {isModalOpen && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '15px', width: '450px', color: '#2d3436' }}>
+          <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '15px', width: '450px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto', boxSizing: 'border-box', color: '#2d3436' }}>
             <h2 style={{ margin: '0 0 20px 0' }}>🛑 End Class</h2>
-            
+
+            {/^\s*🎁\s*Free trial/i.test(selectedClass?.title || '') ? (
+              /* 🎁 Item 22 (10 Dec): the free trial questions. The report goes to the admin team only (they check it, then send it to the parent). */
+              <div style={{ background: '#f5f3ff', border: '1px solid #d6cffd', borderRadius: '10px', padding: '14px' }}>
+                <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>🎁 Free trial report</div>
+                <div style={{ fontSize: '12px', color: '#636e72', marginBottom: '10px' }}>Goes to the admin team first; they send it to the parent. Write it for the parent.</div>
+                {(() => {
+                  const fieldStyle = { width: '100%', margin: '4px 0 10px 0', padding: '8px', boxSizing: 'border-box', borderRadius: '6px', border: '1px solid #dfe6e9', fontFamily: 'inherit', fontSize: '14px' };
+                  const lab = (t) => <label style={{ fontWeight: 'bold', fontSize: '13px' }}>{t}</label>;
+                  const area = (k, ph, rows = 2) => <textarea value={trialAns[k]} onChange={(e) => setTrialAns({ ...trialAns, [k]: e.target.value })} placeholder={ph} rows={rows} style={{ ...fieldStyle, resize: 'vertical' }} />;
+                  return (
+                    <>
+                      {lab('1. Level today *')}
+                      <select value={trialAns.level} onChange={(e) => setTrialAns({ ...trialAns, level: e.target.value })} style={fieldStyle}>
+                        <option value="">Choose...</option>
+                        {['Beginner', 'Elementary', 'Intermediate', 'Advanced'].map((l) => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                      {area('canDo', 'What can they already do? e.g. knows the letters, reads short words (optional)')}
+                      {lab('2. Strengths *')}
+                      {area('strengths', 'e.g. good pronunciation, focused, quick to learn')}
+                      {lab('3. What to work on *')}
+                      {area('workOn', 'e.g. joining letters, long vowels, confidence')}
+                      {lab('4. Syllabus / book we will use *')}
+                      <input type="text" value={trialAns.syllabus} onChange={(e) => setTrialAns({ ...trialAns, syllabus: e.target.value })} placeholder="e.g. Noorani Qaida, then Juz Amma" style={fieldStyle} />
+                      {lab('5. Roadmap: goals for the first 3 months *')}
+                      {area('roadmap', 'Month 1: ... Month 2: ... Month 3: ...', 3)}
+                      {lab('6. How the classes will work *')}
+                      {area('howClasses', 'e.g. each class: review, new lesson, reading practice; homework on Google Classroom', 3)}
+                      {lab('7. Recommended *')}
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <select value={trialAns.perWeek} onChange={(e) => setTrialAns({ ...trialAns, perWeek: e.target.value })} style={fieldStyle}>
+                          <option value="">Classes a week...</option>
+                          {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} a week</option>)}
+                        </select>
+                        <select value={trialAns.minutes} onChange={(e) => setTrialAns({ ...trialAns, minutes: e.target.value })} style={fieldStyle}>
+                          <option value="">Length...</option>
+                          {[30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m} min</option>)}
+                        </select>
+                      </div>
+                      {lab('8. Anything else for the parent (optional)')}
+                      {area('extra', 'Anything the parent would like to know')}
+                    </>
+                  );
+                })()}
+              </div>
+            ) : (
+            <>
             <label style={{ fontWeight: 'bold' }}>Class Notes:</label>
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Write a brief summary of today's class..." style={{ width: '100%', height: '80px', margin: '10px 0', padding: '10px', boxSizing: 'border-box', borderRadius: '8px', border: '1px solid #dfe6e9', resize: 'vertical', fontFamily: 'inherit' }} />
+            </>
+            )}
 
             {/* 👥 STEP 13: group class → tick who attended + the recording link */}
             {selectedClass?.group && (
