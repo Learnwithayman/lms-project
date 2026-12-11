@@ -38,8 +38,9 @@ const studentWelcomeMessage = (user) => {
 // Students still paused whose return date has arrived and who haven't had this message yet
 const dueStudents = async (sentField, timeZone) => {
   const today = todayIn(timeZone);
-  const paused = await User.find({ 'pause.kind': { $in: ['full', 'away'] }, 'pause.returnDate': { $exists: true } });
-  return paused.filter((u) => !u.pause[sentField] && dayOf(u.pause.returnDate) <= today);
+  // 🐛 Item 25 (12 Dec): a pause with no return date stores returnDate null; $exists let it through and null reads as 1 Jan 1970
+  const paused = await User.find({ 'pause.kind': { $in: ['full', 'away'] }, 'pause.returnDate': { $ne: null } });
+  return paused.filter((u) => !u.pause[sentField] && u.pause.returnDate && u.pause.returnPrecision !== 'none' && dayOf(u.pause.returnDate) <= today);
 };
 
 const runAdminReturnAlerts = async () => {
@@ -74,7 +75,32 @@ const runStudentWelcomes = async () => {
   }
 };
 
-cron.schedule('0 10 * * *', runAdminReturnAlerts, { timezone: 'Africa/Cairo' });
+// ==========================================
+// ⏸️ ITEM 24 (12 Dec): FOLLOW UP A FULL PAUSE AFTER 1 MONTH
+// ==========================================
+// 1 month (30 days) after a Full pause started, if the student is still paused, the ADMIN group is asked to follow up.
+// Once per pause (pause.monthAlertSentAt). Students already paused for longer count too. The student is NOT messaged.
+const MONTH_DAYS = 30;
+
+const adminPausedMonthMessage = (user) => `السلام عليكم / Assalamu Alaikum 🌿\n\n⏸️ *Paused for 1 month*\n👤 *Student:* ${user.name}\n\nPlease follow up: ask how they are, share our updates, and see if they want to come back.`;
+
+const runPausedMonthAlerts = async () => {
+  try {
+    const cutoff = new Date(Date.now() - MONTH_DAYS * 24 * 60 * 60 * 1000);
+    const due = (await User.find({ 'pause.kind': 'full' }))
+      .filter((u) => !u.pause.monthAlertSentAt && u.pause.startedAt && new Date(u.pause.startedAt) <= cutoff);
+    for (const user of due) {
+      await sendMessage(ADMIN_GROUP_TARGET, adminPausedMonthMessage(user));
+      user.pause.monthAlertSentAt = new Date();
+      await user.save();
+    }
+    if (due.length) console.log(`⏸️ 1-month pause follow-ups sent: ${due.map((u) => u.name).join(', ')}`);
+  } catch (error) {
+    console.error('❌ Error sending the 1-month pause follow-ups:', error);
+  }
+};
+
+cron.schedule('0 10 * * *', async () => { await runAdminReturnAlerts(); await runPausedMonthAlerts(); }, { timezone: 'Africa/Cairo' }); // ⏸️ Item 24: the 1-month follow-up rides on the same 10:00 Cairo cron
 cron.schedule('0 10 * * *', runStudentWelcomes, { timezone: 'America/New_York' });
 
 // 📅 Item 15 (7 Dec): planned pauses start on their day (Cairo). Every hour, and once a minute after the server starts.
@@ -82,4 +108,4 @@ const runPlannedPauses = () => require('../controllers/pauseController').startPl
 cron.schedule('5 * * * *', runPlannedPauses, { timezone: 'Africa/Cairo' });
 setTimeout(runPlannedPauses, 60 * 1000);
 
-module.exports = { runAdminReturnAlerts, runStudentWelcomes, adminReturnMessage, studentWelcomeMessage };
+module.exports = { runAdminReturnAlerts, runStudentWelcomes, adminReturnMessage, studentWelcomeMessage, runPausedMonthAlerts, adminPausedMonthMessage }; // ⏸️ Item 24

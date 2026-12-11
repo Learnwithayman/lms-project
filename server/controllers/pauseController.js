@@ -8,7 +8,8 @@ const U = require('../utils/adminUndo'); // ↩️ Step 31: "Remove classes" can
 // ⏸️ STUDENT PAUSE (Step 3)
 // ==========================================
 // Full pause: status → 'paused', cycle saved (classes used / total / days left) to resume on return.
-//             Future classes are removed ONLY when the admin presses the confirm button.
+//             Future classes come off the calendar by themselves when the pause STARTS (⏸️ Item 24, 12 Dec);
+//             the Show / Remove buttons stay as the admin's backup.
 // Away:       status stays 'active'; all reminders for the student's classes are muted (cronJobs.js).
 // Reactivate: admin only (never automatic). Full pause resumes the saved cycle from today.
 
@@ -152,7 +153,9 @@ const setPause = async (req, res) => {
         const told = await tellAwayTeachers(user, true);
         return res.status(200).json({ message: `Return updated: ${until}. ${told.length ? `Teachers told: ${told.join(', ')}.` : 'No upcoming classes, so no teacher was messaged.'}`, user });
       }
-      return res.status(200).json({ message: `Return updated: ${until}. If the pause is longer now, press "Show future classes to remove" to remove the extra classes; the teachers and the student group are told then.`, user });
+      // ⏸️ Item 24 (12 Dec): pressing Save again on a Full pause also removes any classes still left
+      const again = await autoRemoveClasses(user, req);
+      return res.status(200).json({ message: `Return updated: ${until}.${again.text}`, user });
     }
 
     // 📅 Item 15: a planned pause of the other kind must be cancelled first
@@ -191,7 +194,7 @@ const setPause = async (req, res) => {
       }
       return res.status(200).json({
         message: `📅 ${kind === 'full' ? 'Full pause' : 'Away'} planned from ${fmtDay(user.plannedPause.startDate)} (return: ${until}). Nothing changes until then; it starts by itself that day.${awayNote}` +
-          (kind === 'full' ? ' You can remove the classes from that day now ("Show future classes to remove").' : ' You can move the classes of that time to the makeup bank now.'),
+          (kind === 'full' ? ' ⏸️ Item 24: the classes come off the calendar by themselves on that day (teacher(s) + student group told then); you can also remove them now ("Show future classes to remove").' : ' You can move the classes of that time to the makeup bank now.'),
         user
       });
     }
@@ -207,9 +210,11 @@ const setPause = async (req, res) => {
       if (told.length) await user.save();
       awayNote = told.length ? ` Teachers told: ${told.join(', ')}.` : ' No upcoming classes, so no teacher was messaged.';
     }
+    // ⏸️ Item 24 (12 Dec): a Full pause starting today takes the future classes off the calendar now
+    const fullNote = kind === 'full' ? (await autoRemoveClasses(user, req)).text : '';
     res.status(200).json({
       message: kind === 'full'
-        ? `⏸️ Full pause saved (return: ${until}). Cycle saved: ${pause.savedClassesUsed}/${pause.savedTotalClasses} classes used, ${pause.savedDaysLeft} days left. Next: remove the future classes; the teachers and the student group are told then.`
+        ? `⏸️ Full pause saved (return: ${until}). Cycle saved: ${pause.savedClassesUsed}/${pause.savedTotalClasses} classes used, ${pause.savedDaysLeft} days left.${fullNote}`
         : `🧳 Away saved (return: ${until}). All reminders for this student are muted.${awayNote}`,
       user
     });
@@ -290,7 +295,75 @@ const getPauseClasses = async (req, res) => {
   }
 };
 
-// @desc    Remove the confirmed future classes from Google Calendar
+// ==========================================
+// ⏸️ ITEM 24 (12 Dec): THE WORK OF "REMOVE CLASSES", USED BY THE BUTTON AND BY THE PAUSE ITSELF
+// ==========================================
+// Takes the chosen classes off Google Calendar (weekly series stopped, classes shared with another student kept),
+// tells each teacher + the student group (held 1 minute) and saves the counts on the pause. 10-minute undo.
+// req = the admin's request (null when a cron starts the pause: then the action has no admin name).
+const doRemoveClasses = async (user, eventIds, req) => {
+  // Safety: only classes that still belong to this student (never a class shared with another student)
+  const future = await findFutureClasses(user, { all: true });
+  const byId = new Map(future.map((c) => [c.id, c]));
+  let removed = 0;
+  const failed = [];
+  const keptShared = [];
+  const removedClasses = []; // ⏸️ Step 30: to tell their teachers
+  const chosen = eventIds.map((id) => byId.get(id)).filter(Boolean);
+  eventIds.filter((id) => !byId.has(id)).forEach((id) => failed.push(id));
+  // 28 Nov: weekly series are stopped from now on (so no class comes back later), single classes are deleted
+  const ctx = U.newAction(req, 'pause-remove', { student: user }); // ↩️ Step 31
+  ctx.undo = { studentId: user._id, series: [], singles: [], count: 0, title: 'paused classes', correction: '✅ The classes continue as before; nothing is paused.', firstTell: !pauseOf(user).teachersToldAt };
+  const P = pauseOf(user); // 📅 Item 15: the running pause, or the planned one
+  const from = listFrom(user);
+  const series = new Set(chosen.filter((c) => !c.shared && c.seriesId).map((c) => c.seriesId));
+  for (const s of series) {
+    try { const before = await endSeriesNow(s, from); if (before) ctx.undo.series.push(before); } catch (err) { console.error(`Pause: could not stop series ${s}:`, err.message); }
+  }
+  for (const c of chosen) {
+    if (c.shared) { keptShared.push(c); continue; }
+    try {
+      await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: c.id });
+      ctx.undo.singles.push({ id: c.id, recurringEventId: c.seriesId, body: c.body }); // deleted on its own: put back on undo
+    } catch (err) {
+      const code = err && (err.code || (err.response && err.response.status));
+      if (code !== 404 && code !== 410) { // 404 / 410 = already gone with its stopped series
+        console.error(`Pause: could not delete event ${c.id}:`, err.message);
+        failed.push(c.id);
+        continue;
+      }
+    }
+    removed++;
+    removedClasses.push(c);
+  }
+
+  P.classesRemovedAt = new Date();
+  P.classesRemovedCount = (P.classesRemovedCount || 0) + removed;
+
+  // ⏸️ Step 30: tell each teacher whose classes were removed + the student group (once; a later removal = "extended")
+  let note = '';
+  if (removedClasses.length) {
+    const extended = !!P.teachersToldAt;
+    const until = untilText(P);
+    const first = removedClasses.reduce((a, c) => (new Date(c.startTime) < new Date(a.startTime) ? c : a)).startTime;
+    const told = [];
+    for (const { teacher, first: tFirst } of await teachersOfClasses(removedClasses)) {
+      if (await U.heldSend(ctx, teacher.teacherGroupId, teacherPausedMessage(user.name, cairoDay(tFirst), until, extended))) told.push(teacher.name);
+    }
+    const studentTold = await U.heldSend(ctx, user.studentGroupId, studentPausedMessage(user.name, cairoDay(first), until, extended));
+    if (told.length) P.teachersToldAt = new Date();
+    if (studentTold) P.studentToldAt = new Date();
+    note = ` Teachers told: ${told.length ? told.join(', ') : 'none (no teacher found for these classes)'}. Student group: ${studentTold ? 'told' : 'NOT told (no group link saved)'}.`;
+  }
+  await user.save();
+  const sharedNote = keptShared.length ? ` Kept ${keptShared.length} shared class(es) (they also belong to another student): ${[...new Set(keptShared.map((c) => c.title))].join(', ')}.` : '';
+  ctx.undo.count = removed;
+  ctx.label = `Removed ${removed} class(es) of ${user.name} for the pause`;
+  const act = removed ? await U.saveAction(ctx) : { actionId: null };
+  return { removed, failed, keptShared, seriesStopped: series.size, note, sharedNote, actionId: act.actionId };
+};
+
+// @desc    Remove the confirmed future classes from Google Calendar (the admin's backup buttons)
 // @route   POST /api/users/:id/pause/remove-classes   body: { eventIds: [...] }
 // @access  Admin
 const removePauseClasses = async (req, res) => {
@@ -302,69 +375,27 @@ const removePauseClasses = async (req, res) => {
     if (!user) return res.status(404).json({ message: 'Student not found' });
     if (pauseOf(user)?.kind !== 'full') return res.status(400).json({ message: 'Classes are only removed for a Full pause.' }); // 📅 Item 15: or a planned one
 
-    // Safety: only classes that still belong to this student (never a class shared with another student)
-    const future = await findFutureClasses(user, { all: true });
-    const byId = new Map(future.map((c) => [c.id, c]));
-    let removed = 0;
-    const failed = [];
-    const keptShared = [];
-    const removedClasses = []; // ⏸️ Step 30: to tell their teachers
-    const chosen = eventIds.map((id) => byId.get(id)).filter(Boolean);
-    eventIds.filter((id) => !byId.has(id)).forEach((id) => failed.push(id));
-    // 28 Nov: weekly series are stopped from now on (so no class comes back later), single classes are deleted
-    const ctx = U.newAction(req, 'pause-remove', { student: user }); // ↩️ Step 31
-    ctx.undo = { studentId: user._id, series: [], singles: [], count: 0, title: 'paused classes', correction: '✅ The classes continue as before; nothing is paused.', firstTell: !pauseOf(user).teachersToldAt };
-    const P = pauseOf(user); // 📅 Item 15: the running pause, or the planned one
-    const from = listFrom(user);
-    const series = new Set(chosen.filter((c) => !c.shared && c.seriesId).map((c) => c.seriesId));
-    for (const s of series) {
-      try { const before = await endSeriesNow(s, from); if (before) ctx.undo.series.push(before); } catch (err) { console.error(`Pause: could not stop series ${s}:`, err.message); }
-    }
-    for (const c of chosen) {
-      if (c.shared) { keptShared.push(c); continue; }
-      try {
-        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId: c.id });
-        ctx.undo.singles.push({ id: c.id, recurringEventId: c.seriesId, body: c.body }); // deleted on its own: put back on undo
-      } catch (err) {
-        const code = err && (err.code || (err.response && err.response.status));
-        if (code !== 404 && code !== 410) { // 404 / 410 = already gone with its stopped series
-          console.error(`Pause: could not delete event ${c.id}:`, err.message);
-          failed.push(c.id);
-          continue;
-        }
-      }
-      removed++;
-      removedClasses.push(c);
-    }
-
-    P.classesRemovedAt = new Date();
-    P.classesRemovedCount = (P.classesRemovedCount || 0) + removed;
-
-    // ⏸️ Step 30: tell each teacher whose classes were removed + the student group (once; a later removal = "extended")
-    let note = '';
-    if (removedClasses.length) {
-      const extended = !!P.teachersToldAt;
-      const until = untilText(P);
-      const first = removedClasses.reduce((a, c) => (new Date(c.startTime) < new Date(a.startTime) ? c : a)).startTime;
-      const told = [];
-      for (const { teacher, first: tFirst } of await teachersOfClasses(removedClasses)) {
-        if (await U.heldSend(ctx, teacher.teacherGroupId, teacherPausedMessage(user.name, cairoDay(tFirst), until, extended))) told.push(teacher.name);
-      }
-      const studentTold = await U.heldSend(ctx, user.studentGroupId, studentPausedMessage(user.name, cairoDay(first), until, extended));
-      if (told.length) P.teachersToldAt = new Date();
-      if (studentTold) P.studentToldAt = new Date();
-      note = ` Teachers told: ${told.length ? told.join(', ') : 'none (no teacher found for these classes)'}. Student group: ${studentTold ? 'told' : 'NOT told (no group link saved)'}.`;
-    }
-    await user.save();
-    const sharedNote = keptShared.length ? ` Kept ${keptShared.length} shared class(es) (they also belong to another student): ${[...new Set(keptShared.map((c) => c.title))].join(', ')}.` : '';
-    ctx.undo.count = removed;
-    ctx.label = `Removed ${removed} class(es) of ${user.name} for the pause`;
-    const act = removed ? await U.saveAction(ctx) : { actionId: null };
-    const undoNote = act.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '';
-    res.status(200).json({ message: `🗑️ Removed ${removed} class(es) from Google Calendar${series.size ? ` (${series.size} weekly series stopped)` : ''}.${failed.length ? ` ${failed.length} could not be removed.` : ''}${sharedNote}${note}${undoNote}`, removed, failed, user, actionId: act.actionId });
+    const r = await doRemoveClasses(user, eventIds, req);
+    const undoNote = r.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '';
+    res.status(200).json({ message: `🗑️ Removed ${r.removed} class(es) from Google Calendar${r.seriesStopped ? ` (${r.seriesStopped} weekly series stopped)` : ''}.${r.failed.length ? ` ${r.failed.length} could not be removed.` : ''}${r.sharedNote}${r.note}${undoNote}`, removed: r.removed, failed: r.failed, user, actionId: r.actionId });
   } catch (error) {
     console.error('Error removing pause classes:', error);
     res.status(500).json({ message: 'Server error while removing the classes.' });
+  }
+};
+
+// ⏸️ Item 24: when a Full pause STARTS, every future class comes off by itself — no button needed. If Google Calendar
+// does not answer, the pause is still saved and the admin is told; the old "Show / Remove" buttons stay as the backup.
+const autoRemoveClasses = async (user, req = null) => {
+  try {
+    const classes = await findFutureClasses(user, { all: true });
+    if (!classes.length) return { ok: true, removed: 0, text: ' No future classes were on the calendar.' };
+    const r = await doRemoveClasses(user, classes.map((c) => c.id), req);
+    const undoNote = r.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '';
+    return { ok: true, removed: r.removed, text: ` 🗑️ ${r.removed} class(es) removed from Google Calendar${r.seriesStopped ? ` (${r.seriesStopped} weekly series stopped)` : ''}.${r.failed.length ? ` ${r.failed.length} could not be removed.` : ''}${r.sharedNote}${r.note}${undoNote}` };
+  } catch (error) {
+    console.error(`⏸️ Item 24: could not remove the classes of ${user.name}:`, error.message);
+    return { ok: false, removed: 0, text: ' ⚠️ Google Calendar did not answer, so the classes were NOT removed. The pause IS saved: please remove them by hand with "Show future classes to remove".' };
   }
 };
 
@@ -513,7 +544,9 @@ const startPlannedPauses = async () => {
       const pause = startPauseNow(user, { kind: p.kind, ret: p.returnDate, precision: p.returnPrecision, carry: p });
       await user.save();
       started.push(user.name);
-      await send(ADMIN_GROUP_TARGET, `السلام عليكم\n\n${pause.kind === 'full' ? '⏸️ *Planned full pause started*' : '🧳 *Planned Away started*'}\n👤 *Student:* ${user.name}\n🔙 *Return:* ${untilText(pause) || 'not known yet'}${pause.kind === 'full' ? `\n💾 *Cycle saved:* ${pause.savedClassesUsed}/${pause.savedTotalClasses} classes used, ${pause.savedDaysLeft} days left` : '\n🔕 Their reminders are muted from today.'}`);
+      // ⏸️ Item 24 (12 Dec): on its start day a planned Full pause removes the classes itself; the result goes in this message
+      const classNote = pause.kind === 'full' ? (await autoRemoveClasses(user)).text : '';
+      await send(ADMIN_GROUP_TARGET, `السلام عليكم\n\n${pause.kind === 'full' ? '⏸️ *Planned full pause started*' : '🧳 *Planned Away started*'}\n👤 *Student:* ${user.name}\n🔙 *Return:* ${untilText(pause) || 'not known yet'}${pause.kind === 'full' ? `\n💾 *Cycle saved:* ${pause.savedClassesUsed}/${pause.savedTotalClasses} classes used, ${pause.savedDaysLeft} days left` : '\n🔕 Their reminders are muted from today.'}${classNote ? `\n\n${classNote.trim()}` : ''}`);
     } catch (error) {
       console.error(`📅 Could not start the planned pause of ${user.name}:`, error.message);
     }

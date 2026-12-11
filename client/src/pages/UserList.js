@@ -416,7 +416,11 @@ function UserList() {
     const label = pauseKind === 'full' ? 'FULL PAUSE (subscription stops, cycle saved)' : 'AWAY (subscription continues, all reminders muted)';
     const isUpdate = !!selectedStudent.pause?.kind;
     const startsLater = !selectedStudent.pause?.kind && pauseStartDate && pauseStartDate > todayLocal(); // 📅 Item 15
-    if (!window.confirm(`${isUpdate ? 'Update / extend' : 'Save'} ${label} for ${selectedStudent.name}, ${startsLater ? `from ${pauseStartDate} ` : ''}${pauseUntilLabel()}?${startsLater ? ' Nothing changes until that day; it starts by itself then.' : ''}${pauseKind === 'away' ? ' The teachers of the upcoming classes will get a WhatsApp message.' : ''}`)) return;
+    // ⏸️ Item 24 (12 Dec): a Full pause removes the classes by itself, so the confirm box says so
+    const fullWarn = pauseKind !== 'full' ? '' : startsLater
+      ? ' On that day ALL their future classes come off Google Calendar (weekly series stopped, classes shared with another student kept), and the teacher(s) + the student group get a WhatsApp message.'
+      : ' ALL their future classes come off Google Calendar now (weekly series stopped, classes shared with another student kept), and the teacher(s) + the student group get a WhatsApp message in 1 minute. ↩️ You can undo it for 10 minutes.';
+    if (!window.confirm(`${isUpdate ? 'Update / extend' : 'Save'} ${label} for ${selectedStudent.name}, ${startsLater ? `from ${pauseStartDate} ` : ''}${pauseUntilLabel()}?${startsLater ? ' Nothing changes until that day; it starts by itself then.' : ''}${fullWarn}${pauseKind === 'away' ? ' The teachers of the upcoming classes will get a WhatsApp message.' : ''}`)) return;
     setIsPauseBusy(true);
     try {
       const data = await pauseRequest('post', '/pause', { kind: pauseKind, returnMode: pauseReturnMode, returnDate: pauseReturnDate, returnMonth: pauseReturnMonth, startDate: selectedStudent.pause?.kind ? '' : pauseStartDate });

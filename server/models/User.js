@@ -147,6 +147,7 @@ const userSchema = mongoose.Schema(
       classesRemovedCount: { type: Number },
       adminAlertSentAt: { type: Date },        // return-day alerts (sent once)
       studentWelcomeSentAt: { type: Date },
+      monthAlertSentAt: { type: Date },        // ⏸️ Item 24 (12 Dec): "paused for 1 month" follow-up sent to the admin group (once per pause)
       returnPrecision: { type: String, enum: ['day', 'month', 'none'], default: 'day' }, // ⏸️ Step 30: exact date / month only (1st of the month) / not known
       teachersToldAt: { type: Date },          // ⏸️ Step 30: teachers told about this pause (a later message says "extended")
       studentToldAt: { type: Date },

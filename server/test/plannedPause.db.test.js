@@ -162,7 +162,7 @@ describe('a pause can start later', { skip: H.SKIP }, () => {
     assert.equal(u.subscription.status, 'paused');
     assert.equal(u.pause.savedClassesUsed, 3);
     assert.equal(u.pause.savedTotalClasses, 8);
-    assert.equal(u.pause.classesRemovedCount, 3); // carried from the plan
+    assert.equal(u.pause.classesRemovedCount, 4); // 3 carried from the plan + the class on day 2 (⏸️ Item 24: starting the pause removes whatever is still there)
   });
 
   test('cancel a planned Away: the plan goes and the told teacher hears it is off', async () => {
