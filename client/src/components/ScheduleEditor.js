@@ -14,6 +14,8 @@ const ORDER = [6, 0, 1, 2, 3, 4, 5]; // Saturday first
 
 const toMin = (hm) => (hm === '24:00' ? 1440 : Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5)));
 const showHm = (hm) => (hm === '24:00' || hm === '00:00' ? '00:00' : hm);
+// 🕐 11 Dec (Ayman): the teachers see their hours as AM / PM, not 24 hours ("16:00" → "4:00 PM")
+const ampm = (hm) => { const [h, m] = showHm(hm).split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 let nextId = 1;
 const newId = () => `r${nextId++}`;
 
@@ -60,7 +62,7 @@ export const findOverlap = (rows, row, ignoreId) => {
   });
 };
 
-const label = (r) => (r.overnight ? `${r.start} → ${showHm(r.end)} (next day)` : `${r.start} – ${showHm(r.end)}${r.end === '24:00' ? ' (midnight)' : ''}`);
+const label = (r) => (r.overnight ? `${ampm(r.start)} → ${ampm(r.end)} (next day)` : `${ampm(r.start)} – ${ampm(r.end)}${r.end === '24:00' ? ' (midnight)' : ''}`);
 const hoursOf = (r) => { const [s, e] = span(r); return (e - s) / 60; };
 const niceDate = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -193,7 +195,7 @@ function ScheduleEditor({ value, onChange }) {
         {value.extra.length === 0 && <span style={{ fontSize: '12px', color: '#b2bec3' }}>No extra hours.</span>}
         {value.extra.map((x, i) => (
           <span key={`${x.date}${x.start}${i}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 8px', backgroundColor: '#eafaf1', borderRadius: '14px', fontSize: '13px' }}>
-            ➕ {niceDate(x.date)} {x.start} – {showHm(x.end)}
+            ➕ {niceDate(x.date)} {ampm(x.start)} – {ampm(x.end)}
             <button type="button" onClick={() => onChange({ ...value, weekly: toWeekly(rows), extra: value.extra.filter((_, j) => j !== i) })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#d63031', padding: 0 }}>✕</button>
           </span>
         ))}
