@@ -1921,7 +1921,7 @@ function Dashboard() {
                 { file: 'ar-1-monthly-report.mp4', title: '١. التقرير الشهري', en: 'Monthly report', len: '2:36' },
                 { file: 'ar-2-the-class.mp4', title: '٢. الحصة: الدخول والتأخر والغياب وإنهاء الحصة', en: 'The class: join, late, absent, end', len: '2:15' },
                 { file: 'ar-3-monthly-plan.mp4', title: '٣. الخطة الشهرية', en: 'Monthly plan', len: '1:49' },
-                { file: 'ar-4-my-schedule.mp4', title: '٤. جدولي: ساعات العمل', en: 'My Schedule', len: '1:58' },
+                { file: 'ar-4-my-schedule.mp4', title: '٤. جدولي: ساعات العمل', en: 'My Schedule', len: '2:05' },
                 { file: 'ar-5-group-class.mp4', title: '٥. الحصة الجماعية', en: 'Group class', len: '1:25' },
                 { file: 'ar-6-hours-and-earnings.mp4', title: '٦. ساعاتك وأرباحك', en: 'Hours and earnings', len: '1:07' }
               ]).map(v => (
