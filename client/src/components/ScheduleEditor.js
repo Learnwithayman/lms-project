@@ -16,6 +16,14 @@ const toMin = (hm) => (hm === '24:00' ? 1440 : Number(hm.slice(0, 2)) * 60 + Num
 const showHm = (hm) => (hm === '24:00' || hm === '00:00' ? '00:00' : hm);
 // 🕐 11 Dec (Ayman): the teachers see their hours as AM / PM, not 24 hours ("16:00" → "4:00 PM")
 const ampm = (hm) => { const [h, m] = showHm(hm).split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+// 🕐 Item 26 (12 Dec, Ayman): BOTH forms together, the 24-hour time first ("16:00 (4:00 PM)")
+const bothTimes = (hm) => `${showHm(hm)} (${ampm(hm)})`;
+// 🌙 Item 26: hours are Cairo time, so a start before 05:00 belongs to the night BEFORE. The label says which night
+//    ("02:00 (2:00 AM) · Saturday after midnight"): teachers were picking the wrong day for their night shifts.
+const NIGHT_UNTIL = 5 * 60; // 05:00
+const isNight = (hm) => toMin(showHm(hm)) < NIGHT_UNTIL;
+const nightNote = (day) => ` · ${DAYS[(day + 6) % 7]} after midnight`;
+const dayOfDate = (d) => new Date(`${d}T12:00:00Z`).getUTCDay(); // the extra-hours chips carry a date, not a day number
 let nextId = 1;
 const newId = () => `r${nextId++}`;
 
@@ -62,7 +70,12 @@ export const findOverlap = (rows, row, ignoreId) => {
   });
 };
 
-const label = (r) => (r.overnight ? `${ampm(r.start)} → ${ampm(r.end)} (next day)` : `${ampm(r.start)} – ${ampm(r.end)}${r.end === '24:00' ? ' (midnight)' : ''}`);
+const label = (r) => {
+  const start = bothTimes(r.start);
+  const end = r.end === '24:00' ? '00:00 (midnight)' : bothTimes(r.end); // 24:00 reads as midnight, with no AM / PM
+  const night = isNight(r.start) ? nightNote(r.day) : ''; // 🌙 Item 26
+  return r.overnight ? `${start} → ${end} (next day)${night}` : `${start} – ${end}${night}`;
+};
 const hoursOf = (r) => { const [s, e] = span(r); return (e - s) / 60; };
 const niceDate = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -195,7 +208,7 @@ function ScheduleEditor({ value, onChange }) {
         {value.extra.length === 0 && <span style={{ fontSize: '12px', color: '#b2bec3' }}>No extra hours.</span>}
         {value.extra.map((x, i) => (
           <span key={`${x.date}${x.start}${i}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 8px', backgroundColor: '#eafaf1', borderRadius: '14px', fontSize: '13px' }}>
-            ➕ {niceDate(x.date)} {ampm(x.start)} – {ampm(x.end)}
+            ➕ {niceDate(x.date)} {bothTimes(x.start)} – {bothTimes(x.end)}{isNight(x.start) ? nightNote(dayOfDate(x.date)) : ''}
             <button type="button" onClick={() => onChange({ ...value, weekly: toWeekly(rows), extra: value.extra.filter((_, j) => j !== i) })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#d63031', padding: 0 }}>✕</button>
           </span>
         ))}
