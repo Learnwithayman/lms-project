@@ -6,6 +6,7 @@ import AdminManageWindow from '../components/AdminManageWindow'; // 🛠️ Step
 import WeeklyClassesForm, { emptyWeekly, saveWeeklyClasses } from '../components/WeeklyClassesForm'; // 📅 Step 33
 import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
 import { useStudyPartList, suggestFromReport, StudentPartsBox } from '../components/StudyParts'; // 📘 Item 19 A0
+import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 
@@ -1369,6 +1370,9 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                 </div>
               )}
             </div>
+
+            {/* 🎙️ ITEM 19 A2: QUR'AN RECITATIONS (both marks when the teacher changed one) */}
+            <RecitationList studentId={selectedStudent._id} admin boxStyle={{ backgroundColor: '#f8f9fa', padding: '20px', borderRadius: '8px', marginBottom: '20px', borderLeft: '4px solid #00b894' }} />
 
             {/* 📜 STEP 7: CLASS CHANGES HISTORY */}
             <div style={{ backgroundColor: '#f8f9fa', padding: '20px', borderRadius: '8px', marginBottom: '20px', borderLeft: '4px solid #636e72' }}>

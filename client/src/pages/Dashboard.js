@@ -5,6 +5,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import '../App.css';
 import ScheduleEditor from '../components/ScheduleEditor'; // 🗓️ Step 19: easier My Schedule editor
 import { TodayParts, MyStudyParts } from '../components/StudyParts'; // 📘 Item 19 A0: study parts
+import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2: the family's recitation list
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
@@ -965,6 +966,7 @@ function Dashboard() {
 
       {/* 📘 ITEM 19 A0: MY SUBJECTS (students; only when the admin has set them) */}
       {user?.role?.toLowerCase() === 'student' && <MyStudyParts />}
+      {user?.role?.toLowerCase() === 'student' && <RecitationList studentId="me" />}
 
       {/* 🎓 7 Dec (Item 1): HOW-TO VIDEOS (students, English) - the same window as the teachers' videos */}
       {user?.role?.toLowerCase() === 'student' && (
@@ -1441,6 +1443,15 @@ function Dashboard() {
                       )}
                       {!cls.groupId && ( // 👥 Step 13: in a group class, absent students are ticked in End class
                         <button onClick={() => handleAttendance(cls, 'Absent')} style={{ backgroundColor: '#636e72', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>❌ Absent</button>
+                      )}
+                      {/* 🎙️ ITEM 19 A: the recitation counter (only when today's part is Recitation & memorization) */}
+                      {(todayParts[classIdentifier] || cls.studyParts?.guess || []).includes('quran_recitation') && (cls.studyParts?.studentId || cls.group?.members?.length > 0) && (
+                        <button onClick={() => {
+                          const p = new URLSearchParams({ event: cls.id || '', date: cls.startTime ? new Date(cls.startTime).toISOString() : '' });
+                          if (cls.groupId) { p.set('group', cls.groupId); p.set('m', (cls.group?.members || []).map(m => `${m.studentId}~${m.name}`).join('|')); }
+                          else { p.set('student', cls.studyParts.studentId); p.set('name', cls.studyParts.studentName || ''); }
+                          window.open(`/recite?${p.toString()}`, '_blank');
+                        }} style={{ backgroundColor: '#00b894', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🎙️ Recitation counter</button>
                       )}
                       <button onClick={() => { setCurrentClassId(classIdentifier); setGroupPresence({}); setRecordingLink(''); setIsModalOpen(true); }} style={{ backgroundColor: '#d63031', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🛑 End Class</button>
                     </>

@@ -121,6 +121,7 @@ const attachToCards = async (cards, viewer, isTeacher) => {
       if (teacherId) q.teacher = teacherId;
       const last = (group || student) ? await ClassSession.findOne(q, 'studyParts startTime').sort({ startTime: -1 }).lean() : null;
       cls.studyParts = { options, guess: guessNext(options.map((p) => p.key), last?.studyParts) };
+      if (student) { cls.studyParts.studentId = String(student._id); cls.studyParts.studentName = student.name; } // 🎙️ Item 19 A: for the recitation counter
     } catch (err) {
       console.error('📘 Study parts: could not prepare a card:', err.message); // never break the class list
     }
