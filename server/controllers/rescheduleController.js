@@ -768,7 +768,7 @@ const firstSlotDay = (weekday, hm, tz, fromDay) => {
 };
 const hm12 = (hm) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 // 7 Dec (Item 18): + "Quick rules" (Ayman's wording) and the link to the full student policy on the website
-const welcomeMessage = async (student, teacher, slots, tz, firstStart) => {
+const welcomeMessage = async (student, teacher, slots, tz, firstStart, firstLabel = 'First class') => {
   const { zoomLines } = require('../utils/zoomInfo');
   const { loginBlock } = require('../utils/studentLogin');
   const first = String(student.name || '').trim().split(/\s+/)[0] || 'there';
@@ -782,7 +782,7 @@ We're so happy to have you with us. Here is everything you need:
 👩‍🏫 *Your teacher:* ${teacher.name}
 📅 *Your weekly classes* (${tz.replace(/_/g, ' ')} time):
 ${lines}
-⏭️ *First class:* ${A.fmtTime(firstStart, tz)}
+⏭️ *${firstLabel}:* ${A.fmtTime(firstStart, tz)}
 ${zoom ? `
 🎥 *Join on Zoom:*
 ${zoom}${await zoomLines(zoom)}` : ''}${student.classroomLink ? `
@@ -917,6 +917,46 @@ const adminSetupWeekly = handle(async (req, res) => {
   });
 });
 
+// 💌 13 Dec (Ayman): "Send the welcome again" (Manage Users): the full welcome (teacher, weekly times in the family's
+// zone, Zoom, Classroom, quick rules, policy, login) built from the weekly classes already on Google Calendar.
+// One message per teacher. Sent straight away (no undo: it only sends a message).
+// @route POST /api/schedule/admin/student/:id/welcome (Admin)
+const adminResendWelcome = handle(async (req, res) => {
+  const student = await User.findById(req.params.id);
+  if (!student || student.role !== 'student') throw new HttpError(404, 'Student not found.');
+  if (!(student.studentGroupId || '').trim()) throw new HttpError(400, `${student.name} has no WhatsApp group link saved. Add it first (Edit).`);
+  const { teachers, students } = await A.loadPeople();
+  const now = Date.now();
+  const events = (await A.listEvents(now, now + 14 * A.DAY))
+    .filter((ev) => ev.recurringEventId && classIsStudents(ev, student, students))
+    .sort((a, b) => A.eventStart(a) - A.eventStart(b));
+  if (!events.length) throw new HttpError(400, `No weekly classes of ${student.name} on Google Calendar in the next 2 weeks.`);
+  const tz = msgTz(events[0], student);
+  const byTeacher = new Map(); // teacher id → { teacher, series: Map(recurringEventId → first class) }
+  events.forEach((ev) => {
+    const t = A.teacherOfEvent(ev, teachers);
+    if (!t) return;
+    const k = String(t._id);
+    if (!byTeacher.has(k)) byTeacher.set(k, { teacher: t, series: new Map() });
+    const g = byTeacher.get(k);
+    if (!g.series.has(ev.recurringEventId)) g.series.set(ev.recurringEventId, ev);
+  });
+  if (!byTeacher.size) throw new HttpError(400, 'The teacher of these classes was not found in the LMS.');
+  const parts = (d) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
+    return { weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), time: `${p.hour}:${p.minute}` };
+  };
+  const sent = [];
+  for (const { teacher, series } of byTeacher.values()) {
+    const firsts = [...series.values()];
+    const slots = firsts.map((ev) => ({ ...parts(A.eventStart(ev)), minutes: A.eventMinutes(ev) })).sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
+    const ok = await send(student.studentGroupId, await welcomeMessage(student, teacher, slots, tz, A.eventStart(firsts[0]), 'Next class'));
+    sent.push(`${ok ? '✅' : '❌'} ${teacher.name} (${slots.length} weekly class(es))`);
+  }
+  const fine = sent.every((x) => x.startsWith('✅'));
+  res.status(fine ? 200 : 502).json({ message: `${fine ? 'Welcome message sent' : 'Not everything was sent'} to the group of ${student.name}, times in ${tz.replace(/_/g, ' ')} time:\n${sent.join('\n')}${!student.classroomLink ? '\n⚠️ No Classroom link saved, so it is not in the message.' : ''}` });
+});
+
 // ↩️ Step 31: recent admin actions (with Undo) + undo one
 // @route GET /api/schedule/admin/actions?studentId= (Admin)
 const getAdminActions = handle(async (req, res) => {
@@ -942,7 +982,7 @@ const getClassChanges = handle(async (req, res) => {
 module.exports = {
   getMyAvailability, saveMyAvailability, confirmMyAvailability,
   getMakeupInfo, getStudentFreeSlots, studentPostpone, bookMakeup,
-  getAdminFreeSlots, getAdminClassInfo, adminPostpone, adminCancel, getClassChanges,
+  getAdminFreeSlots, getAdminClassInfo, adminPostpone, adminCancel, getClassChanges, adminResendWelcome,
   getAdminStudentManage, adminGrantCredit, adminBookClass, // 🛠️ Step 11
   getAdminActions, undoAdminAction, // ↩️ Step 31
   adminSetupWeekly, // 📅 Step 33

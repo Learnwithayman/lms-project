@@ -1231,6 +1231,18 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                       </p>
                     ))}
                     <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#777' }}>{profileClasses.length} class(es) in the next 30 days. The form below <strong>adds more</strong>; it never shows what is already there.</p>
+                    {/* 💌 13 Dec: send the full welcome again (from these weekly classes) */}
+                    <button type="button" disabled={isSettingUp} onClick={async () => {
+                      if (!window.confirm(`Send the full welcome message again to ${selectedStudent.name}'s WhatsApp group?\n\nTeacher, weekly times (their time), Zoom, Classroom, quick rules, student policy and LMS login, built from the weekly classes on Google Calendar. It goes now.`)) return;
+                      setIsSettingUp(true);
+                      try {
+                        const res = await axios.post(`${API_URL}/api/schedule/admin/student/${selectedStudent._id}/welcome`, {}, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+                        alert(res.data.message);
+                      } catch (err) { alert(`❌ ${err.response?.data?.message || 'Could not send the welcome.'}`); }
+                      finally { setIsSettingUp(false); }
+                    }} style={{ marginTop: '8px', padding: '7px 12px', backgroundColor: isSettingUp ? '#95a5a6' : '#00b894', color: 'white', border: 'none', borderRadius: '5px', cursor: isSettingUp ? 'not-allowed' : 'pointer', fontWeight: 'bold', fontSize: '13px' }}>
+                      💌 Send the welcome again
+                    </button>
                   </div>
                 );
               })()}
