@@ -622,11 +622,11 @@ function AdminEnrollments() {
                 <div style={{ marginTop: '12px' }}>
                   <span style={label}>THE WEEKLY TIMES</span>
                   <label style={{ display: 'block', fontSize: '14px', marginBottom: '4px', cursor: 'pointer' }}>
-                    <input type="radio" name={`mode${l._id}`} checked={en.mode === 'link'} onChange={() => setEn((x) => ({ ...x, mode: 'link', error: '' }))} disabled={en.busy} style={{ marginRight: '6px' }} />
+                    <input type="radio" name={`mode${l._id}`} checked={en.mode === 'link'} onChange={() => setEn((x) => ({ ...x, mode: 'link', error: '' }))} disabled={en.busy} style={{ marginRight: '6px', width: 'auto', padding: 0, marginBottom: 0, verticalAlign: 'middle' }} />
                     📅 Send a link: the family chooses from the teacher's free times
                   </label>
                   <label style={{ display: 'block', fontSize: '14px', cursor: 'pointer' }}>
-                    <input type="radio" name={`mode${l._id}`} checked={en.mode !== 'link'} onChange={() => setEn((x) => ({ ...x, mode: 'now', error: '' }))} disabled={en.busy} style={{ marginRight: '6px' }} />
+                    <input type="radio" name={`mode${l._id}`} checked={en.mode !== 'link'} onChange={() => setEn((x) => ({ ...x, mode: 'now', error: '' }))} disabled={en.busy} style={{ marginRight: '6px', width: 'auto', padding: 0, marginBottom: 0, verticalAlign: 'middle' }} />
                     ✍️ I set the times now
                   </label>
                 </div>
