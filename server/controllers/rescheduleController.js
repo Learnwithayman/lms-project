@@ -787,7 +787,7 @@ ${zoom ? `
 🎥 *Join on Zoom:*
 ${zoom}${await zoomLines(zoom)}` : ''}${student.classroomLink ? `
 
-📚 *Google Classroom* (homework & materials):
+📚 *Google Classroom* (homework and materials):
 ${student.classroomLink}` : ''}
 
 📌 *Quick rules:*
@@ -796,7 +796,7 @@ ${student.classroomLink}` : ''}
 • Need to move a class? Press *Postpone* on your LMS dashboard at least *${A.NOTICE_HOURS} hours before*. The hour goes to your makeup credits. Later than that, the class counts.
 📖 Full student policy: https://learnwithayman.com/student-policy/
 
-💻 *Your LMS account* (schedule, progress & reports):
+💻 *Your LMS account* (schedule, progress and reports):
 ${loginBlock(student)}
 🎓 New here? Watch the short *How-to videos* on your dashboard: logging in, postponing a class, booking a makeup and your reports.
 

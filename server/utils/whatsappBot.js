@@ -151,7 +151,9 @@ const enqueue = ({ remoteJid, text, urgent, logId, resolve = () => {}, retried =
 // This prevents the word "message" or other Android clipboard artifacts from corrupting the URL.
 // 3 Dec: pulled out of sendMessage so queueMessages below prepares a message in EXACTLY the same
 // way. If these two ever drifted apart, a message would be urgent down one road and not the other.
-const safeTextOf = (text) => (text || '').trim() + '\n\n';
+// 🔧 13 Dec (Ayman: the welcome stopped at "(homework"): the phone cuts a message at the first "&", so an "&"
+// in words becomes "and" ("&&" too). Links keep theirs ("?a=1&b=2" is left as it is).
+const safeTextOf = (text) => String(text || '').trim().replace(/\S*&\S*/g, (word) => (/^https?:\/\//i.test(word) ? word : word.replace(/\s*&+\s*/g, ' and ').trim() || 'and')) + '\n\n';
 const isUrgentText = (safeText) => safeText.includes('Late') || safeText.includes('Absent') || safeText.includes('Reminder') || safeText.includes('Alert');
 
 // 📨 Step 14: save a durable copy BEFORE anything is attempted, so a restart while this is
