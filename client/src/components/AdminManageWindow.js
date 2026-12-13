@@ -101,7 +101,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
         const info = res.data;
         if (info.student) { setStudentId(info.student.id); loadOverview(info.student.id); }
         else if ((info.studentChoices || []).length > 1) setChoices(info.studentChoices);
-        else setResolveError('The student of this class was not found in the LMS. You can still postpone or cancel this class.');
+        else setResolveError('The student of this class was not found in the LMS (e.g. a free trial). You can still move it (Postpone → 2 or 3: new time or another teacher) or cancel it.');
         openAction(focusEvent, null, info);
       } catch (e) {
         setResolveError(errText(e, 'Could not load this class.'));

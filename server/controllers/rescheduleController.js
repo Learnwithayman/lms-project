@@ -6,6 +6,7 @@ const A = require('../utils/availability');
 const M = require('../utils/rescheduleMessages');
 const U = require('../utils/adminUndo'); // ↩️ Step 31: admin actions can be undone; their messages wait 1 minute
 const { parseEventStudent, eventTeacherCodes, eventGroupLinks, classBelongsToStudent, classBelongsToTeacher, classIsStudents } = require('../utils/classMatch');
+const { parseTrial } = require('../utils/trialReminder'); // 🎁 13 Dec: a free trial (no LMS account) can be moved too
 
 // ==========================================
 // 🔁 STEP 7: POSTPONE, MAKEUP BOOKING, ADMIN POSTPONE / CANCEL, TEACHER "MY SCHEDULE"
@@ -425,16 +426,28 @@ const adminPostpone = handle(async (req, res) => {
     throw new HttpError(400, `This class can belong to ${who.choices.map((s) => s.name).join(' or ')}. Please choose the child first.`);
   }
   const studentLite = who.student;
-  if (!studentLite) {
-    throw new HttpError(400, 'Could not find the student of this class in the LMS.');
+  // 🎁 13 Dec (Ayman): a FREE TRIAL has no LMS account. It can still move to a new time or another teacher
+  // (not "let the student choose": no makeup credit without an account). Its family is told on the trial's WhatsApp.
+  const trial = studentLite ? null : parseTrial(ev.description);
+  if (!studentLite && mode === 'student') {
+    throw new HttpError(400, 'This class has no student account in the LMS, so it cannot get a makeup credit. Choose "I\'ll pick the new time" or "Move to another teacher", or cancel it.');
   }
-  const student = await User.findById(studentLite._id);
+  const student = studentLite ? await User.findById(studentLite._id) : null;
+  const sName = student ? student.name : ((trial && trial.name) || parseEventStudent(ev).name || ev.summary || 'the student');
   const oldStart = A.eventStart(ev);
   const tz = studentTz(ev);
-  const mtz = msgTz(ev, student); // 🌍 Item 29: the time in the family's own zone, named
-  const base = { by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher && teacher._id, teacherName: teacher && teacher.name, eventId: ev.id, title: ev.summary, oldStart, reason: reason || '' };
+  const mtz = student ? msgTz(ev, student) : [trial && trial.timeZone, ev.start && ev.start.timeZone, A.STUDENT_TZ].find(okTz); // 🌍 Item 29: the time in the family's own zone, named
+  const base = { by: 'admin', byUser: req.user._id, student: student ? student._id : null, studentName: sName, teacher: teacher && teacher._id, teacherName: teacher && teacher.name, eventId: ev.id, title: ev.summary, oldStart, reason: reason || '' };
   const ctx = U.newAction(req, 'postpone', { student }); // ↩️ Step 31
-  ctx.undo.studentId = student._id;
+  if (!student) ctx.studentName = sName;
+  ctx.undo.studentId = student ? student._id : null;
+  // the family: their group (LMS student), else the trial parent's WhatsApp, else nobody
+  const toFamily = (oldTime, newTime, newTeacherName) => {
+    if (student) return toStudent(student, M.studentMoved(student, oldTime, newTime, newTeacherName), ev, ctx);
+    if (trial) return U.heldSend(ctx, trial.phone, M.trialMoved(trial.name, oldTime, newTime, newTeacherName));
+    return Promise.resolve(false);
+  };
+  const familyNote = student || trial ? '' : ' No message to the family (no LMS account and no trial WhatsApp in this class).';
   ctx.undo.title = ev.summary;
 
   // 1) Let the student choose
@@ -474,13 +487,13 @@ const adminPostpone = handle(async (req, res) => {
     await A.patchEvent(ev.id, when);
     const ch = await logChange({ ...base, action: 'move', newStart: start });
     ctx.undo.changeId = ch && ch._id;
-    ctx.label = `Moved ${student.name}'s class from ${cairo(oldStart)} to ${cairo(start)} Cairo`;
+    ctx.label = `Moved ${sName}'s class from ${cairo(oldStart)} to ${cairo(start)} Cairo`;
     ctx.undo.correction = `✅ The class stays at its original time: ${stuTime(oldStart, mtz)}.`;
     ctx.undo.correctionTeacher = `✅ The class stays at its original time: ${cairo(oldStart)} Cairo.`;
-    await toStudent(student, M.studentMoved(student, stuTime(oldStart, mtz), stuTime(start, mtz), null), ev, ctx);
-    if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), `moved to *${cairo(start)} Cairo*`), ev, ctx);
+    await toFamily(stuTime(oldStart, mtz), stuTime(start, mtz), null);
+    if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, sName, cairo(oldStart), `moved to *${cairo(start)} Cairo*`), ev, ctx);
     const act = await U.saveAction(ctx);
-    return res.status(200).json({ message: 'Class moved and both sides notified.' + undoNote(act), actionId: act.actionId });
+    return res.status(200).json({ message: 'Class moved and both sides notified.' + familyNote + undoNote(act), actionId: act.actionId });
   }
 
   // 3) Move to another teacher (same time unless a new time is chosen)
@@ -495,14 +508,14 @@ const adminPostpone = handle(async (req, res) => {
   await A.patchEvent(ev.id, { ...when, description });
   const ch = await logChange({ ...base, action: 'teacher-change', newStart: start, newTeacher: newTeacher._id, newTeacherName: newTeacher.name });
   ctx.undo.changeId = ch && ch._id;
-  ctx.label = `Moved ${student.name}'s class (${cairo(oldStart)} Cairo) to ${newTeacher.name}`;
+  ctx.label = `Moved ${sName}'s class (${cairo(oldStart)} Cairo) to ${newTeacher.name}`;
   ctx.undo.correction = `✅ The class stays as it was: ${stuTime(oldStart, mtz)}${teacher ? ` with ${teacher.name}` : ''}.`;
   ctx.undo.correctionTeacher = `✅ The class stays as it was: ${cairo(oldStart)} Cairo${teacher ? ` with ${teacher.name}` : ''}.`;
-  await toStudent(student, M.studentMoved(student, stuTime(oldStart, mtz), stuTime(start, mtz), newTeacher.name), ev, ctx);
-  if (teacher && String(teacher._id) !== String(newTeacher._id)) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'moved to another teacher'), ev, ctx);
-  await toTeacher(newTeacher, M.teacherBooked(newTeacher, student.name, cairo(start), { byAdmin: true }), { description }, ctx);
+  await toFamily(stuTime(oldStart, mtz), stuTime(start, mtz), newTeacher.name);
+  if (teacher && String(teacher._id) !== String(newTeacher._id)) await toTeacher(teacher, M.teacherChanged(teacher, sName, cairo(oldStart), 'moved to another teacher'), ev, ctx);
+  await toTeacher(newTeacher, M.teacherBooked(newTeacher, sName, cairo(start), { byAdmin: true }), { description }, ctx);
   const act = await U.saveAction(ctx);
-  res.status(200).json({ message: `Class moved to ${newTeacher.name}. Please check the meeting link in Google Calendar.` + undoNote(act), actionId: act.actionId });
+  res.status(200).json({ message: `Class moved to ${newTeacher.name}. Please check the meeting link in Google Calendar.` + familyNote + undoNote(act), actionId: act.actionId });
 });
 
 // @route POST /api/schedule/admin-cancel { eventId, cancelledBy, giveCredit, payTeacher, reason } (Admin)

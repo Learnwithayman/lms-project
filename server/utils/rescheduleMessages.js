@@ -20,6 +20,10 @@ const studentMakeupBooked = (student, newTime, teacherName) =>
 const studentMoved = (student, oldTime, newTime, newTeacherName) =>
   `${hi(student)}\n\n🔁 Your class on *${oldTime}* has been moved to *${newTime}*${newTeacherName ? ` with *${newTeacherName}*` : ''}.\n\n${loginBlock(student)}\n${SIGN}`;
 
+// 4b. 🎁 13 Dec: a FREE TRIAL moved by the admin (the family has no account: no login lines; the 1-hour reminder brings the link)
+const trialMoved = (name, oldTime, newTime, newTeacherName) =>
+  `السلام عليكم / Assalamu Alaikum *${name}* 🌿\n\n${oldTime === newTime && newTeacherName ? `🔁 Your free trial class on *${oldTime}* will now be with *Teacher ${newTeacherName}*.` : `🔁 Your free trial class on *${oldTime}* has been moved to *${newTime}*${newTeacherName ? ` with *Teacher ${newTeacherName}*` : ''}.`}\n\nWe will send you the class link 1 hour before the class, Insha'Allah.\n\n${SIGN}`;
+
 // 5. Class cancelled (with or without a makeup credit)
 const studentCancelled = (student, time, withCredit) =>
   `${hi(student)}\n\n⚠️ Your class on *${time}* has been cancelled.\n${withCredit
@@ -66,7 +70,7 @@ const studentClassBooked = (student, newTime, teacherName) =>
   `${hi(student)}\n\n✅ A new class has been booked for you!\n🗓️ *${newTime}* with *${teacherName}*\n\nSee you then, Insha'Allah! 📚\n\n${loginBlock(student)}\n${SIGN}`;
 
 module.exports = {
-  studentPostponed, studentScheduleUpdated, studentMakeupBooked, studentMoved, studentCancelled, studentCreditExpiring,
+  studentPostponed, studentScheduleUpdated, studentMakeupBooked, studentMoved, trialMoved, studentCancelled, studentCreditExpiring,
   teacherUpdateNow, teacherBooked, teacherChanged, teacherMondayCheck, adminNoFreeTimes,
   studentCreditGranted, teacherCreditGranted, studentClassBooked
 };
