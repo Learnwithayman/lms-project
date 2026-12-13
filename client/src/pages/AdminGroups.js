@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
+import { useStudyPartList, GroupPartsBox } from '../components/StudyParts'; // 📘 Item 19 A0
 
 // 👥 STEP 13 (24 Nov): GROUP COURSES (admin)
 // Create a group (teacher, weekly day/time, course WhatsApp group, Classroom, Zoom), add / remove members
@@ -33,6 +34,7 @@ function AdminGroups() {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null); // null | { id?: string, form }
   const [openId, setOpenId] = useState(null);   // group whose members / classes are open
+  const [partList] = useStudyPartList(); // 📘 Item 19 A0: study parts of a group
   const [busy, setBusy] = useState(false);
 
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
@@ -66,7 +68,15 @@ function AdminGroups() {
       const res = editing.id
         ? await axios.put(`${API_URL}/api/groups/${editing.id}`, body, auth())
         : await axios.post(`${API_URL}/api/groups`, body, auth());
-      replaceGroup(res.data.group);
+      let saved = res.data.group;
+      // 📘 Item 19 A0: the group's study parts (saved on their own; the group itself is already saved)
+      try {
+        const partsRes = await axios.put(`${API_URL}/api/study-parts/group/${saved.id}`, { studyParts: editing.parts || [] }, auth());
+        saved = { ...saved, studyParts: partsRes.data.studyParts };
+      } catch (partsError) {
+        alert(`⚠️ The group is saved, but its study parts were not: ${errText(partsError)}`);
+      }
+      replaceGroup(saved);
       setEditing(null);
       setOpenId(res.data.group.id);
       alert(`✅ ${res.data.message}`);
@@ -76,7 +86,7 @@ function AdminGroups() {
     setBusy(false);
   };
 
-  const startEdit = (g) => setEditing({ id: g ? g.id : null, form: g ? { name: g.name, course: g.course || '', teacherId: g.teacherId, weekday: g.weekday, time: g.time, timeZone: g.timeZone, durationMinutes: g.durationMinutes, startDate: g.startDate || '', whatsappLink: g.whatsappLink || '', classroomLink: g.classroomLink || '', zoomLink: g.zoomLink || '', seatPrice: g.seatPrice, teacherSeatBonus: g.teacherSeatBonus, active: g.active } : { ...EMPTY } });
+  const startEdit = (g) => setEditing({ id: g ? g.id : null, parts: g ? (g.studyParts || []) : [], form: g ? { name: g.name, course: g.course || '', teacherId: g.teacherId, weekday: g.weekday, time: g.time, timeZone: g.timeZone, durationMinutes: g.durationMinutes, startDate: g.startDate || '', whatsappLink: g.whatsappLink || '', classroomLink: g.classroomLink || '', zoomLink: g.zoomLink || '', seatPrice: g.seatPrice, teacherSeatBonus: g.teacherSeatBonus, active: g.active } : { ...EMPTY } });
   const setF = (k, v) => setEditing((e) => ({ ...e, form: { ...e.form, [k]: v } }));
 
   return (
@@ -101,6 +111,7 @@ function AdminGroups() {
           open={openId === g.id}
           onToggle={() => setOpenId(openId === g.id ? null : g.id)}
           onEdit={() => startEdit(g)}
+          partList={partList}
           students={students}
           auth={auth}
           errText={errText}
@@ -146,6 +157,11 @@ function AdminGroups() {
                 <label style={{ fontSize: '14px', cursor: 'pointer' }}><input type="checkbox" checked={!!editing.form.active} onChange={(e) => setF('active', e.target.checked)} /> Active (the weekly class is in Google Calendar)</label>
               </div>
             </div>
+            {/* 📘 ITEM 19 A0: what the group studies */}
+            <div style={{ marginTop: '12px' }}>
+              <label style={label}>📘 Study parts</label>
+              <GroupPartsBox partList={partList} value={editing.parts || []} onChange={(v) => setEditing((e) => ({ ...e, parts: v }))} />
+            </div>
             {editing.id && <p style={{ fontSize: '12px', color: '#d35400' }}>Changing the day, time, length or teacher starts a new weekly series from now on and tells the course group and the teacher.</p>}
             <button onClick={saveGroup} disabled={busy} style={{ ...btn(busy ? '#95a5a6' : '#0984e3'), width: '100%', padding: '12px', marginTop: '10px' }}>{busy ? 'Saving...' : '💾 Save group'}</button>
           </div>
@@ -155,7 +171,7 @@ function AdminGroups() {
   );
 }
 
-function GroupCard({ group: g, open, onToggle, onEdit, students, auth, errText, onGroup }) {
+function GroupCard({ group: g, open, onToggle, onEdit, students, auth, errText, onGroup, partList }) {
   const [classes, setClasses] = useState(null);
   const [add, setAdd] = useState({ studentId: '', billing: 'gift', paypalSubscriptionId: '', search: '' });
   const [busy, setBusy] = useState(false);
@@ -226,6 +242,8 @@ function GroupCard({ group: g, open, onToggle, onEdit, students, auth, errText, 
             {g.whatsappLink ? <a href={g.whatsappLink} target="_blank" rel="noopener noreferrer">💬 Course WhatsApp group</a> : <span style={{ color: '#d63031' }}>⚠️ No course WhatsApp link (no reminders)</span>}
             {g.classroomLink && <> · <a href={g.classroomLink} target="_blank" rel="noopener noreferrer">📚 Classroom</a></>}
             {g.zoomLink && <> · <a href={g.zoomLink} target="_blank" rel="noopener noreferrer">🎥 Zoom</a></>}
+            {/* 📘 Item 19 A0 */}
+            <br />📘 {(g.studyParts || []).length ? (partList?.parts || []).filter((p) => g.studyParts.includes(p.key)).map((p) => p.label).join(' · ') : <span style={{ color: '#d35400' }}>No study parts yet (✏️ Edit)</span>}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

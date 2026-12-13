@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import '../App.css';
 import ScheduleEditor from '../components/ScheduleEditor'; // 🗓️ Step 19: easier My Schedule editor
+import { TodayParts, MyStudyParts } from '../components/StudyParts'; // 📘 Item 19 A0: study parts
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
@@ -46,6 +47,7 @@ const FEEDBACK_TEMPLATES = {
 
 function Dashboard() {
   const [classes, setClasses] = useState([]);
+  const [todayParts, setTodayParts] = useState({}); // 📘 Item 19 A0: class id → the part(s) the teacher chose (else the guess)
   const [user, setUser] = useState({});
   const [earnings, setEarnings] = useState(null); 
   const [subSummary, setSubSummary] = useState(null);
@@ -539,7 +541,8 @@ function Dashboard() {
         // 👥 Step 13: group class → who attended + the recording link
         groupAttendance: targetClass?.group ? (targetClass.group.members || []).map((m) => ({ studentId: m.studentId, present: groupPresence[m.studentId] !== false })) : undefined,
         recordingLink: targetClass?.group ? recordingLink.trim() : undefined,
-        trial: isTrialEnd ? trialAns : undefined // 🎁 Item 22
+        trial: isTrialEnd ? trialAns : undefined, // 🎁 Item 22
+        studyParts: targetClass?.studyParts?.options?.length ? (todayParts[currentClassId] || targetClass.studyParts.guess || []) : undefined // 📘 Item 19 A0
       }, config);
 
       setIsModalOpen(false);
@@ -960,6 +963,9 @@ function Dashboard() {
         </div>
       )}
 
+      {/* 📘 ITEM 19 A0: MY SUBJECTS (students; only when the admin has set them) */}
+      {user?.role?.toLowerCase() === 'student' && <MyStudyParts />}
+
       {/* 🎓 7 Dec (Item 1): HOW-TO VIDEOS (students, English) - the same window as the teachers' videos */}
       {user?.role?.toLowerCase() === 'student' && (
         <div style={{ backgroundColor: 'white', border: '1px solid #dfe6e9', padding: '15px 20px', borderRadius: '10px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -1352,6 +1358,11 @@ function Dashboard() {
                       <strong>🗓️ Date:</strong> {startDateObj.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}<br/>
                       <strong>⏰ Exact Time:</strong> {startDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} — {endDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </p>
+
+                    {/* 📘 ITEM 19 A0: TODAY'S STUDY PART (teacher taps to change; student only sees it) */}
+                    {['teacher', 'student'].includes(user?.role?.toLowerCase()) && (
+                      <TodayParts cls={cls} isTeacher={user?.role?.toLowerCase() === 'teacher'} value={todayParts[classIdentifier]} onChange={(v) => setTodayParts(prev => ({ ...prev, [classIdentifier]: v }))} />
+                    )}
                     
                     {/* ✨ LIVE COUNTDOWN TIMER (Only for the immediate next class) */}
                     {/* ⏸️ STUDENT AWAY BADGE (Step 3) */}

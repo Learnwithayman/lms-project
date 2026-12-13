@@ -255,6 +255,17 @@ const endClass = async (req, res) => {
       });
     }
 
+    // 📘 Item 19 A0 (13 Dec): the study part(s) taught today (the next "Today" guess starts from these)
+    if (session && Array.isArray(req.body.studyParts) && req.body.studyParts.length) {
+      try {
+        const SP = require('../utils/studyParts');
+        session.studyParts = SP.cleanPartKeys(req.body.studyParts, await SP.listParts());
+        await session.save();
+      } catch (partsError) {
+        console.error('📘 End class: could not save the study parts:', partsError.message);
+      }
+    }
+
     if (groupId && session) {
       await groupCtl().finishGroupClass({ session, groupId, teacher, attendance: req.body.groupAttendance, recordingLink: req.body.recordingLink, minutes: finalDuration });
     }
@@ -676,6 +687,13 @@ const getTeacherSchedule = async (req, res) => {
         if (!(cls.groupId in groupCache)) groupCache[cls.groupId] = await groupCtl().membersForClass(cls.groupId);
         cls.group = groupCache[cls.groupId];
       }
+    }
+
+    // 📘 Item 19 A0 (13 Dec): each card's study parts + today's guess (a card without parts stays as before)
+    try {
+      await require('../utils/studyParts').attachToCards(finalSchedule, databaseUser, isTeacher);
+    } catch (partsError) {
+      console.error('📘 Could not add the study parts to the cards:', partsError.message);
     }
 
     res.status(200).json(finalSchedule);

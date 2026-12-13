@@ -55,6 +55,9 @@ const classSessionSchema = mongoose.Schema({
   attendance: [{ student: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, name: String, status: { type: String, enum: ['present', 'absent'] } }],
   recordingLink: { type: String, default: '' },
   seatBonus: { type: Number, default: 0 }, // $ added to the teacher's pay for paying seats (also saved as a teacher adjustment)
+  // 📘 Item 19 A0 (13 Dec): the study part(s) taught in this class (e.g. 'islamic_hadith'), saved by End Class.
+  // The old `subject` field above is the calendar title and stays as it is.
+  studyParts: [{ type: String }],
 }, {
   timestamps: true,
 });

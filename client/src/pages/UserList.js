@@ -5,6 +5,7 @@ import '../App.css';
 import AdminManageWindow from '../components/AdminManageWindow'; // 🛠️ Step 11
 import WeeklyClassesForm, { emptyWeekly, saveWeeklyClasses } from '../components/WeeklyClassesForm'; // 📅 Step 33
 import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
+import { useStudyPartList, suggestFromReport, StudentPartsBox } from '../components/StudyParts'; // 📘 Item 19 A0
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 
@@ -89,6 +90,11 @@ function UserList() {
   const [assignStudent, setAssignStudent] = useState(null);
   const [selectedTeachers, setSelectedTeachers] = useState([]); 
   const [isAssigning, setIsAssigning] = useState(false);
+  // 📘 Item 19 A0: study parts (Hadith, Tajweed...) of the student, each with its teacher
+  const [partList, setPartList] = useStudyPartList();
+  const [selectedParts, setSelectedParts] = useState([]);
+  const [partsSuggested, setPartsSuggested] = useState(false);
+  const [showNoPartsOnly, setShowNoPartsOnly] = useState(false);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editForm, setEditForm] = useState({});
@@ -345,6 +351,10 @@ function UserList() {
       const config = { headers: { Authorization: `Bearer ${token}` } };
       await axios.put(`${API_URL}/api/users/${assignStudent._id}/assign`, {
         assignedTeachers: selectedTeachers
+      }, config);
+      // 📘 Item 19 A0: the study parts (a part's teacher must still be ticked above, otherwise "any teacher")
+      await axios.put(`${API_URL}/api/study-parts/student/${assignStudent._id}`, {
+        studyParts: selectedParts.map(e => ({ part: e.part, teacher: e.teacher && selectedTeachers.map(String).includes(String(e.teacher)) ? e.teacher : null }))
       }, config);
       alert(`✅ Teacher(s) linked successfully to ${assignStudent.name}!`);
       setIsAssignModalOpen(false);
@@ -701,6 +711,11 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
   const openAssignModal = (student) => {
     setAssignStudent(student);
     setSelectedTeachers(student.assignedTeachers || []);
+    // 📘 Item 19 A0: saved parts, or a suggestion from the last monthly report (saved only when the admin presses Save)
+    const saved = (student.studyParts || []).map(e => ({ part: e.part, teacher: e.teacher?._id || e.teacher || null }));
+    const suggestion = saved.length ? [] : suggestFromReport(student, partList);
+    setSelectedParts(saved.length ? saved : suggestion);
+    setPartsSuggested(!saved.length && suggestion.length > 0);
     setIsAssignModalOpen(true);
   };
 
@@ -740,9 +755,15 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
   const unassignedIds = new Set(unassignedStudents.map(u => u._id));
   const mismatchCount = calendarTeachers ? users.filter(u => u.role === 'student' && assignedTeachersOf(u).length > 0 && calendarOnlyTeachersOf(u).length > 0).length : 0;
 
+  // 📘 Item 19 A0: studying students with no study parts yet
+  const noPartsStudents = users.filter(u => u.role === 'student' && !(u.studyParts || []).length &&
+    (['active', 'paused'].includes(u.subscription?.status) || ((calendarTeachers || {})[u._id] || []).length > 0));
+  const noPartsIds = new Set(noPartsStudents.map(u => u._id));
+
   const filteredUsers = users
     .filter((user) => {
       if (showUnassignedOnly) return unassignedIds.has(user._id);
+      if (showNoPartsOnly) return noPartsIds.has(user._id);
       const matchesRole = roleFilter === 'ALL' || user.role?.toLowerCase() === roleFilter.toLowerCase();
       const matchesSearch = (user.name || '').toLowerCase().includes(searchTerm.toLowerCase()) || (user.email || '').toLowerCase().includes(searchTerm.toLowerCase());
       return matchesRole && matchesSearch;
@@ -805,7 +826,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
 
       {/* 🧑‍🏫 STEP 5: ASSIGNMENT SUMMARY BAR (click = show only unassigned students) */}
       <div
-        onClick={() => unassignedStudents.length > 0 && setShowUnassignedOnly(!showUnassignedOnly)}
+        onClick={() => { if (unassignedStudents.length > 0) { setShowNoPartsOnly(false); setShowUnassignedOnly(!showUnassignedOnly); } }}
         style={{ backgroundColor: unassignedStudents.length > 0 ? '#fdecea' : '#eafaf1', border: unassignedStudents.length > 0 ? '1px solid #ff7675' : '1px solid #2ecc71', color: unassignedStudents.length > 0 ? '#c0392b' : '#1e8449', padding: '12px 18px', borderRadius: '10px', marginBottom: '20px', fontWeight: 'bold', cursor: unassignedStudents.length > 0 ? 'pointer' : 'default', display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
         <span>
           {unassignedStudents.length > 0 ? `⚠️ ${unassignedStudents.length} student${unassignedStudents.length === 1 ? '' : 's'} not assigned` : '✅ All students assigned'}
@@ -815,6 +836,16 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
           {calendarTeachers === null ? 'Checking the calendar...' : (unassignedStudents.length > 0 ? (showUnassignedOnly ? 'Showing only unassigned · click to show everyone' : 'Click to show them') : '')}
         </span>
       </div>
+
+      {/* 📘 ITEM 19 A0: STUDY PARTS SUMMARY BAR (click = show only students with no parts) */}
+      {noPartsStudents.length > 0 && (
+        <div
+          onClick={() => { setShowUnassignedOnly(false); setShowNoPartsOnly(!showNoPartsOnly); }}
+          style={{ backgroundColor: '#fff8e1', border: '1px solid #f6c344', color: '#9a6b00', padding: '12px 18px', borderRadius: '10px', marginBottom: '20px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+          <span>📘 {noPartsStudents.length} student{noPartsStudents.length === 1 ? '' : 's'} with no study parts yet</span>
+          <span style={{ fontSize: '12px', fontWeight: 'normal' }}>{showNoPartsOnly ? 'Showing only them · click to show everyone' : 'Click to show them, then use 🧑‍🏫 Assign'}</span>
+        </div>
+      )}
 
       {/* 📊 USERS TABLE */}
       <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 5px 15px rgba(0,0,0,0.04)', overflow: 'auto' }}>
@@ -1066,7 +1097,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
       {/* ASSIGN MODAL (CHECKBOXES) */}
       {isAssignModalOpen && assignStudent && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }}>
-          <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '8px', width: '400px', color: 'black' }}>
+          <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '8px', width: '480px', color: 'black', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #eee', paddingBottom: '10px', marginBottom: '20px' }}>
               <h2 style={{ margin: 0 }}>🧑‍🏫 Assign Teachers</h2>
               <button onClick={() => setIsAssignModalOpen(false)} style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer' }}>✖</button>
@@ -1086,6 +1117,16 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                 </label>
               ))}
             </div>
+
+            {/* 📘 ITEM 19 A0: what the student studies, each part with its teacher */}
+            <StudentPartsBox
+              partList={partList}
+              setPartList={setPartList}
+              value={selectedParts}
+              onChange={(v) => { setSelectedParts(v); setPartsSuggested(false); }}
+              teachers={allTeachers.filter(t => selectedTeachers.map(String).includes(String(t._id)))}
+              suggested={partsSuggested}
+            />
 
             <button onClick={handleSaveAssignments} disabled={isAssigning} style={{ width: '100%', padding: '12px', backgroundColor: isAssigning ? '#95a5a6' : '#9b59b6', color: 'white', border: 'none', borderRadius: '5px', cursor: isAssigning ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
               {isAssigning ? 'Saving...' : 'Save Assignments'}

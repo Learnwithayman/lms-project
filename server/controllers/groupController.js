@@ -129,6 +129,7 @@ const shape = (g) => ({
   weekday: g.weekday, time: g.time, timeZone: g.timeZone, durationMinutes: g.durationMinutes, startDate: g.startDate,
   whatsappLink: g.whatsappLink, classroomLink: g.classroomLink, zoomLink: g.zoomLink,
   seatPrice: g.seatPrice, teacherSeatBonus: g.teacherSeatBonus, active: g.active, calendarEventId: g.calendarEventId,
+  studyParts: g.studyParts || [], // 📘 Item 19 A0
   members: (g.members || []).map((m) => ({ id: String(m._id), studentId: String(m.student && m.student._id ? m.student._id : m.student), name: m.name, billing: m.billing, paypalSubscriptionId: m.paypalSubscriptionId, joinedAt: m.joinedAt, leftAt: m.leftAt }))
 });
 

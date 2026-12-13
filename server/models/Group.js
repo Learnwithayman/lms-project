@@ -31,6 +31,7 @@ const groupSchema = new mongoose.Schema({
   active: { type: Boolean, default: true },
   calendarEventId: { type: String, default: '' },            // the current weekly series in Google Calendar
   pastEventIds: [{ type: String }],                          // older series (time / teacher changed)
+  studyParts: [{ type: String }],                            // 📘 Item 19 A0: the study part(s) of this group (e.g. 'quran_tajweed')
   members: [memberSchema]
 }, { timestamps: true });
 

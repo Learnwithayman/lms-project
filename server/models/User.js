@@ -62,6 +62,15 @@ const userSchema = mongoose.Schema(
     // --- ASSIGNED TEACHERS (For Students) ---
     assignedTeacher: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, 
     assignedTeachers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], 
+    // 📘 Item 19 A0 (13 Dec): the study parts this student learns (e.g. Hadith, Tajweed), each with its teacher
+    // (null = any of the assigned teachers). The list of parts is in utils/studyParts.js.
+    studyParts: [
+      {
+        part: { type: String, required: true },
+        teacher: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        _id: false
+      }
+    ],
 
     // ==========================================
     // ✨ PAYPAL BILLING ENGINE (Subscriptions & Invoices)
