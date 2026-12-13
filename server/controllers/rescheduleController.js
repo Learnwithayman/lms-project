@@ -61,6 +61,14 @@ const toTeacher = (teacher, text, ev, ctx) => {
 const undoNote = (act) => (act && act.actionId ? ' Messages go out in 1 minute. ↩️ You can undo this for 10 minutes (Manage window → Recent actions).' : '');
 
 const studentTz = (ev) => (ev && ev.start && ev.start.timeZone) || A.STUDENT_TZ;
+// 🌍 ITEM 29 (13 Dec, Ayman: a family got "moved to 2:30 AM", the Cairo time of a class made in Google Calendar in Cairo time).
+// Messages to the family show the time in THEIR zone and always name it. Their zone = the one saved on the student
+// (Manage Users), else the class's own zone. Cairo is only used when both say Cairo (the old default of a student).
+// The calendar events themselves are never changed here.
+const okTz = (tz) => { try { return !!tz && !!new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { return false; } };
+const msgTz = (ev, student) => [student && student.timezone !== A.CAIRO_TZ ? student.timezone : null, ev && ev.start && ev.start.timeZone, student && student.timezone, A.STUDENT_TZ].find(okTz);
+const zoneName = (tz) => (tz === A.CAIRO_TZ ? 'Cairo' : String(tz).split('/').pop().replace(/_/g, ' '));
+const stuTime = (date, tz) => `${A.fmtTime(date, tz)} (${zoneName(tz)} time)`;
 
 // 🎥 30 Nov: a class booked / moved for a teacher uses THAT teacher's own Zoom room (Manage Users → Edit teacher),
 // not the Zoom of the class it was copied from. No room saved for the teacher → the copied Zoom stays.
@@ -287,7 +295,7 @@ const studentPostpone = handle(async (req, res) => {
 
   logChange({ action: 'postpone', by: 'student', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher && teacher._id, teacherName: teacher && teacher.name, eventId: ev.id, title: ev.summary, oldStart: start, reason: String(student._id) === String(req.user._id) ? 'Postponed by student' : `Postponed by student (from ${req.user.name}'s login)`, credit: true });
 
-  await toStudent(student, M.studentPostponed(student, A.fmtTime(start, studentTz(ev))), ev);
+  await toStudent(student, M.studentPostponed(student, stuTime(start, msgTz(ev, student))), ev);
   if (teacher) {
     if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(start), 'postponed by the student. They will book a new time from your free hours'), ev);
     else await toTeacher(teacher, M.teacherUpdateNow(teacher, student.name, cairo(start)), ev);
@@ -353,7 +361,7 @@ const bookMakeup = handle(async (req, res) => {
 
   logChange({ action: 'book', by: 'student', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: created.id, title: summary, oldStart: credit.originalClassDate, newStart: start, reason: 'Makeup booked by student', credit: true });
 
-  await toStudent(student, M.studentMakeupBooked(student, A.fmtTime(start, timeZone), teacher.name), created);
+  await toStudent(student, M.studentMakeupBooked(student, stuTime(start, msgTz({ start: { timeZone } }, student)), teacher.name), created);
   await toTeacher(teacher, M.teacherBooked(teacher, student.name, cairo(start), { makeup: true, oldTime: credit.source === 'postpone' || credit.source === 'admin-postpone' ? cairo(credit.originalClassDate) : null }), created);
 
   res.status(200).json({ message: 'Makeup class booked!', start, eventId: created.id, studentName: student.name });
@@ -423,6 +431,7 @@ const adminPostpone = handle(async (req, res) => {
   const student = await User.findById(studentLite._id);
   const oldStart = A.eventStart(ev);
   const tz = studentTz(ev);
+  const mtz = msgTz(ev, student); // 🌍 Item 29: the time in the family's own zone, named
   const base = { by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher && teacher._id, teacherName: teacher && teacher.name, eventId: ev.id, title: ev.summary, oldStart, reason: reason || '' };
   const ctx = U.newAction(req, 'postpone', { student }); // ↩️ Step 31
   ctx.undo.studentId = student._id;
@@ -439,9 +448,9 @@ const adminPostpone = handle(async (req, res) => {
     const ch = await logChange({ ...base, action: 'postpone', credit: true });
     ctx.undo.changeId = ch && ch._id;
     ctx.label = `Postponed ${student.name}'s class (${cairo(oldStart)} Cairo)`;
-    ctx.undo.correction = `✅ The class on ${A.fmtTime(oldStart, tz)} stays as it was.`;
+    ctx.undo.correction = `✅ The class on ${stuTime(oldStart, mtz)} stays as it was.`;
     ctx.undo.correctionTeacher = `✅ The class on ${cairo(oldStart)} Cairo stays as it was.`;
-    await toStudent(student, M.studentPostponed(student, A.fmtTime(oldStart, tz)), ev, ctx);
+    await toStudent(student, M.studentPostponed(student, stuTime(oldStart, mtz)), ev, ctx);
     if (teacher) {
       if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'postponed by the admin. The student will book a new time from your free hours'), ev, ctx);
       else await toTeacher(teacher, M.teacherUpdateNow(teacher, student.name, cairo(oldStart)), ev, ctx);
@@ -466,9 +475,9 @@ const adminPostpone = handle(async (req, res) => {
     const ch = await logChange({ ...base, action: 'move', newStart: start });
     ctx.undo.changeId = ch && ch._id;
     ctx.label = `Moved ${student.name}'s class from ${cairo(oldStart)} to ${cairo(start)} Cairo`;
-    ctx.undo.correction = `✅ The class stays at its original time: ${A.fmtTime(oldStart, tz)}.`;
+    ctx.undo.correction = `✅ The class stays at its original time: ${stuTime(oldStart, mtz)}.`;
     ctx.undo.correctionTeacher = `✅ The class stays at its original time: ${cairo(oldStart)} Cairo.`;
-    await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), null), ev, ctx);
+    await toStudent(student, M.studentMoved(student, stuTime(oldStart, mtz), stuTime(start, mtz), null), ev, ctx);
     if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), `moved to *${cairo(start)} Cairo*`), ev, ctx);
     const act = await U.saveAction(ctx);
     return res.status(200).json({ message: 'Class moved and both sides notified.' + undoNote(act), actionId: act.actionId });
@@ -487,9 +496,9 @@ const adminPostpone = handle(async (req, res) => {
   const ch = await logChange({ ...base, action: 'teacher-change', newStart: start, newTeacher: newTeacher._id, newTeacherName: newTeacher.name });
   ctx.undo.changeId = ch && ch._id;
   ctx.label = `Moved ${student.name}'s class (${cairo(oldStart)} Cairo) to ${newTeacher.name}`;
-  ctx.undo.correction = `✅ The class stays as it was: ${A.fmtTime(oldStart, tz)}${teacher ? ` with ${teacher.name}` : ''}.`;
+  ctx.undo.correction = `✅ The class stays as it was: ${stuTime(oldStart, mtz)}${teacher ? ` with ${teacher.name}` : ''}.`;
   ctx.undo.correctionTeacher = `✅ The class stays as it was: ${cairo(oldStart)} Cairo${teacher ? ` with ${teacher.name}` : ''}.`;
-  await toStudent(student, M.studentMoved(student, A.fmtTime(oldStart, tz), A.fmtTime(start, tz), newTeacher.name), ev, ctx);
+  await toStudent(student, M.studentMoved(student, stuTime(oldStart, mtz), stuTime(start, mtz), newTeacher.name), ev, ctx);
   if (teacher && String(teacher._id) !== String(newTeacher._id)) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'moved to another teacher'), ev, ctx);
   await toTeacher(newTeacher, M.teacherBooked(newTeacher, student.name, cairo(start), { byAdmin: true }), { description }, ctx);
   const act = await U.saveAction(ctx);
@@ -552,9 +561,9 @@ const adminCancel = handle(async (req, res) => {
 
   ctx.undo.changeId = ch && ch._id;
   ctx.label = `Cancelled ${student ? student.name : (ev.summary || 'the')}'s class (${cairo(start)} Cairo)`;
-  ctx.undo.correction = `✅ The class on ${A.fmtTime(start, studentTz(ev))} is NOT cancelled; it stays as planned.`;
+  ctx.undo.correction = `✅ The class on ${stuTime(start, msgTz(ev, student))} is NOT cancelled; it stays as planned.`;
   ctx.undo.correctionTeacher = `✅ The class on ${cairo(start)} Cairo is NOT cancelled; it stays as planned.`;
-  if (student) await toStudent(student, M.studentCancelled(student, A.fmtTime(start, studentTz(ev)), giveCredit), ev, ctx);
+  if (student) await toStudent(student, M.studentCancelled(student, stuTime(start, msgTz(ev, student)), giveCredit), ev, ctx);
   if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, student ? student.name : (parseEventStudent(ev).name || 'the student'), cairo(start), 'cancelled'), ev, ctx);
 
   const act = await U.saveAction(ctx);
@@ -707,13 +716,13 @@ const adminBookClass = handle(async (req, res) => {
   ctx.undo.createdEventId = created.id;
   ctx.undo.creditUsedId = credit ? credit._id : null;
   ctx.undo.title = summary;
-  ctx.undo.correction = `The class on ${A.fmtTime(start, timeZone)} is NOT booked.`;
+  ctx.undo.correction = `The class on ${stuTime(start, msgTz({ start: { timeZone } }, student))} is NOT booked.`;
   ctx.undo.correctionTeacher = `The class on ${cairo(start)} Cairo is NOT booked.`;
   ctx.label = `Booked ${credit ? 'a makeup' : 'an extra class'} for ${student.name} (${cairo(start)} Cairo, ${teacher.name})`;
   const ch = await logChange({ action: 'book', by: 'admin', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: created.id, title: summary,oldStart: credit ? credit.originalClassDate : undefined, newStart: start, reason: credit ? 'Makeup booked by the admin' : 'Extra class booked by the admin', credit: !!credit });
 
   ctx.undo.changeId = ch && ch._id;
-  const studentText = credit ? M.studentMakeupBooked(student, A.fmtTime(start, timeZone), teacher.name) : M.studentClassBooked(student, A.fmtTime(start, timeZone), teacher.name);
+  const studentText = credit ? M.studentMakeupBooked(student, stuTime(start, msgTz({ start: { timeZone } }, student)), teacher.name) : M.studentClassBooked(student, stuTime(start, msgTz({ start: { timeZone } }, student)), teacher.name);
   await toStudent(student, studentText, created, ctx);
   await toTeacher(teacher, M.teacherBooked(teacher, student.name, cairo(start), { makeup: !!credit, byAdmin: true, oldTime: credit && (credit.source === 'postpone' || credit.source === 'admin-postpone') ? cairo(credit.originalClassDate) : null }), created, ctx);
   const act = await U.saveAction(ctx);
