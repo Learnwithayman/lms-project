@@ -46,8 +46,9 @@ export default function WeeklyClassesForm({ value, onChange, teachers, timeZone 
   );
 }
 
-export const saveWeeklyClasses = async (apiUrl, studentId, value, timeZone) => {
+// 🔁 14 Dec (Ayman): replace = CHANGE the weekly times: their current weekly classes with this teacher stop before the first new one
+export const saveWeeklyClasses = async (apiUrl, studentId, value, timeZone, replace = false) => {
   const token = localStorage.getItem('token');
-  const res = await axios.post(`${apiUrl}/api/schedule/admin/student/${studentId}/weekly-classes`, { teacherId: value.teacherId, slots: value.slots, sendWelcome: value.sendWelcome !== false, timeZone }, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await axios.post(`${apiUrl}/api/schedule/admin/student/${studentId}/weekly-classes`, { teacherId: value.teacherId, slots: value.slots, sendWelcome: value.sendWelcome !== false, timeZone, replaceWithTeacher: replace || undefined }, { headers: { Authorization: `Bearer ${token}` } });
   return res.data;
 };

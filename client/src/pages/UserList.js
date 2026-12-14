@@ -1247,23 +1247,26 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                 );
               })()}
               <WeeklyClassesForm value={profileWeekly} onChange={setProfileWeekly} teachers={allTeachers} timeZone={selectedStudent.timezone || 'America/New_York'} />
-              {profileWeekly.teacherId && (
-                <button type="button" disabled={isSettingUp} onClick={async () => {
+              {/* 🔁 14 Dec (Ayman): two buttons: ✅ ADD weekly classes, or 🔁 CHANGE the weekly times (the current ones with this teacher stop) */}
+              {profileWeekly.teacherId && [false, true].map((replace) => (
+                <button key={String(replace)} type="button" disabled={isSettingUp} onClick={async () => {
                   const t = allTeachers.find((x) => x._id === profileWeekly.teacherId);
-                  if (!window.confirm(`Create ${profileWeekly.slots.length} weekly class(es) for ${selectedStudent.name} with ${t ? t.name : 'the teacher'} in Google Calendar?${profileWeekly.sendWelcome !== false ? '\n\nThe welcome message goes to the student group' : ''}, and the teacher's group is told (in 1 minute). ↩️ Undo for 10 minutes in the Manage window.`)) return;
+                  const tName = t ? t.name : 'the teacher';
+                  if (replace && !window.confirm(`CHANGE the weekly times of ${selectedStudent.name} with ${tName}?\n\n• Their current weekly classes with ${tName} stop just before the first new class (classes before it stay)\n• The ${profileWeekly.slots.length} new weekly class(es) go on Google Calendar\n• The family gets "Before / From now on", and the teacher is told (in 1 minute)\n• Classes with other teachers are not touched\n↩️ Undo for 10 minutes in the Manage window.`)) return;
+                  if (!replace && !window.confirm(`Create ${profileWeekly.slots.length} weekly class(es) for ${selectedStudent.name} with ${tName} in Google Calendar?${profileWeekly.sendWelcome !== false ? '\n\nThe welcome message goes to the student group' : ''}, and the teacher's group is told (in 1 minute). ↩️ Undo for 10 minutes in the Manage window.\n\n⚠️ This ADDS classes: the ones already set up stay. To change the times, use 🔁 Change the weekly times.`)) return;
                   setIsSettingUp(true);
                   try {
-                    const out = await saveWeeklyClasses(API_URL, selectedStudent._id, profileWeekly, selectedStudent.timezone || 'America/New_York');
+                    const out = await saveWeeklyClasses(API_URL, selectedStudent._id, profileWeekly, selectedStudent.timezone || 'America/New_York', replace);
                     alert(out.message);
                     setProfileWeekly(emptyWeekly());
                     loadProfileClasses(selectedStudent._id);
                     fetchUsers();
                   } catch (err) { alert(`❌ ${err.response?.data?.message || 'Could not create the classes.'}`); }
                   finally { setIsSettingUp(false); }
-                }} style={{ width: '100%', marginTop: '10px', padding: '10px', backgroundColor: isSettingUp ? '#95a5a6' : '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: isSettingUp ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                  {isSettingUp ? 'Creating...' : '✅ Create the weekly classes'}
+                }} style={{ width: '100%', marginTop: '10px', padding: '10px', backgroundColor: isSettingUp ? '#95a5a6' : (replace ? '#e17055' : '#0984e3'), color: 'white', border: 'none', borderRadius: '5px', cursor: isSettingUp ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                  {isSettingUp ? 'Working...' : replace ? '🔁 Change the weekly times (replace the current ones)' : '✅ Add these weekly classes (the current ones stay)'}
                 </button>
-              )}
+              ))}
 
               {/* 📅 Item 21 (9 Dec): or let the family choose the times themselves (a new schedule, or a CHANGE) */}
               <div style={{ background: '#f5f3ff', border: '1px solid #d6cffd', borderRadius: '6px', padding: '10px', marginTop: '12px' }}>
