@@ -80,6 +80,7 @@ app.use('/api/schedule-links', require('./routes/scheduleLinkRoutes')); // 📅 
 app.use('/api/trial-links', require('./routes/trialLinkRoutes')); // 🎁 Item 23: free trial links
 app.use('/api/study-parts', require('./routes/studyPartRoutes')); // 📘 Item 19 A0: study parts (Hadith, Tajweed...) of students and groups
 app.use('/api/recitations', require('./routes/recitationRoutes')); // 🎙️ Item 19 A: the Qur'an recitation counter
+app.use('/api/lessons', require('./routes/lessonRoutes')); // 📚 Item 19 B: the lesson library (slides + teacher guide)
 app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)
 
 // 🚀 FIXED: Added '0.0.0.0' to explicitly open the port for Render!

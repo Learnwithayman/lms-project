@@ -898,7 +898,11 @@ function Dashboard() {
       ) : (
         <div className="dashboard-header">
           <h1>👋 Welcome, {user.name}</h1>
-          <button onClick={handleLogout} className="logout-btn">Logout</button>
+          {/* 📚 ITEM 19 B: the lesson library (slides + teacher guide) */}
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <button onClick={() => navigate('/lessons')} style={{ backgroundColor: '#1A4D2E', color: 'white', padding: '10px 20px' }}>📚 Lessons</button>
+            <button onClick={handleLogout} className="logout-btn">Logout</button>
+          </div>
         </div>
       )}
 

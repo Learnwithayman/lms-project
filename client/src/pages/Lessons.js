@@ -1,0 +1,138 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import axios from 'axios';
+import LessonViewer from '../components/LessonViewer';
+
+// 📚 ITEM 19 B (14 Dec 2026): the lesson library. /lessons = Subject → Course → Lesson list;
+// /lessons/:lessonId = one lesson's slides + teacher guide. Teachers see only lessons the admin marked "checked";
+// the admin sees drafts too and marks them checked (or back to draft).
+const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
+const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+const errText = (e) => e.response?.data?.message || e.message || 'Something went wrong.';
+const imgUrl = (lessonId) => (name) => `${API_URL}/api/lessons/${encodeURIComponent(lessonId)}/images/${encodeURIComponent(name)}`;
+
+const box = { backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 4px 15px rgba(0,0,0,0.05)', padding: '18px 22px', marginBottom: '18px' };
+const badge = (status) => (status === 'checked'
+  ? { backgroundColor: '#e3f9ee', color: '#1e8449', padding: '3px 10px', borderRadius: '20px', fontSize: '12px', fontWeight: 'bold' }
+  : { backgroundColor: '#fff3cd', color: '#8a6d00', padding: '3px 10px', borderRadius: '20px', fontSize: '12px', fontWeight: 'bold' });
+
+function StatusButton({ lesson, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const next = lesson.status === 'checked' ? 'draft' : 'checked';
+  const click = async (e) => {
+    e.stopPropagation();
+    if (next === 'checked' && !window.confirm('Mark this lesson as CHECKED? All teachers will see it.')) return;
+    setBusy(true);
+    try {
+      const { data } = await axios.put(`${API_URL}/api/lessons/${encodeURIComponent(lesson.lessonId)}/status`, { status: next }, auth());
+      onChange(data.lesson);
+    } catch (err) { alert(errText(err)); }
+    setBusy(false);
+  };
+  return (
+    <button onClick={click} disabled={busy} style={{ padding: '6px 12px', fontSize: '13px', backgroundColor: next === 'checked' ? '#00b894' : '#dfe6e9', color: next === 'checked' ? 'white' : '#2d3436' }}>
+      {busy ? '...' : next === 'checked' ? '✅ Mark checked' : '↩️ Back to draft'}
+    </button>
+  );
+}
+
+export default function Lessons() {
+  const navigate = useNavigate();
+  const { lessonId } = useParams();
+  const [list, setList] = useState(null);
+  const [one, setOne] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!localStorage.getItem('token')) { navigate('/'); return; }
+    setError('');
+    if (lessonId) {
+      setOne(null);
+      axios.get(`${API_URL}/api/lessons/${encodeURIComponent(lessonId)}`, auth()).then((r) => setOne(r.data)).catch((e) => setError(errText(e)));
+    } else {
+      axios.get(`${API_URL}/api/lessons`, auth()).then((r) => setList(r.data)).catch((e) => setError(errText(e)));
+    }
+  }, [lessonId, navigate]);
+
+  const isAdmin = (one || list)?.isAdmin;
+  const home = isAdmin ? '/admin' : '/dashboard';
+  const page = { maxWidth: '1100px', margin: '0 auto', padding: '24px 16px 60px' };
+
+  if (error) {
+    return (
+      <div style={page}>
+        <p style={{ color: '#d63031' }}>{error}</p>
+        <button onClick={() => navigate(lessonId ? '/lessons' : '/dashboard')} style={{ padding: '8px 16px' }}>← Back</button>
+      </div>
+    );
+  }
+
+  // One lesson: slides + teacher guide
+  if (lessonId) {
+    if (!one) return <div style={page}>Loading the lesson...</div>;
+    const l = one.lesson;
+    return (
+      <div style={page}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '14px' }}>
+          <button onClick={() => navigate('/lessons')} style={{ padding: '8px 14px', backgroundColor: '#dfe6e9', color: '#2d3436' }}>← All lessons</button>
+          <h2 style={{ margin: '0 auto 0 6px', fontSize: '22px' }}>{l.title.en} <span style={{ fontFamily: "'Traditional Arabic','Amiri',serif", fontWeight: 'normal' }}>{l.title.ar}</span></h2>
+          <span style={badge(l.status)}>{l.status === 'checked' ? 'Checked' : 'Draft (admin only)'}</span>
+          {one.isAdmin && <StatusButton lesson={l} onChange={(nl) => setOne({ ...one, lesson: { ...l, ...nl } })} />}
+        </div>
+        <div style={{ color: '#636e72', fontSize: '14px', marginBottom: '14px' }}>{l.course.title} · Lesson {l.order}</div>
+        <LessonViewer lesson={l} imgUrl={imgUrl(l.lessonId)} />
+      </div>
+    );
+  }
+
+  // The library
+  if (!list) return <div style={page}>Loading the lessons...</div>;
+  const partLabel = (key) => list.parts.find((p) => p.key === key)?.label || key;
+  const partSubject = (key) => list.parts.find((p) => p.key === key)?.subject;
+  const subjects = Object.keys(list.subjects).map((s) => {
+    const lessons = list.lessons.filter((l) => partSubject(l.part) === s);
+    const courses = [];
+    lessons.forEach((l) => {
+      let c = courses.find((x) => x.key === l.course.key && x.part === l.part);
+      if (!c) { c = { key: l.course.key, part: l.part, title: l.course.title, lessons: [] }; courses.push(c); }
+      c.lessons.push(l);
+    });
+    return { key: s, label: list.subjects[s], courses };
+  });
+  const updateRow = (nl) => setList({ ...list, lessons: list.lessons.map((x) => (x.lessonId === nl.lessonId ? { ...x, ...nl } : x)) });
+
+  return (
+    <div style={page}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
+        <button onClick={() => navigate(home)} style={{ padding: '8px 14px', backgroundColor: '#dfe6e9', color: '#2d3436' }}>← Back</button>
+        <h1 style={{ margin: 0, fontSize: '26px' }}>📚 Lessons</h1>
+      </div>
+      {isAdmin && (
+        <p style={{ ...box, backgroundColor: '#fffbea', fontSize: '14px' }}>
+          Admin: drafts are seen by you only. Open a lesson, go through its slides and the check list at the end of the Teacher guide, then press <b>Mark checked</b>: all teachers will see it.
+        </p>
+      )}
+      {list.lessons.length === 0 && <p style={box}>No lessons yet.</p>}
+      {subjects.filter((s) => s.courses.length).map((s) => (
+        <div key={s.key} style={box}>
+          <h2 style={{ marginTop: 0, fontSize: '21px' }}>{s.label}</h2>
+          {s.courses.map((c) => (
+            <div key={c.part + c.key} style={{ marginBottom: '14px' }}>
+              <div style={{ fontWeight: 'bold', color: '#1A4D2E', marginBottom: '6px' }}>{c.title} <span style={{ color: '#636e72', fontWeight: 'normal', fontSize: '13px' }}>· {partLabel(c.part)}</span></div>
+              {c.lessons.map((l) => (
+                <div key={l.lessonId} onClick={() => navigate(`/lessons/${encodeURIComponent(l.lessonId)}`)}
+                  style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid #eee', marginBottom: '6px', cursor: 'pointer' }}>
+                  <span style={{ minWidth: '70px', color: '#636e72', fontSize: '13px' }}>Lesson {l.order}</span>
+                  <span style={{ fontWeight: 600 }}>{l.title.en}</span>
+                  <span style={{ fontFamily: "'Traditional Arabic','Amiri',serif", fontSize: '19px', color: '#1A4D2E', marginRight: 'auto' }}>{l.title.ar}</span>
+                  {isAdmin && <span style={badge(l.status)}>{l.status === 'checked' ? 'Checked' : 'Draft'}</span>}
+                  {isAdmin && <StatusButton lesson={l} onChange={updateRow} />}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -713,6 +713,10 @@ function AdminDashboard() {
         <button onClick={() => navigate('/teacher-hours')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#6c5ce7', color: 'white', fontWeight: 'bold', border: 'none'}}>
           🗓️ Teacher hours
         </button>
+        {/* 📚 Item 19 B (14 Dec): the lesson library; the admin marks lessons checked */}
+        <button onClick={() => navigate('/lessons')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#1A4D2E', color: 'white', fontWeight: 'bold', border: 'none'}}>
+          📚 Lessons
+        </button>
         {/* 🛠️ STEP 11b: open the Manage window for ANY student (not only those with a class today) */}
         <button onClick={() => { setManageSearch(''); setManagePickerOpen(true); }} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#0984e3', color: 'white', fontWeight: 'bold', border: 'none'}}>
           🛠️ Manage a student
