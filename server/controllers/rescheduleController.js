@@ -241,10 +241,31 @@ const familyChild = async (req, studentId) => {
   return User.findById(child._id);
 };
 
-// Credit used for a booking with this teacher: same teacher first, then credits with no teacher, then the oldest
+// ==========================================
+// 🧩 ITEM 28 (15 Dec): A LONG MAKEUP CLASS MAY BE TAKEN IN SHORTER PIECES
+// ==========================================
+// The DEFAULT never changes: the student is offered only times where the WHOLE class fits. If there is no such time,
+// they may choose a shorter piece; the rest stays on the same credit (minutesLeft) and is booked later. One class is
+// still ONE credit however it is split. A piece is at least 30 minutes, and never leaves a remainder under 30.
+const PIECE_MIN = 30;
+const minutesLeftOf = (c) => (c.minutesLeft == null ? (c.durationMinutes || 60) : c.minutesLeft);
+const splitChoices = (left) => [...new Set([left, 90, 60, 45, 30])]
+  .filter((m) => m >= PIECE_MIN && m <= left && (left - m === 0 || left - m >= PIECE_MIN))
+  .sort((a, b) => b - a);
+// the length the student asked for: empty = the whole of what is left; an unoffered value = refused (null)
+const readPiece = (raw, left) => {
+  if (raw === undefined || raw === null || raw === '') return left;
+  const m = Number(raw);
+  return splitChoices(left).includes(m) ? m : null;
+};
+
+// Credit used for a booking with this teacher: a part-used one first (finish it before starting another),
+// then the same teacher, then credits with no teacher, then the oldest
 const pickCredit = (student, teacherId) => {
   const credits = activeCredits(student).sort((a, b) => new Date(a.expirationDate) - new Date(b.expirationDate));
-  return credits.find((c) => String(c.teacher) === String(teacherId)) || credits.find((c) => !c.teacher) || credits[0] || null;
+  const started = credits.filter((c) => c.minutesLeft != null && c.minutesLeft < (c.durationMinutes || 60)); // 🧩 Item 28
+  return started.find((c) => String(c.teacher) === String(teacherId)) || started[0]
+    || credits.find((c) => String(c.teacher) === String(teacherId)) || credits.find((c) => !c.teacher) || credits[0] || null;
 };
 
 // @route GET /api/schedule/free-slots?teacherId= (Student)
@@ -258,13 +279,26 @@ const getStudentFreeSlots = handle(async (req, res) => {
   if (!credit) return res.status(200).json({ fresh: A.isFresh(teacher), slots: [], noCredit: true });
   if (!A.isFresh(teacher)) return res.status(200).json({ fresh: false, slots: [] });
 
-  const slots = await A.bookableSlots({ teacher, student, durationMin: credit.durationMinutes || 60 });
-  if (!slots.length && !credit.noSlotsAlertAt) {
+  // 🧩 Item 28: by default the whole class (or whatever is left of it); ?pieceMinutes asks for a shorter piece
+  const left = minutesLeftOf(credit);
+  const piece = readPiece(req.query.pieceMinutes, left);
+  if (piece === null) throw new HttpError(400, 'Please choose one of the class lengths offered.');
+
+  const slots = await A.bookableSlots({ teacher, student, durationMin: piece });
+  if (!slots.length && piece === left && !credit.noSlotsAlertAt) { // only the full length tells the admin
     credit.noSlotsAlertAt = new Date();
     await student.save();
     await send(ADMIN_GROUP_TARGET, M.adminNoFreeTimes(student.name, teacher.name));
   }
-  res.status(200).json({ fresh: true, slots, durationMinutes: credit.durationMinutes || 60, noSlots: slots.length === 0 });
+  res.status(200).json({
+    fresh: true,
+    slots,
+    durationMinutes: piece,                       // the length each time below would book
+    classMinutes: credit.durationMinutes || 60,   // the whole class
+    minutesLeft: left,                            // still to book on this credit
+    splitChoices: splitChoices(left),             // 🧩 Item 28: the lengths the student may pick
+    noSlots: slots.length === 0
+  });
 });
 
 // @route POST /api/schedule/postpone { eventId } (Student) — 5+ hours before the class
@@ -323,7 +357,10 @@ const bookMakeup = handle(async (req, res) => {
   }
 
   const start = new Date(req.body.start);
-  const durationMin = credit.durationMinutes || 60;
+  // 🧩 Item 28: the whole of what is left, or the shorter piece the student picked
+  const left = minutesLeftOf(credit);
+  const durationMin = readPiece(req.body.pieceMinutes, left);
+  if (durationMin === null) throw new HttpError(400, 'Please choose one of the class lengths offered.');
   const slots = await A.bookableSlots({ teacher, student, durationMin });
   if (Number.isNaN(start.getTime()) || !slots.some((s) => s.getTime() === start.getTime())) {
     throw new HttpError(409, 'This time is no longer free. Please choose another time.');
@@ -354,9 +391,15 @@ const bookMakeup = handle(async (req, res) => {
     ...(template.colorId ? { colorId: template.colorId } : {})
   });
 
-  credit.isUsed = true;
-  credit.usedAt = new Date();
-  credit.usedForEventId = created.id;
+  // 🧩 Item 28: the credit is finished only when nothing is left of the class
+  const rest = Math.max(0, left - durationMin);
+  credit.minutesLeft = rest;
+  credit.pieces = [...(credit.pieces || []), { eventId: created.id, start, minutes: durationMin }];
+  if (rest === 0) {
+    credit.isUsed = true;
+    credit.usedAt = new Date();
+    credit.usedForEventId = created.id;
+  }
   credit.waitingTeacherUpdate = false;
   await student.save();
 
@@ -365,7 +408,7 @@ const bookMakeup = handle(async (req, res) => {
   await toStudent(student, M.studentMakeupBooked(student, stuTime(start, msgTz({ start: { timeZone } }, student)), teacher.name), created);
   await toTeacher(teacher, M.teacherBooked(teacher, student.name, cairo(start), { makeup: true, oldTime: credit.source === 'postpone' || credit.source === 'admin-postpone' ? cairo(credit.originalClassDate) : null }), created);
 
-  res.status(200).json({ message: 'Makeup class booked!', start, eventId: created.id, studentName: student.name });
+  res.status(200).json({ message: 'Makeup class booked!', start, eventId: created.id, studentName: student.name, minutesLeft: rest, classMinutes: credit.durationMinutes || 60, bookedMinutes: durationMin }); // 🧩 Item 28
 });
 
 // ------------------------------------------------------------
@@ -619,7 +662,7 @@ const getAdminStudentManage = handle(async (req, res) => {
   res.status(200).json({
     student: { id: String(student._id), name: student.name, hasGroup: !!(student.studentGroupId || '').trim(), paused: !!(student.pause && student.pause.kind === 'full') },
     classes,
-    credits: credits.map((c) => ({ id: String(c._id), expirationDate: c.expirationDate, originalClassDate: c.originalClassDate, teacherId: c.teacher ? String(c.teacher) : null, teacherName: c.teacherName || '', reason: c.reason || '', durationMinutes: c.durationMinutes || 60, waiting: !!c.waitingTeacherUpdate })),
+    credits: credits.map((c) => ({ id: String(c._id), expirationDate: c.expirationDate, originalClassDate: c.originalClassDate, teacherId: c.teacher ? String(c.teacher) : null, teacherName: c.teacherName || '', reason: c.reason || '', durationMinutes: c.durationMinutes || 60, minutesLeft: minutesLeftOf(c), waiting: !!c.waitingTeacherUpdate })),
     teachers: teachers.filter((t) => (t.teacherGroupId || '').trim()).map((t) => ({ id: String(t._id), name: t.name, fresh: A.isFresh(t) })),
     mainTeacherId: main ? String(main._id) : null,
     history: history.map((h) => ({ action: h.action, by: h.by, when: h.createdAt, oldStart: h.oldStart, newStart: h.newStart, teacherName: h.teacherName, reason: h.reason, credit: h.credit }))

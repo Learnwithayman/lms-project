@@ -17,6 +17,14 @@ const STUDENT_VIDEOS = [
   { file: 'en-4-progress-and-reports.mp4', title: '4. Your progress and monthly reports', len: '0:48' }
 ];
 
+// 🧩 Item 28 (15 Dec): class lengths in words, so the student always sees how long a time books (90 → "1 h 30 min")
+const lenWords = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`);
+const slotRange = (slot, minutes) => {
+  const t = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const from = new Date(slot);
+  return `${t(from)} – ${t(new Date(from.getTime() + minutes * 60000))}`;
+};
+
 const FEEDBACK_TEMPLATES = {
   "Commendation": {
     Standard: "Masha'Allah, excellent progress! Through dedicated effort and the tawfiq of Allah (SWT), all learning goals for the month were successfully completed. May Allah (SWT) continue to bless your efforts."
@@ -98,6 +106,7 @@ function Dashboard() {
   const [bookStudentId, setBookStudentId] = useState(''); // 👪 which child the makeup is for (brothers / sisters on one link)
   const [freeSlots, setFreeSlots] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState('');
+  const [pieceMinutes, setPieceMinutes] = useState(null); // 🧩 Item 28: a shorter piece of a long makeup class
   const [isBooking, setIsBooking] = useState(false);
   const [postponingId, setPostponingId] = useState(null);
   const [mySchedule, setMySchedule] = useState(null);
@@ -620,13 +629,14 @@ function Dashboard() {
   // ==========================================
   const authConfig = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
 
-  const loadFreeSlots = async (teacherId, studentId = bookStudentId) => {
+  const loadFreeSlots = async (teacherId, studentId = bookStudentId, piece = null) => {
     setBookTeacherId(teacherId);
     setFreeSlots(null);
     setSelectedSlot('');
+    setPieceMinutes(piece); // 🧩 Item 28
     if (!teacherId) return;
     try {
-      const res = await axios.get(`${API_URL}/api/schedule/free-slots?teacherId=${teacherId}${studentId ? `&studentId=${studentId}` : ''}`, authConfig());
+      const res = await axios.get(`${API_URL}/api/schedule/free-slots?teacherId=${teacherId}${studentId ? `&studentId=${studentId}` : ''}${piece ? `&pieceMinutes=${piece}` : ''}`, authConfig());
       setFreeSlots(res.data);
     } catch (error) {
       setFreeSlots({ error: error.response?.data?.message || 'Could not load free times.' });
@@ -688,12 +698,20 @@ function Dashboard() {
     if (!selectedSlot || !bookTeacherId) return;
     setIsBooking(true);
     try {
-      const booked = await axios.post(`${API_URL}/api/schedule/book-makeup`, { teacherId: bookTeacherId, start: selectedSlot, studentId: bookStudentId || undefined }, authConfig());
-      alert(`✅ ${(makeupInfo?.children || []).length > 1 && booked.data.studentName ? `${booked.data.studentName}'s` : 'Your'} makeup class is booked for ${new Date(selectedSlot).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}!`);
-      setIsMakeupModalOpen(false);
+      const booked = await axios.post(`${API_URL}/api/schedule/book-makeup`, { teacherId: bookTeacherId, start: selectedSlot, studentId: bookStudentId || undefined, pieceMinutes: pieceMinutes || undefined }, authConfig());
+      const whose = (makeupInfo?.children || []).length > 1 && booked.data.studentName ? `${booked.data.studentName}'s` : 'Your';
+      const when = new Date(selectedSlot).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const stillLeft = Number(booked.data.minutesLeft || 0); // 🧩 Item 28: the class was split, so part of it is still to book
       const token = localStorage.getItem('token');
       fetchClasses(token);
       fetchSubSummary(token);
+      if (stillLeft > 0) {
+        alert(`✅ ${whose} class is booked for ${when}.\n\n${lenWords(stillLeft)} of this class is still to book. Please choose another time now.`);
+        openBooking(bookTeacherId, bookStudentId);
+        return;
+      }
+      alert(`✅ ${whose} makeup class is booked for ${when}!`);
+      setIsMakeupModalOpen(false);
     } catch (error) {
       alert(`❌ ${error.response?.data?.message || 'Could not book this time.'}`);
       if (error.response?.status === 409) loadFreeSlots(bookTeacherId);
@@ -877,6 +895,35 @@ function Dashboard() {
 
   const selectedClass = classes.find(c => (c.id === currentClassId || c._id === currentClassId));
   const liveClass = classes.find(cls => cls.status !== 'completed' && isClassLive(cls.startTime));
+
+  // 🧩 Item 28 (15 Dec): when there is no time long enough, the student may take the class in shorter pieces.
+  // The rest stays on the same credit, so one class is still one credit however it is split.
+  const splitBox = (() => {
+    if (!freeSlots || !freeSlots.splitChoices || freeSlots.splitChoices.length < 2) return null;
+    const left = freeSlots.minutesLeft || freeSlots.durationMinutes || 60;
+    const alt = freeSlots.splitChoices.find((m) => m < left);
+    const chosen = pieceMinutes || left;
+    return (
+      <div style={{ marginTop: '12px', padding: '10px', backgroundColor: '#fff8e7', border: '1px solid #ffeaa7', borderRadius: '8px' }}>
+        <div style={{ fontWeight: 'bold', fontSize: '13px', marginBottom: '4px' }}>🧩 No time long enough? Split this class.</div>
+        <div style={{ fontSize: '12px', color: '#636e72', marginBottom: '8px' }}>
+          If no {lenWords(left)} is free, you can take this class in shorter pieces instead{alt ? `, for example ${lenWords(alt)} now and ${lenWords(left - alt)} another day` : ''}. It still counts as one class.
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {freeSlots.splitChoices.map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => loadFreeSlots(bookTeacherId, bookStudentId, m === left ? null : m)}
+              style={{ padding: '6px 10px', borderRadius: '6px', border: chosen === m ? '2px solid #e17055' : '1px solid #dfe6e9', backgroundColor: chosen === m ? '#ffeaa7' : 'white', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+            >
+              {lenWords(m)}{m === left ? ' (whole class)' : ''}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  })();
 
   return (
     <div className="dashboard-container" style={{ maxWidth: '1000px', margin: '0 auto' }}>
@@ -1902,7 +1949,12 @@ function Dashboard() {
                   : freeSlots.error ? <p style={{ color: '#d63031' }}>{freeSlots.error}</p>
                   : freeSlots.noCredit ? <p style={{ color: '#636e72' }}>You have no makeup credit to use.</p>
                   : !freeSlots.fresh ? <p style={{ color: '#d35400', fontWeight: 'bold' }}>⏳ Your teacher is updating their schedule. You will get a WhatsApp message when you can choose a time.</p>
-                  : freeSlots.slots.length === 0 ? <p style={{ color: '#d35400', fontWeight: 'bold' }}>No free times yet, the admin will help you. 🌿</p>
+                  : freeSlots.slots.length === 0 ? (
+                    <>
+                      <p style={{ color: '#d35400', fontWeight: 'bold', marginBottom: '6px' }}>No free {lenWords(freeSlots.durationMinutes || 60)} time yet, the admin will help you. 🌿</p>
+                      {splitBox}
+                    </>
+                  )
                   : (() => {
                     const groups = {};
                     freeSlots.slots.forEach(slot => {
@@ -1911,6 +1963,15 @@ function Dashboard() {
                     });
                     return (
                       <>
+                        {/* 🧩 Item 28 (15 Dec): say plainly how long each time books, so a 30-minute grid is not read as 30-minute classes */}
+                        <p style={{ margin: '0 0 4px 0', fontSize: '13px', color: '#2d3436', fontWeight: 'bold' }}>
+                          Each time below books your full {lenWords(freeSlots.durationMinutes || 60)} class.
+                        </p>
+                        {freeSlots.minutesLeft != null && freeSlots.classMinutes != null && freeSlots.minutesLeft < freeSlots.classMinutes && (
+                          <p style={{ margin: '0 0 4px 0', fontSize: '13px', color: '#d35400' }}>
+                            {lenWords(freeSlots.minutesLeft)} of your {lenWords(freeSlots.classMinutes)} class is still to book.
+                          </p>
+                        )}
                         <p style={{ margin: '0 0 10px 0', fontSize: '13px', color: '#636e72' }}>Times are shown in your own time zone. Choose one:</p>
                         {Object.entries(groups).map(([dayLabel, daySlots]) => (
                           <div key={dayLabel} style={{ marginBottom: '12px' }}>
@@ -1918,14 +1979,15 @@ function Dashboard() {
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                               {daySlots.map(slot => (
                                 <button key={slot} type="button" onClick={() => setSelectedSlot(slot)} style={{ padding: '6px 10px', borderRadius: '6px', border: selectedSlot === slot ? '2px solid #00b894' : '1px solid #dfe6e9', backgroundColor: selectedSlot === slot ? '#eafaf1' : 'white', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>
-                                  {new Date(slot).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                                  {slotRange(slot, freeSlots.durationMinutes || 60)}
                                 </button>
                               ))}
                             </div>
                           </div>
                         ))}
+                        {splitBox}
                         <button onClick={handleBookSlot} disabled={!selectedSlot || isBooking} style={{ width: '100%', marginTop: '10px', padding: '12px', backgroundColor: !selectedSlot || isBooking ? '#b2bec3' : '#00b894', color: 'white', border: 'none', borderRadius: '8px', cursor: !selectedSlot || isBooking ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                          {isBooking ? 'Booking...' : selectedSlot ? `✅ Book ${new Date(selectedSlot).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Choose a time'}
+                          {isBooking ? 'Booking...' : selectedSlot ? `✅ Book ${lenWords(freeSlots.durationMinutes || 60)} on ${new Date(selectedSlot).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Choose a time'}
                         </button>
                       </>
                     );
