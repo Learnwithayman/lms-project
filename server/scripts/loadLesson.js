@@ -8,6 +8,7 @@
 //    (quran.com, field text_qpc_hafs). If one piece differs, NOTHING is loaded.
 //    The official text is read from quran_text/<surah>_qpc_hafs.json beside the lesson (fetched and saved once).
 // 2. SVG diagrams are put inside the lesson; pictures (jpg / png / webp) are saved in the database.
+//    An Arabic copy (versions.<v>.ar) must have the same slides, items, questions and homework steps as the English.
 // 3. The lesson is saved as a DRAFT. Reloading the same content keeps its status; new content goes back to
 //    draft, so the admin checks it again before teachers see it.
 // --dry-run = only the checks, nothing is saved.
@@ -59,10 +60,36 @@ const officialSurah = async (dir, n) => {
   const course = COURSES[part.key];
   if (!course) stop(`no course is set for the part "${part.key}" yet (add it to COURSES in this script).`);
 
+  // 0. The Arabic copy matches the English (nothing missing)
+  const gaps = [];
+  for (const [k, v] of Object.entries(lesson.versions)) {
+    const a = v.ar;
+    if (!a) continue;
+    const same = (what, x, y) => { if ((x || []).length !== (y || []).length) gaps.push(`${k} ${what}: English ${(x || []).length}, Arabic ${(y || []).length}`); };
+    same('slides', v.slides, a.slides);
+    (v.slides || []).forEach((s, i) => {
+      const as = (a.slides || [])[i] || {};
+      if (!as.title) gaps.push(`${k} slide ${i + 1}: no Arabic title`);
+      same(`slide ${i + 1} lines`, s.body, as.body);
+      same(`slide ${i + 1} items`, s.items, as.items);
+      (s.items || []).forEach((it, j) => { const ai = (as.items || [])[j] || {}; if (!ai.en || (it.text && !ai.text)) gaps.push(`${k} slide ${i + 1} item ${j + 1}: Arabic text missing`); });
+      if (as.figures) same(`slide ${i + 1} figures`, s.figures, as.figures);
+    });
+    same('quiz', v.quiz, a.quiz);
+    (v.quiz || []).forEach((q, i) => {
+      const aq = (a.quiz || [])[i] || {};
+      if (!aq.prompt) gaps.push(`${k} question ${i + 1}: no Arabic question`);
+      if (q.options) same(`question ${i + 1} choices`, q.options, aq.options);
+      if (q.modelAnswer && !aq.modelAnswer) gaps.push(`${k} question ${i + 1}: no Arabic model answer`);
+    });
+    if (v.homework) same('homework steps', v.homework.steps, (a.homework || {}).steps);
+  }
+  if (gaps.length) stop('the Arabic copy does not match the English:\n  ' + gaps.join('\n  '));
+
   // 1. Pictures and diagrams
   const images = [];
   for (const v of Object.values(lesson.versions)) {
-    for (const s of v.slides || []) {
+    for (const s of [...(v.slides || []), ...((v.ar && v.ar.slides) || [])]) {
       for (const f of s.figures || []) {
         if (!f.file) continue;
         const full = path.join(dir, f.file);

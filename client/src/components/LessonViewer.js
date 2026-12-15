@@ -74,6 +74,15 @@ const CSS = `
 .lwa-lesson .rtl td, .lwa-lesson .rtl th { text-align:right; }
 .lwa-lesson .g.rtl ul { padding-right:22px; padding-left:0; }
 .lwa-lesson .check li { margin:6px 0; }
+.lwa-lesson .lang-ar .slide { font-family:'Segoe UI',Tahoma,'Traditional Arabic',sans-serif; text-align:right; }
+.lwa-lesson .lang-ar .slide.cover { text-align:center; }
+.lwa-lesson .lang-ar .slide h2 { font-size:32px; }
+.lwa-lesson .lang-ar .slide p { font-size:24px; line-height:1.8; }
+.lwa-lesson .lang-ar .slide .tag { letter-spacing:0; font-size:14px; }
+.lwa-lesson .lang-ar .card { border-left:0; border-right:5px solid var(--c); border-radius:10px 0 0 10px; }
+.lwa-lesson .lang-ar .words .card { border-right:0; border-bottom:5px solid var(--c); border-radius:10px; }
+.lwa-lesson .lang-ar .card b { font-size:20px; }
+.lwa-lesson .lang-ar .card span.t { font-size:17px; }
 @media (max-width:700px) {
   .lwa-lesson .stage { min-height:70vh; }
   .lwa-lesson .slide { padding:24px 20px; }
@@ -83,7 +92,17 @@ const CSS = `
 const COLORS = { green: ['--green', '--green-l'], blue: ['--blue', '--blue-l'], orange: ['--orange', '--orange-l'],
   purple: ['--purple', '--purple-l'], teal: ['--teal', '--teal-l'], red: ['--red', '--red-l'] };
 const STAGES = { 1: 'Stage 1 · Hook & roadmap', 2: 'Stage 2 · Core explanation', 3: 'Stage 3 · Roots & precision',
-  4: 'Stage 4 · The diamonds', 5: 'Stage 5 · Action plan', 6: 'Stage 6 · Assessment' };
+  4: 'Stage 4 · Lessons we learn', 5: 'Stage 5 · Action plan', 6: 'Stage 6 · Assessment' };
+const STAGES_AR = { 1: 'المرحلة ١ · التمهيد وخريطة الدرس', 2: 'المرحلة ٢ · الشرح', 3: 'المرحلة ٣ · الجذور والدقّة',
+  4: 'المرحلة ٤ · الدروس المستفادة', 5: 'المرحلة ٥ · خطة العمل', 6: 'المرحلة ٦ · التقييم' };
+// 🌐 15 Dec: the Arabic copy of a version (versions.<v>.ar), laid over the English in the same order.
+// The Qur'an text, the pictures and the teacher notes are shared; an Arabic diagram replaces the English one.
+const toArabic = (V) => ({ ...V, label: V.ar.label || V.label, slides: V.slides.map((s, i) => {
+  const a = V.ar.slides[i] || {};
+  return { ...s, titleEn: a.title || s.titleEn, body: a.body || s.body,
+    items: s.items && s.items.map((it, j) => ({ ...it, ...((a.items || [])[j] || {}) })),
+    figures: s.figures && s.figures.map((f, j) => ({ ...f, ...((a.figures || [])[j] || {}) })) };
+}) });
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // wrap Arabic runs inside English text so they get the Arabic font and direction
@@ -99,25 +118,26 @@ const toArDigits = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'
 const figsHTML = (s, imgUrl) => '<div class="figs">' + s.figures.map((f) => `<figure class="fig">${f.svg ? f.svg
   : `<img src="${esc(imgUrl(f.image))}" alt="${esc(f.alt)}">`}${f.caption ? `<figcaption>${mix(f.caption)}</figcaption>` : ''}</figure>`).join('') + '</div>';
 
-const slideHTML = (L, ver, s, imgUrl) => {
+const slideHTML = (L, ver, s, imgUrl, lang) => {
+  const T = lang === 'ar' ? arT : mix; // Arabic slides: Arabic text, any English kept left-to-right
   const [c, cl] = COLORS[s.color] || COLORS.green;
   let h = `<section class="slide ${esc(s.layout)}" style="--c:var(${c});--cl:var(${cl})">`;
-  if (s.stage && ver === 'advanced') h += `<div class="tag">${STAGES[s.stage] || ''}</div>`;
+  if (s.stage && ver === 'advanced') h += `<div class="tag">${(lang === 'ar' ? STAGES_AR : STAGES)[s.stage] || ''}</div>`;
   if (s.icon && s.layout !== 'cover') h += `<div class="icon">${esc(s.icon)}</div>`;
   if (s.layout === 'cover') {
     h += `<div class="ar big-ar">${esc(s.titleAr)}</div><h2>${esc(s.titleEn)}</h2>`;
-    (s.body || []).forEach((p) => { h += `<p>${mix(p)}</p>`; });
+    (s.body || []).forEach((p) => { h += `<p>${T(p)}</p>`; });
     return h + '</section>';
   }
   h += `<h2>${esc(s.titleEn)}</h2>`;
   if (s.quran) h += `<div class="qr big-qr">${esc(s.quran)}</div>`;
   if (s.showAyahs && L.surah) {
     h += '<div class="ayahs">';
-    L.surah.ayahs.forEach((a) => { h += `<div class="ayah"><div class="qr">${esc(a.qr)}&nbsp;${toArDigits(a.n)}</div><div class="en">${esc(a.en)}</div></div>`; });
+    L.surah.ayahs.forEach((a) => { h += `<div class="ayah"><div class="qr">${esc(a.qr)}&nbsp;${toArDigits(a.n)}</div>${lang === 'ar' ? '' : `<div class="en">${esc(a.en)}</div>`}</div>`; });
     h += '</div>';
   }
   if (s.figures && s.figures.length && s.figuresFirst) h += figsHTML(s, imgUrl);
-  (s.body || []).forEach((p) => { h += `<p>${mix(p)}</p>`; });
+  (s.body || []).forEach((p) => { h += `<p>${T(p)}</p>`; });
   if (s.figures && s.figures.length && !s.figuresFirst) h += figsHTML(s, imgUrl);
   if (s.items) {
     const kind = s.layout === 'words' ? 'words' : s.layout === 'roots' ? 'roots' : s.layout === 'roadmap' ? 'list roadmap'
@@ -125,7 +145,7 @@ const slideHTML = (L, ver, s, imgUrl) => {
     h += `<div class="grid ${kind}">`;
     s.items.forEach((it) => {
       const top = it.qr ? `<span class="car qr">${esc(it.qr)}</span>` : it.ar ? `<span class="car ar">${esc(it.ar)}</span>` : '';
-      const txt = `<b>${mix(it.en)}</b>${it.text ? `<span class="t">${mix(it.text)}</span>` : ''}`;
+      const txt = `<b>${T(it.en)}</b>${it.text ? `<span class="t">${T(it.text)}</span>` : ''}`;
       h += kind.startsWith('list')
         ? `<div class="card"><div class="ci">${esc(it.icon)}</div><div>${top}${txt}</div></div>`
         : `<div class="card"><span class="ci">${esc(it.icon)}</span>${top}${txt}</div>`;
@@ -159,20 +179,24 @@ export default function LessonViewer({ lesson, imgUrl }) {
   const [idx, setIdx] = useState(0);
   const [showNote, setShowNote] = useState(true);
   const [guideLen, setGuideLen] = useState(30);
+  const [lang, setLang] = useState('en'); // 🌐 15 Dec: English / العربية (lessons that have an Arabic copy)
   const wrapRef = useRef(null);
-  const V = L.versions[ver];
+  const anyAr = verKeys.some((k) => L.versions[k].ar);
+  const ar = lang === 'ar' && !!L.versions[ver].ar;
+  const V = ar ? toArabic(L.versions[ver]) : L.versions[ver];
   const n = V.slides.length;
   const s = V.slides[Math.min(idx, n - 1)];
 
   useEffect(() => {
     const onKey = (e) => {
       if (view !== 'slides') return;
-      if (e.key === 'ArrowRight') setIdx((i) => Math.min(i + 1, n - 1));
-      if (e.key === 'ArrowLeft') setIdx((i) => Math.max(i - 1, 0));
+      const fwd = ar ? 'ArrowLeft' : 'ArrowRight'; // Arabic slides read right to left
+      if (e.key === fwd) setIdx((i) => Math.min(i + 1, n - 1));
+      if (e.key === (ar ? 'ArrowRight' : 'ArrowLeft')) setIdx((i) => Math.max(i - 1, 0));
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [view, n]);
+  }, [view, n, ar]);
 
   const fullScreen = () => {
     const el = wrapRef.current;
@@ -187,6 +211,12 @@ export default function LessonViewer({ lesson, imgUrl }) {
         <div className="seg">
           {verKeys.map((k) => <button key={k} className={k === ver ? 'on' : ''} onClick={() => { setVer(k); setIdx(0); }}>{L.versions[k].label}</button>)}
         </div>
+        {anyAr && (
+          <div className="seg">
+            <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>English</button>
+            <button className={lang === 'ar' ? 'on' : ''} onClick={() => setLang('ar')} style={{ fontFamily: "'Segoe UI',Tahoma,sans-serif" }}>العربية</button>
+          </div>
+        )}
         <div className="seg">
           <button className={view === 'slides' ? 'on' : ''} onClick={() => setView('slides')}>🖥️ Slides</button>
           <button className={view === 'guide' ? 'on' : ''} onClick={() => setView('guide')}>📋 Teacher guide</button>
@@ -196,14 +226,15 @@ export default function LessonViewer({ lesson, imgUrl }) {
 
       {view === 'slides' ? (
         <>
-          <div ref={wrapRef} className="stage-wrap">
-            <div className="stage" dangerouslySetInnerHTML={{ __html: slideHTML(L, ver, s, imgUrl) }} />
+          {lang === 'ar' && !ar && <p style={{ color: '#d35400', fontSize: '14px', margin: '0 0 8px' }}>This version has no Arabic copy yet: showing English.</p>}
+          <div ref={wrapRef} className={'stage-wrap' + (ar ? ' lang-ar' : '')} dir={ar ? 'rtl' : 'ltr'}>
+            <div className="stage" dangerouslySetInnerHTML={{ __html: slideHTML(L, ver, s, imgUrl, ar ? 'ar' : 'en') }} />
             <div className="nav">
-              <button className="btn" disabled={idx === 0} onClick={() => setIdx(idx - 1)}>◀ Back</button>
+              <button className="btn" disabled={idx === 0} onClick={() => setIdx(idx - 1)}>{ar ? '→ السابق' : '◀ Back'}</button>
               <div className="dots">{V.slides.map((_, i) => <i key={i} className={i === idx ? 'on' : ''} onClick={() => setIdx(i)} />)}</div>
-              <span>{idx + 1} / {n}</span>
-              <button className="btn ghost" onClick={fullScreen}>⛶ Full screen</button>
-              <button className="btn" disabled={idx === n - 1} onClick={() => setIdx(idx + 1)}>Next ▶</button>
+              <span>{ar ? `${toArDigits(idx + 1)} من ${toArDigits(n)}` : `${idx + 1} / ${n}`}</span>
+              <button className="btn ghost" onClick={fullScreen}>{ar ? '⛶ ملء الشاشة' : '⛶ Full screen'}</button>
+              <button className="btn" disabled={idx === n - 1} onClick={() => setIdx(idx + 1)}>{ar ? 'التالي ←' : 'Next ▶'}</button>
             </div>
           </div>
           <div style={{ marginTop: '6px' }}>
@@ -216,7 +247,7 @@ export default function LessonViewer({ lesson, imgUrl }) {
         </>
       ) : (
         <div className="page g rtl">
-          <h2 style={{ color: 'var(--green)', marginTop: 0 }}>دليل المعلم · <span className="en-in">{V.label}</span></h2>
+          <h2 style={{ color: 'var(--green)', marginTop: 0 }}>دليل المعلم · <span className="en-in">{L.versions[ver].label}</span></h2>
           <div className="seg" style={{ marginBottom: '6px' }}>
             <button className={guideLen === 30 ? 'on' : ''} onClick={() => setGuideLen(30)}>30 دقيقة</button>
             <button className={guideLen === 60 ? 'on' : ''} onClick={() => setGuideLen(60)}>60 دقيقة</button>
