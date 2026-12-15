@@ -26,12 +26,32 @@ const listLessons = asyncHandler(async (req, res) => {
   res.json({ isAdmin: admin, subjects: SP.SUBJECTS, parts: await SP.listParts(), lessons: rows.map(shape) });
 });
 
-// GET /api/lessons/:lessonId → { isAdmin, lesson: { ...shape, data } } (teacher: checked lessons only)
+// GET /api/lessons/:lessonId?class=<calendar class id> → { isAdmin, lesson: { ...shape, data }, access }
+// (teacher: checked lessons only, and 🔒 Item 19 B4: only at the time of one of their classes; every try is logged)
 const getLesson = asyncHandler(async (req, res) => {
   const admin = isAdmin(req.user);
   const l = await Lesson.findOne({ lessonId: req.params.lessonId }).lean();
   if (!l || (!admin && l.status !== 'checked')) return res.status(404).json({ message: 'Lesson not found.' });
-  res.json({ isAdmin: admin, lesson: { ...shape(l), data: l.data } });
+  const LA = require('../utils/lessonAccess');
+  const access = { name: req.user.name || '', imageToken: LA.imageToken(l.lessonId), until: null };
+  if (!admin) {
+    const classId = typeof req.query.class === 'string' ? req.query.class : '';
+    const check = await LA.teacherClassNow(req.user, classId);
+    try {
+      await require('../models/LessonOpen').create({ lessonId: l.lessonId, user: req.user._id, userName: req.user.name || '', classId, classTitle: check.title || '', allowed: check.ok, reason: check.ok ? '' : check.message });
+    } catch (logErr) {
+      console.error('🔒 Could not log a lesson opening:', logErr.message);
+    }
+    if (!check.ok) return res.status(403).json({ message: check.message, locked: true });
+    access.until = check.end;
+  }
+  res.json({ isAdmin: admin, lesson: { ...shape(l), data: l.data }, access });
+});
+
+// GET /api/lessons/opens → the latest 200 lesson openings (admin)
+const listOpens = asyncHandler(async (req, res) => {
+  const rows = await require('../models/LessonOpen').find({}).sort({ createdAt: -1 }).limit(200).lean();
+  res.json({ opens: rows.map((r) => ({ id: String(r._id), lessonId: r.lessonId, userName: r.userName, classTitle: r.classTitle, allowed: r.allowed, reason: r.reason, at: r.createdAt })) });
 });
 
 // PUT /api/lessons/:lessonId/status { status: 'checked' | 'draft' } (admin)
@@ -47,12 +67,14 @@ const setLessonStatus = asyncHandler(async (req, res) => {
   res.json({ lesson: shape(l.toObject()) });
 });
 
-// GET /api/lessons/:lessonId/images/:name → the picture itself (open, so <img> tags can load it; kept a week in the browser)
+// GET /api/lessons/:lessonId/images/:name?t=<link> → the picture itself (🔒 Item 19 B4: only with the short-lived
+// link given with the lesson, so <img> tags can load it but an old or shared address does not open)
 const getLessonImage = asyncHandler(async (req, res) => {
+  if (!require('../utils/lessonAccess').imageTokenOk(req.query.t, req.params.lessonId)) return res.status(403).end();
   const img = await LessonImage.findOne({ lessonId: req.params.lessonId, name: req.params.name }).lean();
   if (!img) return res.status(404).end();
   res.set('Content-Type', img.contentType);
-  res.set('Cache-Control', 'public, max-age=604800');
+  res.set('Cache-Control', 'private, max-age=3600');
   res.send(img.data.buffer ? Buffer.from(img.data.buffer) : img.data);
 });
 
@@ -120,4 +142,4 @@ const catchUpDone = asyncHandler(async (req, res) => {
   res.json({ message: `Catch-up done: ${c.name}.` });
 });
 
-module.exports = { listLessons, getLesson, setLessonStatus, getLessonImage, getPath, setPath, catchUpDone };
+module.exports = { listLessons, getLesson, setLessonStatus, getLessonImage, getPath, setPath, catchUpDone, listOpens };

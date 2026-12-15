@@ -83,6 +83,16 @@ const CSS = `
 .lwa-lesson .lang-ar .words .card { border-right:0; border-bottom:5px solid var(--c); border-radius:10px; }
 .lwa-lesson .lang-ar .card b { font-size:20px; }
 .lwa-lesson .lang-ar .card span.t { font-size:17px; }
+/* 🔒 Item 19 B4: protection: watermark, copyright line, no select / save / print */
+.lwa-lesson { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+.lwa-lesson img, .lwa-lesson svg { -webkit-user-drag:none; user-select:none; }
+.lwa-lesson img { pointer-events:none; }
+.lwa-lesson .stage-wrap, .lwa-lesson .page { position:relative; }
+.lwa-lesson .wm { position:absolute; inset:0; pointer-events:none; z-index:20; border-radius:14px; overflow:hidden; }
+.lwa-lesson .wm .logo { position:absolute; inset:0; background:url(/brand/lwa-logo-watermark.png) center / min(48%, 420px) no-repeat; opacity:.09; }
+.lwa-lesson .wm .names { position:absolute; inset:0; background-repeat:repeat; }
+.lwa-lesson .copyright { text-align:center; font-size:12px; color:var(--muted); padding:4px 0 0; direction:ltr; }
+@media print { body { display:none !important; } }
 @media (max-width:700px) {
   .lwa-lesson .stage { min-height:70vh; }
   .lwa-lesson .slide { padding:24px 20px; }
@@ -171,7 +181,22 @@ const guideHTML = (L, ver, guideLen, status) => {
     <p style="color:var(--muted);font-size:14px">الحالة: ${status === 'checked' ? 'تمت المراجعة ✅' : 'مسودة (يراها المدير فقط)'}</p>`;
 };
 
-export default function LessonViewer({ lesson, imgUrl }) {
+// 🔒 Item 19 B4: the watermark: the logo (faint) + "name · date · Learn With Ayman" repeated across the slide
+const wmTile = (name) => {
+  const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const text = esc(`${name || 'Learn With Ayman'} · ${date} · Learn With Ayman`);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="240"><text x="210" y="125" text-anchor="middle" transform="rotate(-22 210 120)" font-family="Segoe UI, Tahoma, sans-serif" font-size="17" fill="#1A4D2E" fill-opacity="0.17">${text}</text></svg>`;
+  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+};
+const Watermark = ({ name }) => (
+  <div className="wm" aria-hidden="true">
+    <div className="logo" />
+    <div className="names" style={{ backgroundImage: wmTile(name) }} />
+  </div>
+);
+const stopCopy = (e) => e.preventDefault();
+
+export default function LessonViewer({ lesson, imgUrl, watermark }) {
   const L = lesson.data;
   const verKeys = Object.keys(L.versions || {});
   const [ver, setVer] = useState(verKeys[0]);
@@ -189,6 +214,8 @@ export default function LessonViewer({ lesson, imgUrl }) {
 
   useEffect(() => {
     const onKey = (e) => {
+      // 🔒 Item 19 B4: no save / print / copy shortcuts on a lesson page
+      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'c', 'x', 'a', 'u'].includes(String(e.key).toLowerCase())) { e.preventDefault(); return; }
       if (view !== 'slides') return;
       const fwd = ar ? 'ArrowLeft' : 'ArrowRight'; // Arabic slides read right to left
       if (e.key === fwd) setIdx((i) => Math.min(i + 1, n - 1));
@@ -205,7 +232,7 @@ export default function LessonViewer({ lesson, imgUrl }) {
   };
 
   return (
-    <div className="lwa-lesson">
+    <div className="lwa-lesson" onContextMenu={stopCopy} onCopy={stopCopy} onCut={stopCopy} onDragStart={stopCopy}>
       <style>{CSS}</style>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 16px', alignItems: 'center', marginBottom: '14px' }}>
         <div className="seg">
@@ -229,6 +256,8 @@ export default function LessonViewer({ lesson, imgUrl }) {
           {lang === 'ar' && !ar && <p style={{ color: '#d35400', fontSize: '14px', margin: '0 0 8px' }}>This version has no Arabic copy yet: showing English.</p>}
           <div ref={wrapRef} className={'stage-wrap' + (ar ? ' lang-ar' : '')} dir={ar ? 'rtl' : 'ltr'}>
             <div className="stage" dangerouslySetInnerHTML={{ __html: slideHTML(L, ver, s, imgUrl, ar ? 'ar' : 'en') }} />
+            <Watermark name={watermark} />
+            <div className="copyright">© Learn With Ayman · for our students only</div>
             <div className="nav">
               <button className="btn" disabled={idx === 0} onClick={() => setIdx(idx - 1)}>{ar ? '→ السابق' : '◀ Back'}</button>
               <div className="dots">{V.slides.map((_, i) => <i key={i} className={i === idx ? 'on' : ''} onClick={() => setIdx(i)} />)}</div>
@@ -253,6 +282,8 @@ export default function LessonViewer({ lesson, imgUrl }) {
             <button className={guideLen === 60 ? 'on' : ''} onClick={() => setGuideLen(60)}>60 دقيقة</button>
           </div>
           <div dangerouslySetInnerHTML={{ __html: guideHTML(L, ver, guideLen, lesson.status) }} />
+          <Watermark name={watermark} />
+          <div className="copyright">© Learn With Ayman · for our students only</div>
         </div>
       )}
     </div>

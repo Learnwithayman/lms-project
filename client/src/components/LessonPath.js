@@ -6,6 +6,7 @@ import axios from 'axios';
 //   plus the group's catch-up lines with a Done button.
 // - EndClassLessons: the Lesson row in End Class (Passed / Repeat / Not taught today, the next lesson, who passed).
 // - LessonPathBox: the admin's "Current lesson" lists (Users → Assign, Admin → Groups).
+// 🔒 Item 19 B4: Open slides passes the class, so the server opens the lesson only at this class's time.
 // The card data comes from the server: cls.lessons = [{ part, partLabel, course, current, choices, catchUps }].
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 const authConfig = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
@@ -37,7 +38,7 @@ export const TodayLessons = ({ cls, todayKeys, pick, onPick, onCatchUpDone }) =>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <span>📖 <strong>{lessonName(e.taught)}</strong>{changed && <span style={{ color: '#d35400', fontSize: '12px' }}> (chosen for today; path: Lesson {e.current.order})</span>}</span>
               {e.taught.lessonId && e.taught.ready && (
-                <button type="button" onClick={() => window.open(`/lessons/${e.taught.lessonId}`, '_blank')} style={btn('#1A4D2E')}>Open slides</button>
+                <button type="button" onClick={() => window.open(`/lessons/${e.taught.lessonId}?class=${encodeURIComponent(cls.id || '')}`, '_blank')} style={btn('#1A4D2E')}>Open slides</button>
               )}
               {(ready.length > 0 || changed) && (
                 <select value="" onChange={(ev) => ev.target.value && onPick(e.part, Number(ev.target.value))} style={{ ...small, width: 'auto', maxWidth: '100%' }}>
@@ -50,7 +51,7 @@ export const TodayLessons = ({ cls, todayKeys, pick, onPick, onCatchUpDone }) =>
             {(e.catchUps || []).map((c) => (
               <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: '4px 0 0 18px', fontSize: '13px', color: '#d35400' }}>
                 ⏳ Catch-up: <strong>{c.name}</strong> · Lesson {c.order}{c.title ? ` · ${c.title}` : ''}
-                {c.lessonId && <button type="button" onClick={() => window.open(`/lessons/${c.lessonId}`, '_blank')} style={btn('#636e72')}>Slides</button>}
+                {c.lessonId && <button type="button" onClick={() => window.open(`/lessons/${c.lessonId}?class=${encodeURIComponent(cls.id || '')}`, '_blank')} style={btn('#636e72')}>Slides</button>}
                 <button type="button" onClick={() => onCatchUpDone(c)} style={btn('#00b894')}>✔ Done</button>
               </div>
             ))}

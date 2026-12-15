@@ -9,7 +9,8 @@ import LessonViewer from '../components/LessonViewer';
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
 const errText = (e) => e.response?.data?.message || e.message || 'Something went wrong.';
-const imgUrl = (lessonId) => (name) => `${API_URL}/api/lessons/${encodeURIComponent(lessonId)}/images/${encodeURIComponent(name)}`;
+// 🔒 Item 19 B4: pictures need the short-lived link given with the lesson
+const imgUrl = (lessonId, token) => (name) => `${API_URL}/api/lessons/${encodeURIComponent(lessonId)}/images/${encodeURIComponent(name)}?t=${encodeURIComponent(token || '')}`;
 
 const box = { backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 4px 15px rgba(0,0,0,0.05)', padding: '18px 22px', marginBottom: '18px' };
 const badge = (status) => (status === 'checked'
@@ -42,17 +43,39 @@ export default function Lessons() {
   const [list, setList] = useState(null);
   const [one, setOne] = useState(null);
   const [error, setError] = useState('');
+  const [ended, setEnded] = useState(false); // 🔒 Item 19 B4: the class ended while the lesson was open
+  const [opens, setOpens] = useState(null); // 🔒 Item 19 B4: the admin's "Lesson opens" list
 
   useEffect(() => {
     if (!localStorage.getItem('token')) { navigate('/'); return; }
     setError('');
     if (lessonId) {
       setOne(null);
-      axios.get(`${API_URL}/api/lessons/${encodeURIComponent(lessonId)}`, auth()).then((r) => setOne(r.data)).catch((e) => setError(errText(e)));
+      setEnded(false);
+      const classId = new URLSearchParams(window.location.search).get('class') || ''; // 🔒 Item 19 B4: the class card's class
+      axios.get(`${API_URL}/api/lessons/${encodeURIComponent(lessonId)}`, { ...auth(), params: classId ? { class: classId } : {} }).then((r) => setOne(r.data)).catch((e) => setError(errText(e)));
     } else {
       axios.get(`${API_URL}/api/lessons`, auth()).then((r) => setList(r.data)).catch((e) => setError(errText(e)));
     }
   }, [lessonId, navigate]);
+
+  // 🔒 Item 19 B4: a teacher's lesson closes itself when the class ends
+  const until = one?.access?.until;
+  useEffect(() => {
+    if (!until) return undefined;
+    const check = () => {
+      if (Date.now() > new Date(until).getTime()) {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        setEnded(true);
+      }
+    };
+    check();
+    const timer = setInterval(check, 20000);
+    return () => clearInterval(timer);
+  }, [until]);
+
+  // 🔒 Item 19 B4: the admin sees who opened which lesson
+  const showOpens = () => axios.get(`${API_URL}/api/lessons/opens`, auth()).then((r) => setOpens(r.data.opens)).catch((e) => alert(errText(e)));
 
   const isAdmin = (one || list)?.isAdmin;
   const home = isAdmin ? '/admin' : '/dashboard';
@@ -61,7 +84,7 @@ export default function Lessons() {
   if (error) {
     return (
       <div style={page}>
-        <p style={{ color: '#d63031' }}>{error}</p>
+        <p style={{ color: '#d63031', fontSize: '17px' }}>🔒 {error}</p>
         <button onClick={() => navigate(lessonId ? '/lessons' : '/dashboard')} style={{ padding: '8px 16px' }}>← Back</button>
       </div>
     );
@@ -70,6 +93,14 @@ export default function Lessons() {
   // One lesson: slides + teacher guide
   if (lessonId) {
     if (!one) return <div style={page}>Loading the lesson...</div>;
+    if (ended) {
+      return (
+        <div style={page}>
+          <p style={{ fontSize: '17px' }}>🔒 The class has ended, so the lesson is closed. It opens again at your next class.</p>
+          <button onClick={() => navigate('/dashboard')} style={{ padding: '8px 16px' }}>← Back</button>
+        </div>
+      );
+    }
     const l = one.lesson;
     return (
       <div style={page}>
@@ -80,7 +111,7 @@ export default function Lessons() {
           {one.isAdmin && <StatusButton lesson={l} onChange={(nl) => setOne({ ...one, lesson: { ...l, ...nl } })} />}
         </div>
         <div style={{ color: '#636e72', fontSize: '14px', marginBottom: '14px' }}>{l.course.title} · Lesson {l.order}</div>
-        <LessonViewer lesson={l} imgUrl={imgUrl(l.lessonId)} />
+        <LessonViewer lesson={l} imgUrl={imgUrl(l.lessonId, one.access?.imageToken)} watermark={one.access?.name} />
       </div>
     );
   }
@@ -112,6 +143,11 @@ export default function Lessons() {
           Admin: drafts are seen by you only. Open a lesson, go through its slides and the check list at the end of the Teacher guide, then press <b>Mark checked</b>: all teachers will see it.
         </p>
       )}
+      {!isAdmin && (
+        <p style={{ ...box, backgroundColor: '#f1f8f4', fontSize: '14px' }}>
+          🔒 Lessons open from your class card (<b>Open slides</b>), from 10 minutes before the class until it ends. They are for Learn With Ayman classes only.
+        </p>
+      )}
       {list.lessons.length === 0 && <p style={box}>No lessons yet.</p>}
       {subjects.filter((s) => s.courses.length).map((s) => (
         <div key={s.key} style={box}>
@@ -133,6 +169,32 @@ export default function Lessons() {
           ))}
         </div>
       ))}
+      {/* 🔒 ITEM 19 B4: who opened which lesson (admin) */}
+      {isAdmin && (
+        <div style={box}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h2 style={{ margin: 0, fontSize: '19px' }}>🔒 Lesson opens</h2>
+            <button onClick={showOpens} style={{ padding: '6px 12px', fontSize: '13px' }}>{opens ? '🔄 Refresh' : 'Show'}</button>
+          </div>
+          {opens && opens.length === 0 && <p style={{ color: '#636e72', fontSize: '14px' }}>No openings yet.</p>}
+          {opens && opens.length > 0 && (
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', marginTop: '10px' }}>
+              <thead><tr style={{ textAlign: 'left', color: '#636e72' }}><th style={{ padding: '4px' }}>When</th><th>Teacher</th><th>Lesson</th><th>Class</th><th>Result</th></tr></thead>
+              <tbody>
+                {opens.map((o) => (
+                  <tr key={o.id} style={{ borderTop: '1px solid #eee', backgroundColor: o.allowed ? 'transparent' : '#fff4e5' }}>
+                    <td style={{ padding: '4px' }}>{new Date(o.at).toLocaleString()}</td>
+                    <td>{o.userName}</td>
+                    <td>{o.lessonId}</td>
+                    <td>{o.classTitle || '-'}</td>
+                    <td>{o.allowed ? '✅ Opened' : `⚠️ Refused: ${o.reason}`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
     </div>
   );
 }
