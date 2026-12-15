@@ -56,4 +56,68 @@ const getLessonImage = asyncHandler(async (req, res) => {
   res.send(img.data.buffer ? Buffer.from(img.data.buffer) : img.data);
 });
 
-module.exports = { listLessons, getLesson, setLessonStatus, getLessonImage };
+// ---------- 📖 Item 19 B3 (15 Dec): the student's / group's lesson path ----------
+const mongoose = require('mongoose');
+const LP = require('../utils/lessonPath');
+
+// The student (role student) or group of /path/:kind/:id, or null
+const pathOwner = async (kind, id) => {
+  if (!mongoose.Types.ObjectId.isValid(String(id))) return null;
+  if (kind === 'group') return require('../models/Group').findById(id);
+  if (kind === 'student') {
+    const s = await require('../models/User').findById(id);
+    return s && s.role === 'student' ? s : null;
+  }
+  return null;
+};
+const ownerParts = (kind, owner) => (kind === 'group' ? (owner.studyParts || []) : (owner.studyParts || []).map((e) => e.part));
+
+// The parts of this student / group that have a course: [{ part, partLabel, course, current, choices }]
+const pathItems = async (kind, owner) => {
+  const parts = await SP.listParts();
+  const keys = ownerParts(kind, owner);
+  const courses = await LP.coursesByPart();
+  const cache = {};
+  const items = [];
+  for (const p of parts.filter((x) => keys.includes(x.key) && courses[x.key])) {
+    const course = courses[p.key];
+    const lessons = await LP.courseLessons(course.key, cache);
+    const current = LP.currentOf(owner.lessonPath, p.key, course.key);
+    items.push({ part: p.key, partLabel: p.label, course, current: LP.lessonAt(lessons, current), choices: LP.choicesFor(lessons, current) });
+  }
+  return items;
+};
+
+// GET /api/lessons/path/:kind/:id → { items } (admin)
+const getPath = asyncHandler(async (req, res) => {
+  const owner = await pathOwner(req.params.kind, req.params.id);
+  if (!owner) return res.status(404).json({ message: 'Not found.' });
+  res.json({ items: await pathItems(req.params.kind, owner) });
+});
+
+// PUT /api/lessons/path/:kind/:id { part, lesson } → { items } (admin)
+const setPath = asyncHandler(async (req, res) => {
+  const owner = await pathOwner(req.params.kind, req.params.id);
+  if (!owner) return res.status(404).json({ message: 'Not found.' });
+  const part = String(req.body?.part || '');
+  const course = (await LP.coursesByPart())[part];
+  if (!course || !ownerParts(req.params.kind, owner).includes(part)) return res.status(400).json({ message: 'This part has no lessons course.' });
+  LP.setPath(owner, part, course.key, LP.lessonNo(req.body?.lesson, 1));
+  await owner.save();
+  res.json({ items: await pathItems(req.params.kind, owner) });
+});
+
+// PUT /api/lessons/catchup/:groupId/:catchUpId/done → clears one catch-up (the group's teacher or the admin)
+const catchUpDone = asyncHandler(async (req, res) => {
+  const Group = require('../models/Group');
+  if (!mongoose.Types.ObjectId.isValid(req.params.groupId)) return res.status(404).json({ message: 'Group not found.' });
+  const g = await Group.findById(req.params.groupId);
+  if (!g) return res.status(404).json({ message: 'Group not found.' });
+  if (!isAdmin(req.user) && String(g.teacher) !== String(req.user._id)) return res.status(403).json({ message: 'Only the group\'s teacher can do this.' });
+  const c = (g.catchUp || []).find((x) => String(x._id) === req.params.catchUpId);
+  if (!c) return res.status(404).json({ message: 'Catch-up not found.' });
+  if (!c.doneAt) { c.doneAt = new Date(); c.doneBy = req.user._id; await g.save(); }
+  res.json({ message: `Catch-up done: ${c.name}.` });
+});
+
+module.exports = { listLessons, getLesson, setLessonStatus, getLessonImage, getPath, setPath, catchUpDone };

@@ -6,6 +6,7 @@ import AdminManageWindow from '../components/AdminManageWindow'; // 🛠️ Step
 import WeeklyClassesForm, { emptyWeekly, saveWeeklyClasses } from '../components/WeeklyClassesForm'; // 📅 Step 33
 import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
 import { useStudyPartList, suggestFromReport, StudentPartsBox } from '../components/StudyParts'; // 📘 Item 19 A0
+import { LessonPathBox } from '../components/LessonPath'; // 📖 Item 19 B3
 import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
@@ -1128,6 +1129,9 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
               teachers={allTeachers.filter(t => selectedTeachers.map(String).includes(String(t._id)))}
               suggested={partsSuggested}
             />
+
+            {/* 📖 ITEM 19 B3: the current lesson for each part with a course (saved parts only) */}
+            <LessonPathBox kind="student" id={assignStudent._id} />
 
             <button onClick={handleSaveAssignments} disabled={isAssigning} style={{ width: '100%', padding: '12px', backgroundColor: isAssigning ? '#95a5a6' : '#9b59b6', color: 'white', border: 'none', borderRadius: '5px', cursor: isAssigning ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
               {isAssigning ? 'Saving...' : 'Save Assignments'}

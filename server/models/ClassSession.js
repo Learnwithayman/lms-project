@@ -58,6 +58,18 @@ const classSessionSchema = mongoose.Schema({
   // 📘 Item 19 A0 (13 Dec): the study part(s) taught in this class (e.g. 'islamic_hadith'), saved by End Class.
   // The old `subject` field above is the calendar title and stays as it is.
   studyParts: [{ type: String }],
+  // 📖 Item 19 B3 (15 Dec): the lesson taught per part + Passed / Repeat (+ the group students who got a catch-up)
+  lessons: [{
+    part: String,
+    course: String,
+    lesson: Number,
+    lessonId: String,
+    title: String,
+    result: { type: String, enum: ['passed', 'repeat'] },
+    next: Number,
+    catchUp: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    _id: false
+  }],
 }, {
   timestamps: true,
 });

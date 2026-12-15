@@ -6,6 +6,7 @@ import '../App.css';
 import ScheduleEditor from '../components/ScheduleEditor'; // 🗓️ Step 19: easier My Schedule editor
 import { TodayParts, MyStudyParts } from '../components/StudyParts'; // 📘 Item 19 A0: study parts
 import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2: the family's recitation list
+import { TodayLessons, EndClassLessons, lessonPayload } from '../components/LessonPath'; // 📖 Item 19 B3: the lesson path
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
@@ -49,6 +50,8 @@ const FEEDBACK_TEMPLATES = {
 function Dashboard() {
   const [classes, setClasses] = useState([]);
   const [todayParts, setTodayParts] = useState({}); // 📘 Item 19 A0: class id → the part(s) the teacher chose (else the guess)
+  const [lessonPick, setLessonPick] = useState({}); // 📖 Item 19 B3: class id → { part: lesson number } chosen with "Choose another"
+  const [lessonResults, setLessonResults] = useState({}); // 📖 Item 19 B3: End Class → { part: { result, next, passed } }
   const [user, setUser] = useState({});
   const [earnings, setEarnings] = useState(null); 
   const [subSummary, setSubSummary] = useState(null);
@@ -543,7 +546,8 @@ function Dashboard() {
         groupAttendance: targetClass?.group ? (targetClass.group.members || []).map((m) => ({ studentId: m.studentId, present: groupPresence[m.studentId] !== false })) : undefined,
         recordingLink: targetClass?.group ? recordingLink.trim() : undefined,
         trial: isTrialEnd ? trialAns : undefined, // 🎁 Item 22
-        studyParts: targetClass?.studyParts?.options?.length ? (todayParts[currentClassId] || targetClass.studyParts.guess || []) : undefined // 📘 Item 19 A0
+        studyParts: targetClass?.studyParts?.options?.length ? (todayParts[currentClassId] || targetClass.studyParts.guess || []) : undefined, // 📘 Item 19 A0
+        lessons: targetClass?.lessons?.length ? lessonPayload(targetClass, todayParts[currentClassId] || targetClass.studyParts?.guess || [], lessonPick[currentClassId], lessonResults, groupPresence) : undefined // 📖 Item 19 B3
       }, config);
 
       setIsModalOpen(false);
@@ -552,6 +556,8 @@ function Dashboard() {
       setClassroomChecked(false);
       setGroupPresence({});
       setRecordingLink('');
+      setLessonResults({}); // 📖 Item 19 B3
+      setLessonPick(prev => { const next = { ...prev }; delete next[currentClassId]; return next; });
       
       fetchClasses(token);
       fetchEarnings(token);
@@ -562,6 +568,18 @@ function Dashboard() {
       alert('Failed to end class.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // 📖 ITEM 19 B3: a group student caught up on a missed lesson (Done on the card)
+  const handleCatchUpDone = async (cls, c) => {
+    if (!window.confirm(`Did ${c.name} catch up on Lesson ${c.order}${c.title ? ` (${c.title})` : ''}?`)) return;
+    const token = localStorage.getItem('token');
+    try {
+      await axios.put(`${API_URL}/api/lessons/catchup/${cls.groupId}/${c.id}/done`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      fetchClasses(token);
+    } catch (error) {
+      alert(error.response?.data?.message || '❌ Could not save the catch-up.');
     }
   };
 
@@ -1369,6 +1387,12 @@ function Dashboard() {
                     {['teacher', 'student'].includes(user?.role?.toLowerCase()) && (
                       <TodayParts cls={cls} isTeacher={user?.role?.toLowerCase() === 'teacher'} value={todayParts[classIdentifier]} onChange={(v) => setTodayParts(prev => ({ ...prev, [classIdentifier]: v }))} />
                     )}
+                    {/* 📖 ITEM 19 B3: today's lesson (Open slides / Choose another) + the group's catch-ups */}
+                    {user?.role?.toLowerCase() === 'teacher' && cls.lessons?.length > 0 && (
+                      <TodayLessons cls={cls} todayKeys={todayParts[classIdentifier] || cls.studyParts?.guess || []} pick={lessonPick[classIdentifier]}
+                        onPick={(part, order) => setLessonPick(prev => ({ ...prev, [classIdentifier]: { ...(prev[classIdentifier] || {}), [part]: order } }))}
+                        onCatchUpDone={(c) => handleCatchUpDone(cls, c)} />
+                    )}
                     
                     {/* ✨ LIVE COUNTDOWN TIMER (Only for the immediate next class) */}
                     {/* ⏸️ STUDENT AWAY BADGE (Step 3) */}
@@ -1457,7 +1481,7 @@ function Dashboard() {
                           window.open(`/recite?${p.toString()}`, '_blank');
                         }} style={{ backgroundColor: '#00b894', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🎙️ Recitation counter</button>
                       )}
-                      <button onClick={() => { setCurrentClassId(classIdentifier); setGroupPresence({}); setRecordingLink(''); setIsModalOpen(true); }} style={{ backgroundColor: '#d63031', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🛑 End Class</button>
+                      <button onClick={() => { setCurrentClassId(classIdentifier); setGroupPresence({}); setRecordingLink(''); setLessonResults({}); setIsModalOpen(true); }} style={{ backgroundColor: '#d63031', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🛑 End Class</button>
                     </>
                   )}
 
@@ -1799,6 +1823,11 @@ function Dashboard() {
                 <label style={{ display: 'block', fontWeight: 'bold', marginTop: '12px', fontSize: '14px' }}>🎥 Recording link (optional, you can add it later)</label>
                 <input type="text" value={recordingLink} onChange={(e) => setRecordingLink(e.target.value)} placeholder="Google Classroom / Drive link to the recorded class" style={{ width: '100%', marginTop: '6px', padding: '8px', boxSizing: 'border-box', borderRadius: '6px', border: '1px solid #dfe6e9' }} />
               </div>
+            )}
+
+            {/* 📖 ITEM 19 B3: Passed / Repeat / Not taught today for today's lesson */}
+            {selectedClass?.lessons?.length > 0 && (
+              <EndClassLessons cls={selectedClass} todayKeys={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} pick={lessonPick[currentClassId]} value={lessonResults} onChange={setLessonResults} presence={groupPresence} />
             )}
 
             <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9' }}>

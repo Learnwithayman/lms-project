@@ -270,6 +270,15 @@ const endClass = async (req, res) => {
       await groupCtl().finishGroupClass({ session, groupId, teacher, attendance: req.body.groupAttendance, recordingLink: req.body.recordingLink, minutes: finalDuration });
     }
 
+    // 📖 Item 19 B3 (15 Dec): Passed / Repeat per lesson → the student's (or group's) next lesson + catch-ups
+    if (session && Array.isArray(req.body.lessons) && req.body.lessons.length) {
+      try {
+        await require('../utils/lessonPath').saveFromEndClass({ session, lessons: req.body.lessons });
+      } catch (lessonError) {
+        console.error('📖 End class: could not save the lesson result:', lessonError.message);
+      }
+    }
+
     if (session && session.student) {
       const studentDoc = await User.findById(session.student._id || session.student);
       if (studentDoc && studentDoc.subscription && studentDoc.subscription.status === 'active') {

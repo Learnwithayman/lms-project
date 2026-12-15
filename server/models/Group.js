@@ -32,6 +32,19 @@ const groupSchema = new mongoose.Schema({
   calendarEventId: { type: String, default: '' },            // the current weekly series in Google Calendar
   pastEventIds: [{ type: String }],                          // older series (time / teacher changed)
   studyParts: [{ type: String }],                            // 📘 Item 19 A0: the study part(s) of this group (e.g. 'quran_tajweed')
+  // 📖 Item 19 B3 (15 Dec): the group's current lesson per part + students who missed a lesson (Done on the card clears it)
+  lessonPath: [{ part: { type: String, required: true }, course: { type: String, required: true }, lesson: { type: Number, default: 1 }, _id: false }],
+  catchUp: [{
+    student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    name: { type: String, default: '' },
+    part: { type: String, default: '' },
+    course: { type: String, default: '' },
+    lesson: { type: Number, default: 1 },
+    title: { type: String, default: '' },
+    date: { type: Date, default: Date.now },
+    doneAt: { type: Date, default: null },
+    doneBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
+  }],
   members: [memberSchema]
 }, { timestamps: true });
 

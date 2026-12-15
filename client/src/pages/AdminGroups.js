@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { useStudyPartList, GroupPartsBox } from '../components/StudyParts'; // 📘 Item 19 A0
+import { LessonPathBox } from '../components/LessonPath'; // 📖 Item 19 B3
 
 // 👥 STEP 13 (24 Nov): GROUP COURSES (admin)
 // Create a group (teacher, weekly day/time, course WhatsApp group, Classroom, Zoom), add / remove members
@@ -162,6 +163,8 @@ function AdminGroups() {
               <label style={label}>📘 Study parts</label>
               <GroupPartsBox partList={partList} value={editing.parts || []} onChange={(v) => setEditing((e) => ({ ...e, parts: v }))} />
             </div>
+            {/* 📖 ITEM 19 B3: the group's current lesson for each part with a course (saved parts only) */}
+            {editing.id && <div style={{ marginTop: '12px' }}><LessonPathBox kind="group" id={editing.id} /></div>}
             {editing.id && <p style={{ fontSize: '12px', color: '#d35400' }}>Changing the day, time, length or teacher starts a new weekly series from now on and tells the course group and the teacher.</p>}
             <button onClick={saveGroup} disabled={busy} style={{ ...btn(busy ? '#95a5a6' : '#0984e3'), width: '100%', padding: '12px', marginTop: '10px' }}>{busy ? 'Saving...' : '💾 Save group'}</button>
           </div>

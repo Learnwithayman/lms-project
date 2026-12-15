@@ -80,6 +80,7 @@ const attachToCards = async (cards, viewer, isTeacher) => {
   const studentCache = {};
   const groupCache = {};
   const teacherCache = {};
+  const lessonCaches = {}; // 📖 Item 19 B3
 
   for (const cls of cards) {
     try {
@@ -87,7 +88,7 @@ const attachToCards = async (cards, viewer, isTeacher) => {
       let student = null;
       let group = null;
       if (cls.groupId) {
-        if (!(cls.groupId in groupCache)) groupCache[cls.groupId] = await Group.findById(cls.groupId, 'studyParts teacher').lean();
+        if (!(cls.groupId in groupCache)) groupCache[cls.groupId] = await Group.findById(cls.groupId, 'studyParts teacher lessonPath catchUp').lean();
         group = groupCache[cls.groupId];
         partEntries = (group?.studyParts || []).map((k) => ({ part: k, teacher: null }));
       } else if (isTeacher) {
@@ -123,6 +124,15 @@ const attachToCards = async (cards, viewer, isTeacher) => {
       const last = (group || student) ? await ClassSession.findOne(q, 'studyParts startTime').sort({ startTime: -1 }).lean() : null;
       cls.studyParts = { options, guess: guessNext(options.map((p) => p.key), last?.studyParts) };
       if (student) { cls.studyParts.studentId = String(student._id); cls.studyParts.studentName = student.name; } // 🎙️ Item 19 A: for the recitation counter
+      // 📖 Item 19 B3: the teacher's card gets today's lesson per part with a course (+ the group's catch-ups)
+      if (isTeacher && (group || student)) {
+        try {
+          const lessons = await require('./lessonPath').cardInfo({ options, student, group }, lessonCaches);
+          if (lessons.length) cls.lessons = lessons;
+        } catch (lessonErr) {
+          console.error('📖 Lesson path: could not prepare a card:', lessonErr.message);
+        }
+      }
     } catch (err) {
       console.error('📘 Study parts: could not prepare a card:', err.message); // never break the class list
     }

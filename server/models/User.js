@@ -71,6 +71,15 @@ const userSchema = mongoose.Schema(
         _id: false
       }
     ],
+    // 📖 Item 19 B3 (15 Dec): the current lesson per study part that has a course (Passed in End Class moves it)
+    lessonPath: [
+      {
+        part: { type: String, required: true },
+        course: { type: String, required: true },
+        lesson: { type: Number, default: 1 },
+        _id: false
+      }
+    ],
 
     // ==========================================
     // ✨ PAYPAL BILLING ENGINE (Subscriptions & Invoices)
