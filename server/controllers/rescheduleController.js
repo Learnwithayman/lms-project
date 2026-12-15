@@ -255,8 +255,10 @@ const getStudentFreeSlots = handle(async (req, res) => {
     throw new HttpError(404, 'Teacher not found.');
   }
   const credit = pickCredit(student, teacher._id);
-  if (!credit) return res.status(200).json({ fresh: A.isFresh(teacher), slots: [], noCredit: true });
-  if (!A.isFresh(teacher)) return res.status(200).json({ fresh: false, slots: [] });
+  // 📅 16 Dec (Ayman): hours carry forward. "fresh" here means "can be booked" (the teacher has
+  // hours saved), not "pressed the button since Monday" — an unpressed week no longer hides times.
+  if (!credit) return res.status(200).json({ fresh: A.hasHours(teacher), slots: [], noCredit: true });
+  if (!A.hasHours(teacher)) return res.status(200).json({ fresh: false, slots: [] });
 
   const slots = await A.bookableSlots({ teacher, student, durationMin: credit.durationMinutes || 60 });
   if (!slots.length && !credit.noSlotsAlertAt) {
@@ -287,7 +289,9 @@ const studentPostpone = handle(async (req, res) => {
     return res.status(409).json({ message: 'Which child is this class for?', choices: who.choices.map((s) => ({ id: String(s._id), name: s.name })) });
   }
   const teacher = A.teacherOfEvent(ev, teachers);
-  const fresh = !!teacher && A.isFresh(teacher);
+  // 📅 16 Dec (Ayman): "fresh" now means the teacher can be booked (has hours saved). Not having
+  // pressed the Monday button no longer parks the student's makeup credit in "waiting".
+  const fresh = !!teacher && A.hasHours(teacher);
 
   await A.deleteEvent(ev.id);
   const student = await User.findById((who.student || me)._id); // credit, history and message → the child of the class
@@ -314,7 +318,9 @@ const bookMakeup = handle(async (req, res) => {
   if (!teacher || teacher.role !== 'teacher') {
     throw new HttpError(404, 'Teacher not found.');
   }
-  if (!A.isFresh(teacher)) {
+  // 📅 16 Dec (Ayman): only a teacher with NO hours at all blocks a makeup now. Not having pressed
+  // the Monday button no longer stops the booking: the hours already saved carry on.
+  if (!A.hasHours(teacher)) {
     throw new HttpError(400, "Your teacher's schedule is being updated. You will get a WhatsApp message when you can choose a time.");
   }
   const credit = pickCredit(student, teacher._id);
@@ -452,7 +458,8 @@ const adminPostpone = handle(async (req, res) => {
 
   // 1) Let the student choose
   if (mode === 'student') {
-    const fresh = !!teacher && A.isFresh(teacher);
+    // 📅 16 Dec (Ayman): same as the student postpone above — hours saved, not pressed this week.
+    const fresh = !!teacher && A.hasHours(teacher);
     ctx.undo.event = U.snapshot(ev);
     await A.deleteEvent(ev.id);
     const credit = addCredit(student, { source: 'admin-postpone', teacher, ev, reason: reason || 'Postponed by admin', waiting: !!teacher && !fresh });

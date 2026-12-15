@@ -53,10 +53,19 @@ const lastMondayStart = (now = new Date()) => {
 };
 
 // Hours count as up to date only if confirmed on or after the latest Monday (decision Q2)
+// 📅 16 Dec: this is now INFORMATION ONLY — the admin screens, the warnings and the teacher's
+// own green button still use it. It no longer stops a booking. Use hasHours for that.
 const isFresh = (teacher, now = new Date()) => {
   const at = teacher && teacher.availability && teacher.availability.confirmedAt;
   return !!at && new Date(at) >= lastMondayStart(now);
 };
+
+// 📅 16 Dec (Ayman): hours no longer expire on Monday. If a teacher does not press the button we
+// simply carry on with the hours they already saved. The Monday message now ASKS for a change
+// instead of switching the teacher off, so nothing ever goes silent for a family.
+// This is what decides whether a teacher can be booked.
+const hasHours = (teacher) => !!(teacher && teacher.availability
+  && (((teacher.availability.weekly || []).length) || ((teacher.availability.extra || []).length)));
 
 // ---------- hours validation ----------
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -210,7 +219,7 @@ const loadPeople = async () => {
 
 module.exports = {
   CAIRO_TZ, STUDENT_TZ, NOTICE_HOURS, BOOK_WINDOW_DAYS, MIN, HOUR, DAY,
-  tzOffsetMin, zonedToUtc, dayIn, addDays, weekdayOf, fmtTime, lastMondayStart, isFresh,
+  tzOffsetMin, zonedToUtc, dayIn, addDays, weekdayOf, fmtTime, lastMondayStart, isFresh, hasHours,
   cleanAvailability, listEvents, getEvent, deleteEvent, patchEvent, insertEvent,
   eventStart, eventEnd, eventMinutes, teacherOfEvent, studentOfEvent, studentsOfEvent, familyOf, resolveStudentOfEvent, templateOf, findTemplateEvent,
   freeSlots, bookableSlots, swapTeacherLink, loadPeople

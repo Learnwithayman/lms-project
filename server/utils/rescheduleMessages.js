@@ -48,9 +48,11 @@ const teacherChanged = (teacher, studentName, oldTime, change) =>
 
 // 10. Monday schedule check
 // 📅 4 Dec: rewritten in Arabic and it now says what a teacher loses by not pressing (free trials, makeups).
-// Both button labels are named on purpose: before any change the button reads "My hours are correct", not "Schedule updated".
+// 📅 16 Dec (Ayman): hours now carry forward on their own, so the old warning ("the system will skip
+// you") became untrue and was removed. The message still goes out every Monday, but it only asks for
+// a change: silence now means "same as last week", not "switch me off".
 const teacherMondayCheck = (teacher) =>
-  `السلام عليكم ${teacher.name},\n\n🗓️ *تذكير الاثنين: تأكيد المواعيد*\n\nنرجو فتح *🗓️ My Schedule*، والتأكد من صحة ساعاتكم المتاحة في هذا الأسبوع، ثم الضغط على الزر الأخضر:\n✅ *Schedule updated* — أو ✅ *My hours are correct* إن لم يكن هناك أي تعديل.\n\n⚠️ *والأمر مهم:* ينتهي التأكيد كل يوم اثنين، وما لم تؤكدوا ساعاتكم تجاوزكم النظام، فلا تُعرضون على أسرة تحجز حصة تجريبية مجانية، ولا على طالب يحجز حصة تعويض.\n\nجزاكم الله خيرًا 🌿`;
+  `السلام عليكم ${teacher.name},\n\n🗓️ *تذكير الاثنين: مواعيد هذا الأسبوع*\n\nإذا كانت أوقاتكم هذا الأسبوع مثل الأسبوع الماضي، فلا حاجة إلى أي إجراء، وسيستمر النظام على مواعيدكم السابقة تلقائيًا.\n\n✏️ *يرجى التحديث فقط إذا كان هناك تغيير:* افتحوا *🗓️ My Schedule*، وعدّلوا ساعاتكم، ثم اضغطوا الزر الأخضر ✅ *Schedule updated*.\n\nجزاكم الله خيرًا 🌿`;
 
 // 11. Admin: no free times in the next 14 days
 const adminNoFreeTimes = (studentName, teacherName) =>

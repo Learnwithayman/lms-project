@@ -114,7 +114,7 @@ const makeLink = async (req, res) => {
       if (!count) {
         warning = kind === 'teacher'
           ? `${teacher.name} has no free time in the next 14 days, so the parent will see no times yet.`
-          : `No ${kind} teacher has a free time now (they must be ticked for trials and have confirmed their hours this week), so the parent will see no times yet.`;
+          : `No ${kind} teacher has a free time now (they must be ticked for trials and have hours saved in My Schedule), so the parent will see no times yet.`;
       } else if (kind === 'teacher' && !A.isFresh(teacher)) {
         warning = `${teacher.name} has not confirmed their hours this week: the times may be old.`;
       }

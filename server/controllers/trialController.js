@@ -8,9 +8,14 @@
 //     26 Nov). The times of ALL offered teachers of that gender are merged into one list, so the
 //     visitor sees the academy's free times, not one teacher's diary.
 //   * A teacher is offered only when: role teacher, the gender matches, the free-trial tick is on,
-//     they have a WhatsApp group link (or they would never hear about the booking), and their hours
-//     were confirmed since Monday (isFresh). If no teacher is fresh, the list is empty ON PURPOSE:
-//     showing stale hours would book classes into times a teacher no longer has.
+//     they have a WhatsApp group link (or they would never hear about the booking), and they have
+//     hours saved in My Schedule.
+//   * 📅 16 Dec (Ayman): hours no longer have to be confirmed since Monday. Until this date a
+//     teacher who had not pressed the green button was skipped, and if NO teacher of that gender
+//     had pressed, the visitor was shown an empty list with no explanation. On 16 Dec that is
+//     exactly what was happening: female returned 0 times while male returned 300, so every
+//     family asking for a female teacher silently left. Now the hours a teacher already saved
+//     simply carry on, and the Monday message only asks them to update if something changed.
 //   * The free times themselves come from the LMS exactly as the student dashboard gets them:
 //     availability.freeSlots = the teacher's confirmed hours minus the classes already on Google
 //     Calendar, at least 5 hours ahead (NOTICE_HOURS) and within 14 days (BOOK_WINDOW_DAYS).
@@ -59,8 +64,7 @@ const trialTeachers = async (gender, now = new Date()) => {
     const hasHours = !!(t.availability && ((t.availability.weekly || []).length || (t.availability.extra || []).length));
     if (!String(t.teacherGroupId || '').trim()) skipped.push(`${t.name}: no WhatsApp group link`);
     else if (!hasHours) skipped.push(`${t.name}: no hours in My Schedule`);
-    else if (!A.isFresh(t, now)) skipped.push(`${t.name}: hours not confirmed since Monday`);
-    else offered.push(t);
+    else offered.push(t); // 📅 16 Dec: no Monday freshness test any more — see the note at the top
   }
   return { offered, skipped };
 };
