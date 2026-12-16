@@ -311,12 +311,15 @@ const guideHTML = (L, ver, guideLen, status) => {
   const steps = (guideLen === 30 ? G.steps30Min : G.steps60Min) || [];
   const sum = steps.reduce((a, s) => a + (s.minutes || 0), 0);
   const shortQs = (V.quiz || []).filter((q) => q.type === 'short_answer');
+  // 16 Dec: written questions now live on discussion slides (answers = model answers, for the teacher's comment)
+  const discussQs = V.slides.filter((x) => x.layout === 'discuss' && x.answers).flatMap((x) => (x.body || []).map((q, i) => ({ q, a: x.answers[i] }))).filter((x) => x.a);
   return `<p><b>الهدف:</b> ${arT(G.goal)}</p>
     <table class="rtl"><tr><th>#</th><th>الجزء</th><th>الدقائق</th></tr>${steps.map((s, i) => `<tr><td>${i + 1}</td><td>${arT(s.phase)}</td><td>${esc(s.minutes)}</td></tr>`).join('')}<tr><td></td><td><b>المجموع</b></td><td><b>${sum}</b></td></tr></table>
     ${(G.commonMistakes || []).length ? `<h3>أخطاء شائعة</h3><table class="rtl"><tr><th>الخطأ</th><th>كيف نصحّحه</th></tr>${G.commonMistakes.map((m) => `<tr><td>${arT(m.mistake)}</td><td>${arT(m.fix)}</td></tr>`).join('')}</table>` : ''}
     ${G.ages9to12 ? `<h3>للأعمار 9-12</h3><p>${arT(G.ages9to12)}</p>` : ''}
     <h3>ملاحظات المعلم شريحةً شريحة</h3><table class="rtl"><tr><th>الشريحة</th><th>الملاحظة</th></tr>${V.slides.map((s, i) => `<tr><td>${i + 1}. <span class="en-in">${esc(s.titleEn)}</span></td><td>${arT(s.teacherNote)}</td></tr>`).join('')}</table>
     ${shortQs.length ? `<h3>الإجابات النموذجية للأسئلة المقالية (للمعلم عند التصحيح)</h3><table class="rtl"><tr><th>السؤال</th><th>الإجابة النموذجية</th></tr>${shortQs.map((q) => `<tr><td dir="ltr" style="text-align:left">${mix(q.prompt)}</td><td dir="ltr" style="text-align:left">${mix(q.modelAnswer)}</td></tr>`).join('')}</table>` : ''}
+    ${discussQs.length ? `<h3>الإجابات النموذجية لأسئلة النقاش (للمعلم عند التعليق، بلا درجة)</h3><table class="rtl"><tr><th>السؤال</th><th>الإجابة النموذجية</th></tr>${discussQs.map((x) => `<tr><td dir="ltr" style="text-align:left">${mix(x.q)}</td><td dir="ltr" style="text-align:left">${mix(x.a)}</td></tr>`).join('')}</table>` : ''}
     ${G.tipsEnglishSpeakers ? `<h3>نصائح لتدريس الطلاب الناطقين بالإنجليزية (اختيارية)</h3><ul>${G.tipsEnglishSpeakers.map((x) => `<li>${arT(x)}</li>`).join('')}</ul>` : ''}
     ${(L.reviewChecklist || []).length ? `<h3>قبل نشر الدرس: قائمة المراجعة (أيمن)</h3><ul class="check">${L.reviewChecklist.map((c) => `<li>☐ ${arT(c)}</li>`).join('')}</ul>` : ''}
     <p style="color:var(--muted);font-size:14px">الحالة: ${status === 'checked' ? 'تمت المراجعة ✅' : 'مسودة (يراها المدير فقط)'}</p>`;
