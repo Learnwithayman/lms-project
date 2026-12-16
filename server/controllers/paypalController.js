@@ -388,4 +388,4 @@ const manualRenew = async (req, res) => {
   }
 };
 
-module.exports = { paypalWebhook, manualRenew };
+module.exports = { paypalWebhook, manualRenew, sendToAdmin }; // 🔔 Item 36: sendToAdmin also used by the owner PayPal read

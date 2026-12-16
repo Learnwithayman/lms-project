@@ -37,8 +37,10 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     }
   });
 
+  const alerts = []; // 🔔 Item 36: admin alerts for payments not linked to a student
   before(async () => {
     const P = require('../../utils/owner/paypalIncome');
+    P._setAlert(async (text) => { alerts.push(text); });
     P._setApi({
       hasKeys: () => true,
       resetToken: () => { fake.resets += 1; },
@@ -69,6 +71,7 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
   beforeEach(async () => {
     await H.clearDb();
     H.sent.length = 0;
+    alerts.length = 0;
     fake.fail403 = false;
     fake.resets = 0;
     fake.invoices = [
@@ -93,6 +96,23 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     const r = await call('GET', `/api/owner/income?month=${currentMonth()}`);
     return Object.fromEntries(r.data.paypal.map((t) => [t.txnId, t]));
   };
+
+  test('Item 36: a new subscription / recurring-series payment no student has is announced once; a linked one is not', async () => {
+    const User = require('../../models/User');
+    await User.create({ name: 'Linked Kid', email: 'linked@example.com', password: 'x-not-used-1', role: 'student', paypal: { billingType: 'subscription', subscriptionId: 'I-LINKED' } });
+    fake.rows.push(row('SUB2', 'T0002', '44.00', '-1.80', { ref: 'I-LINKED', refType: 'SUB' }));
+    fake.rows.find((r) => r.transaction_info.transaction_id === 'SUB1').payer_info = { email_address: 'payer@example.com', payer_name: { given_name: 'Pay', surname: 'Er' } };
+    const sync = await call('POST', '/api/owner/income/sync', {});
+    assert.equal(sync.status, 200);
+    assert.equal(alerts.length, 2); // SUB1 (I-SUBTEST) and INVREC (RI-TEST-1); not SUB2 (linked), not the manual invoice or direct money
+    const sub = alerts.find((a) => a.includes('I-SUBTEST'));
+    assert.ok(sub && sub.includes('$50.00') && sub.includes('Pay Er (payer@example.com)') && sub.includes('Subscription ID'));
+    assert.ok(alerts.some((a) => a.includes('Recurring series ID: *RI-TEST-1*')));
+    assert.ok(!alerts.some((a) => a.includes('I-LINKED')));
+    assert.ok(!alerts.some((a) => a.includes('&')));
+    await call('POST', '/api/owner/income/sync', {});
+    assert.equal(alerts.length, 2); // a second read announces nothing again
+  });
 
   test('payments are copied and sorted; bank transfers and pending payments are skipped; a second sync adds nothing', async () => {
     const sync = await call('POST', '/api/owner/income/sync', {});

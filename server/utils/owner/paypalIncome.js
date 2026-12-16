@@ -23,6 +23,31 @@ const { OwnerError, need, isId, percentIn, textIn } = require('./errors');
 const { isClosed, assertOpen } = require('./monthView');
 
 let api = require('../paypalApi');
+// 🔔 Item 36 (16 Dec, Ayman: a new student paid by subscription and no alert came; PayPal sends the LMS no webhook
+// notices at all). Every PayPal read (daily 9:40 Cairo and "Sync now") now checks each NEW subscription payment (I-...)
+// and each NEW invoice from a recurring series (RI-...): when no student has that ID saved, the admin group is told,
+// with the payer, the amount and the ID to paste in the student's 💳 billing box. Each payment is checked once.
+let alertAdmin = (text) => require('../../controllers/paypalController').sendToAdmin(text);
+const _setAlert = (fn) => { alertAdmin = fn; }; // tests only
+const money = (cents, currency) => `${currency === 'USD' ? '$' : `${currency} `}${(cents / 100).toFixed(2)}`;
+const unlinkedCheck = async (txn) => {
+  if (txn.kind !== 'payment') return false;
+  const sub = txn.refType === 'SUB' && /^I-/i.test(txn.refId || '') ? txn.refId : '';
+  const series = txn.recurringId || '';
+  if (!sub && !series) return false;
+  const User = require('../../models/User');
+  const linked = await User.exists(sub ? { 'paypal.subscriptionId': sub } : { 'paypal.recurringSeriesId': series });
+  if (linked) return false;
+  const who = [txn.payerName, txn.payerEmail ? `(${txn.payerEmail})` : ''].filter(Boolean).join(' ') || 'Unknown';
+  const when = new Date(txn.date).toLocaleString('en-US', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' });
+  try {
+    await alertAdmin(`⚠️ *PayPal payment not linked to a student*\n\n` +
+      `💵 Amount: ${money(txn.grossCents, txn.currency)}\n👤 Payer: ${who}\n📅 Paid: ${when} Cairo\n` +
+      `🧾 ${sub ? `Subscription ID: *${sub}*` : `Recurring series ID: *${series}*`}\n\n` +
+      `Please paste this ID in the student's 💳 Payment and Billing Setup (Manage Users → Edit), Billing Type ${sub ? 'Auto-Subscription' : 'Recurring invoice'}. Their next payments then renew their cycle by themselves.`);
+  } catch (e) { console.error('PayPal unlinked alert failed:', e.message); }
+  return true;
+};
 const _setApi = (a) => { api = a; }; // tests only
 
 const iso = (d) => `${d.toISOString().slice(0, 19)}Z`;
@@ -139,7 +164,7 @@ const syncMonth = async (month, now = new Date()) => {
     if (!closedBy.has(m)) closedBy.set(m, await isClosed(m));
     return closedBy.get(m);
   };
-  let added = 0; let autoMine = 0; let toSort = 0; let byPayer = 0; // byPayer: 5 Dec, sorted by "every time"
+  let added = 0; let autoMine = 0; let toSort = 0; let byPayer = 0; let unlinked = 0; // byPayer: 5 Dec, sorted by "every time"
   for (const { r, t, kind } of relevant) {
     const currency = (t.transaction_amount && t.transaction_amount.currency_code) || 'USD';
     const grossCents = parseMoney(t.transaction_amount.value);
@@ -175,6 +200,7 @@ const syncMonth = async (month, now = new Date()) => {
       lateForClosedMonth: late
     });
     added += 1;
+    if (await unlinkedCheck(created)) unlinked += 1; // 🔔 Item 36
     // 5 Dec: a payer ticked "Every time" is sorted the same way by itself (USD payments in open months only)
     const hint = !late && kind === 'payment' && c.sortStatus === 'to_sort' && currency === 'USD' && created.payerKey
       ? await PayerHint.findOne({ payerKey: created.payerKey, auto: true }).lean()
@@ -186,7 +212,7 @@ const syncMonth = async (month, now = new Date()) => {
     }
     if (!late && c.sortStatus === 'auto_mine') autoMine += 1; else toSort += 1;
   }
-  return { month, read: rows.length, added, autoMine, toSort, byPayer };
+  return { month, read: rows.length, added, autoMine, toSort, byPayer, unlinked };
 };
 
 // The daily run and the "Sync now" button: this month, plus last month during the first 5 days
@@ -316,4 +342,4 @@ const sortWaitingLike = async (txn, req) => {
   return n;
 };
 
-module.exports = { kindOf, classify, syncMonth, syncIncome, suggestionFor, suggestionsFor, sortTxn, _setApi };
+module.exports = { kindOf, classify, syncMonth, syncIncome, suggestionFor, suggestionsFor, sortTxn, _setApi, _setAlert };
