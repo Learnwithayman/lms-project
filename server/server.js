@@ -70,7 +70,8 @@ app.use('/api/courses', require('./routes/courseRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/schedule', require('./routes/scheduleRoutes'));
-app.use('/api/leads', require('./routes/leadRoutes')); 
+app.use('/api/leads', require('./routes/leadRoutes'));
+app.use('/api/quizzes', require('./routes/quizRoutes')); // 🎯 Item 37: the free quizzes under the website sample videos
 app.use('/api/subscriptions', require('./routes/subscriptionRoutes')); // Subscription & Makeup Engine
 app.use('/api/paypal', require('./routes/paypalRoutes')); // 💳 PayPal webhook & manual renew
 app.use('/api/progress', require('./routes/progressRoutes')); // Progress Hub Sprint Routes
