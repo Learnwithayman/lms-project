@@ -132,7 +132,8 @@ const slideHTML = (L, ver, s, imgUrl, lang) => {
   const T = lang === 'ar' ? arT : mix; // Arabic slides: Arabic text, any English kept left-to-right
   const [c, cl] = COLORS[s.color] || COLORS.green;
   let h = `<section class="slide ${esc(s.layout)}" style="--c:var(${c});--cl:var(${cl})">`;
-  if (s.stage && ver === 'advanced') h += `<div class="tag">${(lang === 'ar' ? STAGES_AR : STAGES)[s.stage] || ''}</div>`;
+  // 16 Dec: any level whose slides have stages (Intermediate and Advanced) shows the stage tag
+  if (s.stage) h += `<div class="tag">${(lang === 'ar' ? STAGES_AR : STAGES)[s.stage] || ''}</div>`;
   if (s.icon && s.layout !== 'cover') h += `<div class="icon">${esc(s.icon)}</div>`;
   if (s.layout === 'cover') {
     h += `<div class="ar big-ar">${esc(s.titleAr)}</div><h2>${esc(s.titleEn)}</h2>`;
