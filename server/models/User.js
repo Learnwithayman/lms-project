@@ -198,6 +198,10 @@ const userSchema = mongoose.Schema(
         teacher: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         teacherName: { type: String },
         durationMinutes: { type: Number },
+        // 🧩 Item 28 (15 Dec): a long makeup class may be taken in shorter pieces. minutesLeft is what is still to
+        // book (null = the whole class); each booked piece is kept so a part-used credit is never lost.
+        minutesLeft: { type: Number },
+        pieces: [{ eventId: { type: String }, start: { type: Date }, minutes: { type: Number } }],
         template: {                                  // copy of the original class, used to book the makeup
           summary: { type: String },
           description: { type: String },
