@@ -339,17 +339,18 @@ const fitSlide = (stage) => {
   fits(Math.floor(lo * 2) / 2);
 };
 
-// 🔒 Item 19 B4: the watermark: the logo (faint) + "name · date · Learn With Ayman" repeated across the slide
-const wmTile = (name) => {
+// 🔒 Item 19 B4: the watermark: the logo (faint) + "Learn With Ayman · date" repeated across the slide
+// (16 Dec, Ayman: no person's name in it, only the logo and the date)
+const wmTile = () => {
   const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  const text = esc(`${name || 'Learn With Ayman'} · ${date} · Learn With Ayman`);
+  const text = esc(`Learn With Ayman · ${date}`);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="240"><text x="210" y="125" text-anchor="middle" transform="rotate(-22 210 120)" font-family="Segoe UI, Tahoma, sans-serif" font-size="17" fill="#1A4D2E" fill-opacity="0.17">${text}</text></svg>`;
   return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
 };
-const Watermark = ({ name }) => (
+const Watermark = () => (
   <div className="wm" aria-hidden="true">
     <div className="logo" />
-    <div className="names" style={{ backgroundImage: wmTile(name) }} />
+    <div className="names" style={{ backgroundImage: wmTile() }} />
   </div>
 );
 const stopCopy = (e) => e.preventDefault();
@@ -464,7 +465,7 @@ export default function LessonViewer({ lesson, imgUrl, watermark }) {
           {inQuiz && <p style={{ color: 'var(--muted)', fontSize: '13px', margin: '0 0 8px' }}>Quiz in class: the student answers, the screen shows right or wrong. Nothing is saved yet.</p>}
           <div ref={wrapRef} className={'stage-wrap' + (ar ? ' lang-ar' : '')} dir={ar ? 'rtl' : 'ltr'}>
             <div ref={stageRef} className="stage" onClick={onStageClick} dangerouslySetInnerHTML={{ __html: html }} />
-            <Watermark name={watermark} />
+            <Watermark />
             <div className="copyright">© Learn With Ayman · for our students only</div>
             <div className="nav">
               <button className="btn" disabled={pos === 0} onClick={() => go(-1)}>{ar ? '→ السابق' : '◀ Back'}</button>
@@ -492,7 +493,7 @@ export default function LessonViewer({ lesson, imgUrl, watermark }) {
             <button className={guideLen === 60 ? 'on' : ''} onClick={() => setGuideLen(60)}>60 دقيقة</button>
           </div>
           <div dangerouslySetInnerHTML={{ __html: guideHTML(L, ver, guideLen, lesson.status) }} />
-          <Watermark name={watermark} />
+          <Watermark />
           <div className="copyright">© Learn With Ayman · for our students only</div>
         </div>
       )}
