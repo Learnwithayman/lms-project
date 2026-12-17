@@ -100,7 +100,42 @@ const runPausedMonthAlerts = async () => {
   }
 };
 
-cron.schedule('0 10 * * *', async () => { await runAdminReturnAlerts(); await runPausedMonthAlerts(); }, { timezone: 'Africa/Cairo' }); // ⏸️ Item 24: the 1-month follow-up rides on the same 10:00 Cairo cron
+// ==========================================
+// 🔙 ITEM 39 (18 Dec): HEADS-UP 3 DAYS BEFORE THE RETURN DATE
+// ==========================================
+// Once per return date (pause.soonAlertSentAt; reset when the date changes), to the ADMIN group only, so the schedule
+// can be confirmed with the family and the teacher in time. The return-day alert above still comes on the day.
+const SOON_DAYS = 3;
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+const adminSoonReturnMessage = (user, daysLeft) => {
+  const p = user.pause;
+  const untilText = p.returnPrecision === 'month' ? new Date(p.returnDate).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }) : fmtDay(p.returnDate);
+  const kindLine = p.kind === 'full' ? `⏸️ *Paused* · 🎒 *Saved classes:* ${savedCount(p)}` : '🧳 *Away* (subscription continues)';
+  const inText = daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days`;
+  return `السلام عليكم / Assalamu Alaikum 🌿\n\n🔜 *Student returns ${inText}*\n👤 *Student:* ${user.name}\n📅 *Return:* ${untilText}\n${kindLine}\n\nPlease confirm the schedule with the family and the teacher before the return. ✅`;
+};
+
+const runSoonReturnAlerts = async () => {
+  try {
+    const today = todayIn('Africa/Cairo');
+    const last = addDays(today, SOON_DAYS);
+    const paused = await User.find({ 'pause.kind': { $in: ['full', 'away'] }, 'pause.returnDate': { $ne: null } });
+    const due = paused.filter((u) => !u.pause.soonAlertSentAt && !u.pause.adminAlertSentAt && u.pause.returnPrecision !== 'none'
+      && dayOf(u.pause.returnDate) > today && dayOf(u.pause.returnDate) <= last);
+    for (const user of due) {
+      const daysLeft = Math.round((Date.parse(`${dayOf(user.pause.returnDate)}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+      await sendMessage(ADMIN_GROUP_TARGET, adminSoonReturnMessage(user, daysLeft));
+      user.pause.soonAlertSentAt = new Date();
+      await user.save();
+    }
+    if (due.length) console.log(`🔜 3-day return heads-ups sent: ${due.map((u) => u.name).join(', ')}`);
+  } catch (error) {
+    console.error('❌ Error sending the 3-day return heads-ups:', error);
+  }
+};
+
+cron.schedule('0 10 * * *', async () => { await runAdminReturnAlerts(); await runPausedMonthAlerts(); await runSoonReturnAlerts(); }, { timezone: 'Africa/Cairo' }); // ⏸️ Item 24: the 1-month follow-up rides on the same 10:00 Cairo cron · 🔙 Item 39: and the 3-day heads-up
 cron.schedule('0 10 * * *', runStudentWelcomes, { timezone: 'America/New_York' });
 
 // 📅 Item 15 (7 Dec): planned pauses start on their day (Cairo). Every hour, and once a minute after the server starts.
@@ -108,4 +143,4 @@ const runPlannedPauses = () => require('../controllers/pauseController').startPl
 cron.schedule('5 * * * *', runPlannedPauses, { timezone: 'Africa/Cairo' });
 setTimeout(runPlannedPauses, 60 * 1000);
 
-module.exports = { runAdminReturnAlerts, runStudentWelcomes, adminReturnMessage, studentWelcomeMessage, runPausedMonthAlerts, adminPausedMonthMessage }; // ⏸️ Item 24
+module.exports = { runAdminReturnAlerts, runStudentWelcomes, adminReturnMessage, studentWelcomeMessage, runPausedMonthAlerts, adminPausedMonthMessage, runSoonReturnAlerts, adminSoonReturnMessage }; // ⏸️ Item 24 · 🔙 Item 39

@@ -43,6 +43,7 @@ router.put('/:id/subscription', protect, allowRoles('admin'), updateSubscription
 router.post('/:id/sync-wallet', protect, allowRoles('admin'), syncStudentWallet); // 👈 Auto-Sync Wallet Route
 
 // ⏸️ Student pause (Admin only)
+router.get('/returning', protect, allowRoles('admin'), require('../controllers/pauseController').getReturningStudents); // 🔙 Item 39: Returning students page
 router.post('/:id/pause', protect, allowRoles('admin'), setPause);
 router.get('/:id/pause/classes', protect, allowRoles('admin'), getPauseClasses);
 router.post('/:id/pause/remove-classes', protect, allowRoles('admin'), removePauseClasses);

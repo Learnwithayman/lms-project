@@ -716,6 +716,10 @@ function AdminDashboard() {
         <button onClick={() => navigate('/newsletter')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#e84393', color: 'white', fontWeight: 'bold', border: 'none'}}>
           📧 Newsletter emails
         </button>
+        {/* 🔙 Item 39 (18 Dec): paused / away students with their return dates (a heads-up goes to the admin group 3 days before) */}
+        <button onClick={() => navigate('/returning')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#8e44ad', color: 'white', fontWeight: 'bold', border: 'none'}}>
+          🔙 Returning students
+        </button>
         {/* 🗓️ Item 16 (10 Dec): every teacher's hours and classes, one week at a time (read only) */}
         <button onClick={() => navigate('/teacher-hours')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#6c5ce7', color: 'white', fontWeight: 'bold', border: 'none'}}>
           🗓️ Teacher hours

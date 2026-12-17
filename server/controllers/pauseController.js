@@ -147,6 +147,7 @@ const setPause = async (req, res) => {
       user.pause.returnPrecision = back.precision;
       user.pause.adminAlertSentAt = undefined;
       user.pause.studentWelcomeSentAt = undefined;
+      user.pause.soonAlertSentAt = undefined; // 🔙 Item 39: a new return date gets its own 3-day heads-up
       await user.save();
       const until = untilText(user.pause) || 'not known yet';
       if (kind === 'away') { // ⏸️ Step 30: "still away until …" to the teachers
@@ -643,4 +644,42 @@ const getAwayStudents = async (req, res) => {
   }
 };
 
-module.exports = { setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents, getAwayClasses, moveAwayToBank, awayCreditExpiry, startPlannedPauses, cancelPlannedPause, endSeriesNow }; // 🎒 Item 12 · 📅 Item 15 · 📅 Item 21 (endSeriesNow)
+// ==========================================
+// 🔙 ITEM 39 (18 Dec): the Returning students page
+// ==========================================
+// Every paused / away student, and every pause planned ahead, with the return date and the days left (Cairo days).
+// @route   GET /api/users/returning
+// @access  Admin
+const daysBetween = (fromDay, toDay) => Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / 86400000);
+const getReturningStudents = async (req, res) => {
+  try {
+    const users = await User.find({ role: 'student', $or: [{ 'pause.kind': { $in: ['full', 'away'] } }, { 'plannedPause.kind': { $in: ['full', 'away'] } }] },
+      'name pause plannedPause').lean();
+    const today = cairoToday();
+    const rows = users.map((u) => {
+      const planned = !(u.pause && u.pause.kind);
+      const p = planned ? u.plannedPause : u.pause;
+      const known = !!p.returnDate && p.returnPrecision !== 'none';
+      return {
+        _id: String(u._id),
+        name: u.name,
+        kind: p.kind,
+        planned,
+        since: planned ? p.startDate || null : p.startedAt || null,
+        returnDate: known ? p.returnDate : null,
+        precision: known ? p.returnPrecision || 'day' : 'none',
+        returnText: untilText(p) || '',
+        daysLeft: known ? daysBetween(today, dayOf(p.returnDate)) : null,
+        savedClasses: !planned && p.kind === 'full' ? Math.max(0, (p.savedTotalClasses || 0) - (p.savedClassesUsed || 0)) : null,
+        soonAlertSentAt: planned ? null : p.soonAlertSentAt || null,
+        adminAlertSentAt: planned ? null : p.adminAlertSentAt || null
+      };
+    }).sort((a, b) => (a.daysLeft === null) - (b.daysLeft === null) || (a.daysLeft || 0) - (b.daysLeft || 0) || a.name.localeCompare(b.name));
+    res.status(200).json({ today, students: rows });
+  } catch (error) {
+    console.error('Error loading returning students:', error);
+    res.status(500).json({ message: 'Server error while loading the returning students.' });
+  }
+};
+
+module.exports = { getReturningStudents, setPause, getPauseClasses, removePauseClasses, reactivateStudent, getAwayStudents, getAwayClasses, moveAwayToBank, awayCreditExpiry, startPlannedPauses, cancelPlannedPause, endSeriesNow }; // 🎒 Item 12 · 📅 Item 15 · 📅 Item 21 (endSeriesNow)

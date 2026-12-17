@@ -671,6 +671,15 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
     loadProfileClasses(student._id);
   };
 
+  // 🔙 Item 39 (18 Dec): /users?open=<student id> (from the Returning students page) opens that student's profile once
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('open');
+    if (!id || !users.length) return;
+    const student = users.find((u) => String(u._id) === id);
+    window.history.replaceState(null, '', window.location.pathname);
+    if (student) openWallet(student);
+  }, [users]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 📅 The classes this student already has (next 30 days, same source as the Manage window)
   const loadProfileClasses = async (studentId) => {
     setProfileClasses(null);

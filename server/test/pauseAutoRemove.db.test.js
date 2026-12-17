@@ -284,4 +284,42 @@ describe('a Full pause removes the classes by itself', { skip: H.SKIP }, () => {
     u = await User.findById(ali._id);
     assert.ok(u.pause.adminAlertSentAt && u.pause.studentWelcomeSentAt);
   });
+
+  test('🔙 Item 39: 3 days before the return the ADMIN group gets one heads-up; a new date gets a new one; the list shows the days left', async () => {
+    await save({ kind: 'away', returnMode: 'date', returnDate: cairoDay(5) });
+    sent.length = 0;
+    await Crons.runSoonReturnAlerts();
+    assert.equal(sent.length, 0); // 5 days away: too early
+
+    await save({ kind: 'away', returnMode: 'date', returnDate: cairoDay(3) });
+    sent.length = 0;
+    await Crons.runSoonReturnAlerts();
+    assert.equal(toAdmin().length, 1);
+    assert.equal(sent.length, 1); // admin only, never the family or the teacher
+    assert.ok(/Student returns in 3 days/.test(sent[0].text));
+    assert.ok(/Ali Test/.test(sent[0].text));
+    assert.ok(!sent[0].text.includes('&'));
+    await Crons.runSoonReturnAlerts();
+    assert.equal(sent.length, 1); // once per return date
+
+    let r = await run(P.getReturningStudents, { user: admin });
+    assert.equal(r.status, 200);
+    const row = r.data.students.find((s) => s.name === 'Ali Test');
+    assert.equal(row.daysLeft, 3);
+    assert.equal(row.kind, 'away');
+    assert.ok(row.soonAlertSentAt);
+
+    await save({ kind: 'away', returnMode: 'date', returnDate: cairoDay(1) }); // the date moved: a new heads-up
+    sent.length = 0;
+    await Crons.runSoonReturnAlerts();
+    assert.equal(toAdmin().length, 1);
+    assert.ok(/Student returns tomorrow/.test(sent[0].text));
+
+    await save({ kind: 'away', returnMode: 'none' }); // no date: no heads-up, shown last with no days
+    sent.length = 0;
+    await Crons.runSoonReturnAlerts();
+    assert.equal(sent.length, 0);
+    r = await run(P.getReturningStudents, { user: admin });
+    assert.equal(r.data.students.find((s) => s.name === 'Ali Test').daysLeft, null);
+  });
 });
