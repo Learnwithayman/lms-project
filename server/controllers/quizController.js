@@ -88,4 +88,64 @@ const submitQuiz = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { listQuizzes, getQuiz, submitQuiz };
+// ---------- the admin side (17 Dec) ----------
+// Ayman asked where the quiz emails were recorded. They were being saved and nothing could read
+// them back, so the WhatsApp message was the only way to see a lead. These three give him a real
+// screen, in the same shape as Enrollments.
+
+// @desc    Every quiz result, newest first
+// @route   GET /api/admin/quiz-results?search=&quizId=
+// @access  Admin
+const listResults = asyncHandler(async (req, res) => {
+  const find = {};
+  const quizId = String(req.query.quizId || '').trim();
+  if (quizId && Q.QUIZZES[quizId]) find.quizId = quizId;
+
+  const search = String(req.query.search || '').trim();
+  if (search) {
+    const safe = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // a typed "." must not match everything
+    find.$or = [{ email: new RegExp(safe, 'i') }, { name: new RegExp(safe, 'i') }];
+  }
+
+  const rows = await QuizResult.find(find).sort({ createdAt: -1 }).limit(500).lean();
+
+  // How many different people, not how many attempts: one person may take all four quizzes.
+  const people = new Set(rows.map((r) => r.email));
+  res.status(200).json({
+    results: rows,
+    total: rows.length,
+    people: people.size,
+    notContacted: rows.filter((r) => !r.contacted).length,
+    quizzes: Q.quizIds().map((id) => ({ id, title: Q.QUIZZES[id].title }))
+  });
+});
+
+// @desc    Tick or untick "I have messaged them"
+// @route   PUT /api/admin/quiz-results/:id/contacted  { contacted: true }
+// @access  Admin
+const setContacted = asyncHandler(async (req, res) => {
+  const row = await QuizResult.findById(req.params.id);
+  if (!row) {
+    res.status(404);
+    throw new Error('That quiz result is not there.');
+  }
+  row.contacted = !!req.body.contacted;
+  await row.save();
+  res.status(200).json({ id: String(row._id), contacted: row.contacted });
+});
+
+// @desc    Remove one row (a test, or a family who asked us to delete their email)
+// @route   DELETE /api/admin/quiz-results/:id
+// @access  Admin
+const deleteResult = asyncHandler(async (req, res) => {
+  const row = await QuizResult.findById(req.params.id);
+  if (!row) {
+    res.status(404);
+    throw new Error('That quiz result is not there.');
+  }
+  await row.deleteOne();
+  console.log(`🎯 Quiz result deleted: ${row.email} (${row.quizTitle})`);
+  res.status(200).json({ message: 'Deleted.', id: String(req.params.id) });
+});
+
+module.exports = { listQuizzes, getQuiz, submitQuiz, listResults, setContacted, deleteResult };

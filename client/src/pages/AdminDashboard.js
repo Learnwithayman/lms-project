@@ -695,8 +695,11 @@ function AdminDashboard() {
         <button onClick={() => navigate('/users')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px'}}>
           👥 Manage Users
         </button>
-        <button onClick={() => navigate('/all-classes')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px'}}>
-          🗓️️ Manage Classes
+        {/* 🎯 Item 37 (17 Dec): took the place of "🗓️ Manage Classes". Ayman: that page was built
+            while we were testing and gives nothing now, because Google Calendar is the real schedule
+            and "🛠️ Manage a student" makes the changes. The page file is still in the project. */}
+        <button onClick={() => navigate('/quiz-leads')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#fdcb6e', color: '#333', fontWeight: 'bold', border: 'none'}}>
+          🎯 Quiz leads
         </button>
         <button onClick={() => navigate('/admin-payroll')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#ffc107', color: '#333', fontWeight: 'bold', border: 'none'}}>
           💰 Manage Payroll

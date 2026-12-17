@@ -6,7 +6,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import CreateUser from './pages/CreateUser';
 import ScheduleClass from './pages/ScheduleClass';
 import UserList from './pages/UserList';
-import AdminSchedule from './pages/AdminSchedule'; 
+import AdminQuizLeads from './pages/AdminQuizLeads'; // 🎯 Item 37: took the place of AdminSchedule ("Manage Classes")
 import ProgressHistory from './pages/ProgressHistory'; // ✨ Updated to match the component we built
 import AdminPayroll from './pages/AdminPayroll'; 
 import AdminGroups from './pages/AdminGroups'; // 👥 Step 13: group courses
@@ -28,7 +28,9 @@ function App() {
         <Route path="/create-user" element={<CreateUser />} />
         <Route path="/schedule-class" element={<ScheduleClass />} />
         <Route path="/users" element={<UserList />} />
-        <Route path="/all-classes" element={<AdminSchedule />} /> 
+        {/* 🎯 Item 37 (17 Dec): /all-classes ("Manage Classes") was retired at Ayman's request — a
+            testing leftover with no use now. AdminSchedule.js is still in pages/ if it is ever wanted. */}
+        <Route path="/quiz-leads" element={<AdminQuizLeads />} /> {/* 🎯 Item 37: who took a quiz on the website */}
         <Route path="/admin-payroll" element={<AdminPayroll />} /> 
         <Route path="/admin-groups" element={<AdminGroups />} /> {/* 👥 Step 13 */}
         <Route path="/enrollments" element={<AdminEnrollments />} /> {/* 📝 website form submissions */}

@@ -74,5 +74,10 @@ router.post('/leads/:id/book-trial', protect, admin, bookAgreedTrial);
 // 🎓 7 Dec (Item 17): after the trial, enroll the family: student account + weekly classes, then Enrolled
 router.post('/leads/:id/enroll', protect, admin, require('../controllers/enrollController').enrollLead);
 router.get('/teacher-hours', protect, admin, require('../controllers/teacherHoursController').getTeacherHours); // 🗓️ Item 16: week view (read only)
+// 🎯 Item 37 (17 Dec): the quiz leads screen. Until now the results were written and never read
+// back, so a WhatsApp message was the only way to see one.
+router.get('/quiz-results', protect, admin, require('../controllers/quizController').listResults);
+router.put('/quiz-results/:id/contacted', protect, admin, require('../controllers/quizController').setContacted);
+router.delete('/quiz-results/:id', protect, admin, require('../controllers/quizController').deleteResult);
 
 module.exports = router;
