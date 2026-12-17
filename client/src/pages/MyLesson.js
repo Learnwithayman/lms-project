@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
-import { mix, arT, quotes, toArDigits, wmTile } from '../components/LessonViewer';
+import { mix, arT, quotes, toArDigits, wmTile, cn } from '../components/LessonViewer';
 
 // 📤 ITEM 19 C (17 Dec 2026): the student's LESSON PAGE (/my-lessons/:id).
 // Drawn by the server from the lesson file (Ayman 16 Dec: a summary of one or two papers, not the slides):
@@ -43,6 +43,9 @@ const CSS = `
 .lp ul, .lp ol { margin:.2em 0; padding-inline-start:1.4em; }
 .lp li { margin:.18em 0; break-inside:avoid; }
 .lp ul.items { list-style:none; padding-inline-start:.2em; }
+.lp sup.cn { font-size:.68em; color:var(--green); font-weight:700; margin-inline-start:.1em; line-height:0; }
+.lp .cites { font-size:.8em; color:var(--muted); border-top:1px solid #e3e3e3; margin-top:.4em; padding-top:.25em; }
+.lp .cites b { color:var(--green); }
 .lp ul.items .qr, .lp ul.items .ar { margin:0 .4em; }
 .lp .ar { font-family:'Traditional Arabic','Amiri','Scheherazade New','Arabic Typesetting',serif; direction:rtl; unicode-bidi:isolate; font-size:1.15em; }
 .lp .qr { font-family:'UthmanicHafs',serif; direction:rtl; unicode-bidi:isolate; color:var(--green); font-size:1.3em; line-height:1.5; }
@@ -160,6 +163,9 @@ const Section = ({ sec, page, T }) => {
           ))}
         </ul>
       ))}
+      {(sec.cite || []).length > 0 && (
+        <div className="cites">📚 {sec.cite.map((c, i) => <span key={i}>{i > 0 && ' · '}<b>{ar ? toArDigits(i + 1) : i + 1}</b> <Html h={ar ? arT(c) : mix(c)} /></span>)}</div>
+      )}
     </section>
   );
 };
@@ -274,7 +280,7 @@ export default function MyLesson() {
   const { page, work } = data;
   const setWork = (w) => setData({ ...data, work: w });
   const ar = page.lang === 'ar';
-  const T = (x) => quotes(ar ? arT(x) : mix(x));
+  const T = (x) => cn(quotes(ar ? arT(x) : mix(x)), ar ? 'ar' : 'en');
   const d = (x) => (ar ? toArDigits(x) : x);
   const sentOn = new Date(work.sentAt).toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const discussed = !!work.discussedAt;

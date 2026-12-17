@@ -47,6 +47,10 @@ const CSS = `
 /* explanation points: each paragraph is a coloured block */
 .lwa-lesson .pts p { background:var(--cl); border-inline-start:.28em solid var(--c); border-radius:.5em; padding:.45em .8em; margin:.45em 0; }
 .lwa-lesson .qt { color:var(--c); font-weight:600; }
+/* 📚 17 Dec: the sources: a small number in the text, the list at the foot of the slide */
+.lwa-lesson sup.cn { font-size:.6em; color:var(--c); font-weight:700; margin-inline-start:.12em; line-height:0; }
+.lwa-lesson .cites { margin-top:.7em; padding-top:.35em; border-top:1px solid rgba(0,0,0,.1); font-size:.72em; color:var(--muted); line-height:1.45; }
+.lwa-lesson .cites b { color:var(--c); font-weight:700; }
 .lwa-lesson .slide.cover .sin { text-align:center; }
 .lwa-lesson .slide.cover h2 { font-size:2.4em; }
 .lwa-lesson .slide.cover h2::after { margin:.2em auto 0; }
@@ -174,7 +178,7 @@ const STAGES_AR = { 1: 'المرحلة ١ · التمهيد وخريطة الد�
 // 16 Dec: the quiz and the homework too (question, choices, explanation, model answer; homework title and steps).
 const toArabic = (V) => ({ ...V, label: V.ar.label || V.label, slides: V.slides.map((s, i) => {
   const a = V.ar.slides[i] || {};
-  return { ...s, titleEn: a.title || s.titleEn, body: a.body || s.body,
+  return { ...s, titleEn: a.title || s.titleEn, body: a.body || s.body, cite: V.ar.slides[i] ? a.cite : s.cite,
     items: s.items && s.items.map((it, j) => ({ ...it, ...((a.items || [])[j] || {}) })),
     figures: s.figures && s.figures.map((f, j) => ({ ...f, ...((a.figures || [])[j] || {}) })) };
 }), quiz: (V.quiz || []).map((q, i) => {
@@ -197,6 +201,10 @@ const toArDigits = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'
 const quotes = (h) => h.replace(/«([^«»]*)»/g, (m, x) => (/[؀-ۿ]/.test(x) && !/[A-Za-z]/.test(x.replace(/<[^>]*>/g, ''))
   ? `<span class="qt" dir="rtl" style="unicode-bidi:isolate">«${x}»</span>` : `<span class="qt">«${x}»</span>`)); // an Arabic quote reads right to left
 
+// 📚 17 Dec (Ayman): no scholar names in the slide text; {1} is a small number, the sources are listed at the foot
+const cn = (h, lang) => h.replace(/\{(\d+)\}/g, (m, n) => `<sup class="cn">${lang === 'ar' ? toArDigits(n) : n}</sup>`);
+const citesHTML = (s, lang) => ((s.cite || []).length ? `<div class="cites">📚 ${s.cite.map((c, i) => `<b>${lang === 'ar' ? toArDigits(i + 1) : i + 1}</b> ${lang === 'ar' ? arT(c) : mix(c)}`).join(' &nbsp;·&nbsp; ')}</div>` : '');
+
 const figsHTML = (s, imgUrl) => '<div class="figs">' + s.figures.map((f) => `<figure class="fig">${f.svg ? f.svg
   : `<img src="${esc(imgUrl(f.image))}" alt="${esc(f.alt)}">`}${f.caption ? `<figcaption>${mix(f.caption)}</figcaption>` : ''}</figure>`).join('') + '</div>';
 
@@ -204,7 +212,7 @@ const figsHTML = (s, imgUrl) => '<div class="figs">' + s.figures.map((f) => `<fi
 const barHTML = (who, left, num) => `<div class="sbar"><span><span class="tag">${left}</span></span><span><span class="who">${who}</span> &nbsp;<span class="num">${num}</span></span></div>`;
 
 const slideHTML = (L, ver, s, imgUrl, lang, meta) => {
-  const T = (x) => quotes(lang === 'ar' ? arT(x) : mix(x)); // Arabic slides: Arabic text, any English kept left-to-right
+  const T = (x) => cn(quotes(lang === 'ar' ? arT(x) : mix(x)), lang); // Arabic slides: Arabic text, any English kept left-to-right
   const [c, cl] = COLORS[s.color] || COLORS.green;
   let h = `<section class="slide ${esc(s.layout)}" style="--c:var(${c});--cl:var(${cl})">`;
   // 16 Dec: any level whose slides have stages (Intermediate and Advanced) shows the stage tag
@@ -228,7 +236,7 @@ const slideHTML = (L, ver, s, imgUrl, lang, meta) => {
   const split = s.figures && s.figures.length && (s.body || []).length && !s.items && !s.quran && !s.showAyahs && s.layout !== 'discuss';
   if (split) {
     h += `<div class="split">${figsHTML(s, imgUrl)}<div class="txt">${s.body.map((p) => `<p>${T(p)}</p>`).join('')}</div></div>`;
-    return h + '</div></div></section>';
+    return h + citesHTML(s, lang) + '</div></div></section>';
   }
   if (s.figures && s.figures.length && s.figuresFirst) h += figsHTML(s, imgUrl);
   if (s.layout === 'discuss') {
@@ -259,7 +267,7 @@ const slideHTML = (L, ver, s, imgUrl, lang, meta) => {
     });
     h += '</div>';
   }
-  return h + '</div></div></section>';
+  return h + citesHTML(s, lang) + '</div></div></section>';
 };
 
 // 📝 16 Dec: the quiz, one question per screen, then the score and the homework. In class only: nothing is saved.
@@ -355,7 +363,7 @@ const Watermark = () => (
 );
 const stopCopy = (e) => e.preventDefault();
 // 📤 Item 19 C (17 Dec): the student's lesson page uses the same text helpers and the same watermark
-export { esc, mix, arT, quotes, toArDigits, wmTile };
+export { esc, mix, arT, quotes, toArDigits, wmTile, cn };
 
 export default function LessonViewer({ lesson, imgUrl, watermark }) {
   const L = lesson.data;

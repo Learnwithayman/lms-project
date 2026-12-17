@@ -21,7 +21,7 @@ const toArabic = (V) => {
     label: A.label || V.label,
     slides: (V.slides || []).map((s, i) => {
       const a = (A.slides || [])[i] || {};
-      return { ...s, titleEn: a.title || s.titleEn, body: a.body || s.body, answers: a.answers || s.answers,
+      return { ...s, titleEn: a.title || s.titleEn, body: a.body || s.body, answers: a.answers || s.answers, cite: A.slides?.[i] ? a.cite : s.cite,
         items: s.items && s.items.map((it, j) => ({ ...it, ...((a.items || [])[j] || {}) })) };
     }),
     quiz: (V.quiz || []).map((q, i) => {
@@ -58,7 +58,8 @@ const buildPage = (data, level, lang) => {
     quran: s.quran || '',
     showAyahs: !!s.showAyahs,
     body: s.layout === 'verse' ? [] : (s.body || []),
-    items: (s.items || []).map((it) => ({ icon: it.icon || '', qr: it.qr || '', ar: it.ar || '', en: it.en || '', text: it.text || '' }))
+    items: (s.items || []).map((it) => ({ icon: it.icon || '', qr: it.qr || '', ar: it.ar || '', en: it.en || '', text: it.text || '' })),
+    cite: s.cite || [] // 📚 17 Dec: the sources of this part ({1} in the text), shown under it
   }));
   return {
     lessonId: data.lessonId,
