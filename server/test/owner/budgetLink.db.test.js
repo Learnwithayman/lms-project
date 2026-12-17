@@ -108,6 +108,7 @@ describe('the link to the personal budget app', { skip: H.SKIP }, () => {
     assert.equal(r.data.payout.delivery.status, 'not_sent');
     assert.equal((await call('GET', '/api/owner/payouts')).data.link.on, false);
     assert.equal((await call('GET', `/api/owner/summary?month=${prev}`)).data.budgetLink.on, false);
+    assert.equal((await call('GET', '/api/owner/settings')).data.budgetAppUrl, '', '17 Dec: no "My Money" button without the link');
     const run = await B.deliverDue();
     assert.equal(run.delivered, 0);
     assert.equal(fake.got.length, 0);
@@ -117,6 +118,7 @@ describe('the link to the personal budget app', { skip: H.SKIP }, () => {
   test('a pay is signed, sent at once and marked delivered; only the 6 agreed fields are sent', async () => {
     linkOn();
     assert.equal((await call('GET', '/api/owner/payouts')).data.link.on, true);
+    assert.equal((await call('GET', '/api/owner/settings')).data.budgetAppUrl, fakeBase, '17 Dec: the "My Money" button opens the budget app');
     const r = await record({ note: 'private note, never sent' });
     assert.equal(r.status, 201);
     assert.equal(r.data.payout.delivery.status, 'waiting');

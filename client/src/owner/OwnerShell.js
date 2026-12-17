@@ -166,6 +166,18 @@ export default function OwnerShell({ session, onLogout, onEnd }) {
                   ? `PayPal synced ${formatDateTime(settings.incomeSyncedAt)}`
                   : 'PayPal not synced yet'}
               </span>
+              {settings && settings.budgetAppUrl && (
+                // 17 Dec: opens the personal budget app in a new tab (this owner login stays in this tab)
+                <a
+                  className="ow-btn ow-btn-ghost"
+                  href={settings.budgetAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Opens My Money in a new tab. It asks for its own login."
+                >
+                  My Money ↗
+                </a>
+              )}
               <Button
                 kind="ghost"
                 onClick={onLogout}

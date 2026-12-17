@@ -73,7 +73,8 @@ const settingsOut = async (s) => {
     lastRate: rateText(s.lastRateScaled),
     codeGroup: { set: !!target, from, link: maskLink(target) },
     incomeSyncedAt: s.incomeSyncedAt,
-    incomeSyncNote: s.incomeSyncNote
+    incomeSyncNote: s.incomeSyncNote,
+    budgetAppUrl: B.isOn() ? B.configOf().url : '' // 17 Dec: the "My Money" button in the top bar (empty: no button)
   };
 };
 

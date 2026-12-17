@@ -561,6 +561,15 @@
   background: transparent;
 }
 
+/* 17 Dec: a link that looks like a button (the "My Money" button in the top bar) */
+.lwa-owner a.ow-btn,
+.lwa-owner a.ow-btn:hover {
+  color: var(--ow-text);
+  text-decoration: none;
+  border-radius: 10px;
+  font-family: var(--ow-sans);
+}
+
 .ow-btn-danger {
   background: transparent;
   border-color: rgba(229, 103, 95, 0.45);
