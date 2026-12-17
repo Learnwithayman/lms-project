@@ -88,7 +88,7 @@ const attachToCards = async (cards, viewer, isTeacher) => {
       let student = null;
       let group = null;
       if (cls.groupId) {
-        if (!(cls.groupId in groupCache)) groupCache[cls.groupId] = await Group.findById(cls.groupId, 'studyParts teacher lessonPath catchUp').lean();
+        if (!(cls.groupId in groupCache)) groupCache[cls.groupId] = await Group.findById(cls.groupId, 'studyParts teacher lessonPath catchUp members').lean(); // 📤 Item 19 C: + members
         group = groupCache[cls.groupId];
         partEntries = (group?.studyParts || []).map((k) => ({ part: k, teacher: null }));
       } else if (isTeacher) {
@@ -131,6 +131,13 @@ const attachToCards = async (cards, viewer, isTeacher) => {
           if (lessons.length) cls.lessons = lessons;
         } catch (lessonErr) {
           console.error('📖 Lesson path: could not prepare a card:', lessonErr.message);
+        }
+        // 📤 Item 19 C (17 Dec): sent lessons that need the class: "Quiz not done" / "Answers to go over"
+        try {
+          const work = await require('./sentLessons').cardWork({ partKeys: options.map((p) => p.key), student, group });
+          if (work.length) cls.sentWork = work;
+        } catch (workErr) {
+          console.error('📤 Sent lessons: could not prepare a card:', workErr.message);
         }
       }
     } catch (err) {

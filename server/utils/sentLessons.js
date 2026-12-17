@@ -1,0 +1,178 @@
+// 📤 Item 19 C (17 Dec): lessons sent to students.
+// - sendFromEndClass: End Class "Send this lesson to the student" (level + language) → one SentLesson per student.
+// - buildPage: the LESSON PAGE drawn from the lesson file (Ayman 16 Dec: a summary of one or two papers, not the
+//   slides): the surah, key words, main points, lessons, action plan, summary, discussion questions, quiz, homework.
+//   Left out: cover, roadmap, story, pictures, diagrams, teacher notes, the teacher guide; the quiz's right answers and
+//   the model answers never go to the page before their time (the server marks the quiz).
+// - cardWork: what the teacher's class card shows IN CLASS (Ayman 17 Dec: no teacher work outside class time):
+//   "Quiz not done" and "Answers to go over".
+const Lesson = require('../models/Lesson');
+const SentLesson = require('../models/SentLesson');
+
+const PAGE_LAYOUTS = ['verse', 'words', 'explain', 'cards', 'roots', 'recitation', 'diamonds', 'action', 'recap'];
+const QUIZ_TYPES = ['multiple_choice', 'true_false'];
+
+// The Arabic copy of a version laid over the English, in the same order (as on the slides), model answers included
+const toArabic = (V) => {
+  if (!V || !V.ar) return V;
+  const A = V.ar;
+  return {
+    ...V,
+    label: A.label || V.label,
+    slides: (V.slides || []).map((s, i) => {
+      const a = (A.slides || [])[i] || {};
+      return { ...s, titleEn: a.title || s.titleEn, body: a.body || s.body, answers: a.answers || s.answers,
+        items: s.items && s.items.map((it, j) => ({ ...it, ...((a.items || [])[j] || {}) })) };
+    }),
+    quiz: (V.quiz || []).map((q, i) => {
+      const a = (A.quiz || [])[i] || {};
+      return { ...q, prompt: a.prompt || q.prompt, explanation: a.explanation || q.explanation,
+        options: q.options && q.options.map((o, j) => ({ ...o, text: (a.options || [])[j] || o.text })) };
+    }),
+    homework: V.homework && { ...V.homework, ...(A.homework || {}) }
+  };
+};
+
+// The version for a level + language (null when the level does not exist)
+const versionOf = (data, level, lang) => {
+  const V = data?.versions?.[level];
+  if (!V) return null;
+  return lang === 'ar' && V.ar ? toArabic(V) : V;
+};
+
+const cleanQ = (q) => String(q || '').replace(/^\s*[0-9٠-٩]+\.\s*/, '');
+const quizOf = (V) => (V.quiz || []).filter((q) => QUIZ_TYPES.includes(q.type));
+// The discussion questions of a version: [{ q, a }] (a = the model answer, or '')
+const discussOf = (V) => (V.slides || []).filter((s) => s.layout === 'discuss')
+  .flatMap((s) => (s.body || []).map((q, i) => ({ q: cleanQ(q), a: (s.answers || [])[i] || '' })));
+
+// 📄 The lesson page (no right answers, no model answers)
+const buildPage = (data, level, lang) => {
+  const V = versionOf(data, level, lang);
+  if (!V) return null;
+  const ar = lang === 'ar';
+  const sections = (V.slides || []).filter((s) => PAGE_LAYOUTS.includes(s.layout)).map((s) => ({
+    layout: s.layout,
+    title: s.titleEn || '',
+    icon: s.icon || '',
+    quran: s.quran || '',
+    showAyahs: !!s.showAyahs,
+    body: s.layout === 'verse' ? [] : (s.body || []),
+    items: (s.items || []).map((it) => ({ icon: it.icon || '', qr: it.qr || '', ar: it.ar || '', en: it.en || '', text: it.text || '' }))
+  }));
+  return {
+    lessonId: data.lessonId,
+    title: data.title || {},
+    surah: data.surah ? { nameEn: data.surah.nameEn || '', nameAr: data.surah.nameAr || '',
+      ayahs: (data.surah.ayahs || []).map((a) => ({ n: a.n, qr: a.qr, en: ar ? '' : (a.en || '') })) } : null,
+    level,
+    levelLabel: V.label || level,
+    lang: ar ? 'ar' : 'en',
+    sections,
+    discuss: discussOf(V).map((x) => x.q),
+    quiz: quizOf(V).map((q) => ({ id: q.id, type: q.type, prompt: q.prompt,
+      options: q.type === 'true_false' ? [] : (q.options || []).map((o) => ({ id: o.id, text: o.text })) })),
+    homework: V.homework ? { title: V.homework.title || '', estimatedMinutes: V.homework.estimatedMinutes || 0,
+      steps: V.homework.steps || [], parentNote: V.homework.parentNote || '' } : null
+  };
+};
+
+const modelAnswers = (data, level, lang) => {
+  const V = versionOf(data, level, lang);
+  return V ? discussOf(V).map((x) => x.a) : [];
+};
+
+// 📝 Marks one try: answers[i] = choice id or true / false → { score, total, results: [{ picked, right, ok, explanation }] }
+const markQuiz = (data, level, lang, answers) => {
+  const V = versionOf(data, level, lang);
+  const Q = V ? quizOf(V) : [];
+  const list = Array.isArray(answers) ? answers : [];
+  const results = Q.map((q, i) => {
+    let picked = list[i];
+    if (q.type === 'true_false') picked = picked === true || picked === 'true' ? true : picked === false || picked === 'false' ? false : null;
+    else picked = typeof picked === 'string' && (q.options || []).some((o) => o.id === picked) ? picked : null;
+    return { picked, right: q.correct, ok: picked !== null && picked === q.correct, explanation: q.explanation || '' };
+  });
+  return { score: results.filter((r) => r.ok).length, total: Q.length, results };
+};
+
+// The levels of a lesson: [{ key, label, hasArabic }]
+const levelsOf = (data) => Object.keys(data?.versions || {}).map((k) => ({ key: k, label: data.versions[k].label || k, hasArabic: !!data.versions[k].ar }));
+
+// The active members of a group: [{ id, name }]
+const groupMembers = (group) => (group?.members || []).filter((m) => !m.leftAt && m.student).map((m) => ({ id: String(m.student), name: m.name || '' }));
+
+// The last level + language sent to this student (or this group): filled in next time
+const lastChoice = async ({ studentId, groupId }) => {
+  const q = groupId ? { group: groupId } : studentId ? { student: studentId, group: null } : null;
+  if (!q) return null;
+  const row = await SentLesson.findOne(q, 'level lang').sort({ sentAt: -1 }).lean();
+  return row ? { level: row.level, lang: row.lang } : null;
+};
+
+// 🛑 End Class: lessons = the request's [{ part, result, send: { on, level, lang } }]; session.lessons = what
+// lessonPath.saveFromEndClass saved (the lesson taught). Only CHECKED lessons are sent. Never throws.
+const sendFromEndClass = async ({ session, lessons, teacher }) => {
+  const wanted = (Array.isArray(lessons) ? lessons : []).filter((e) => e && e.send && e.send.on !== false && ['passed', 'repeat'].includes(e.result));
+  if (!session || !wanted.length) return 0;
+  let count = 0;
+  let recipients = null;
+  for (const e of wanted) {
+    try {
+      const taught = (session.lessons || []).find((x) => x.part === String(e.part || ''));
+      if (!taught || !taught.lessonId) continue;
+      const lesson = await Lesson.findOne({ lessonId: taught.lessonId, status: 'checked' }).lean();
+      if (!lesson) continue;
+      const level = String(e.send.level || '');
+      const V = lesson.data?.versions?.[level];
+      if (!V) continue;
+      const lang = e.send.lang === 'ar' && V.ar ? 'ar' : 'en';
+      if (!recipients) {
+        if (session.group) {
+          const Group = require('../models/Group');
+          recipients = groupMembers(await Group.findById(session.group, 'members').lean());
+        } else if (session.student) {
+          const User = require('../models/User');
+          const s = await User.findById(session.student._id || session.student, 'name').lean();
+          recipients = s ? [{ id: String(s._id), name: s.name || '' }] : [];
+        } else recipients = [];
+      }
+      const quizTotal = quizOf(V).length;
+      for (const r of recipients) {
+        const old = await SentLesson.findOne({ student: r.id, lessonId: lesson.lessonId });
+        const doc = old || new SentLesson({ student: r.id, lessonId: lesson.lessonId });
+        if (old && old.level !== level) {
+          // another level = other questions: the old tries and answers do not fit it
+          doc.tries = []; doc.bestScore = null; doc.answers = []; doc.answeredAt = null; doc.discussedAt = null; doc.discussedBy = null; doc.comment = '';
+        }
+        Object.assign(doc, {
+          studentName: r.name, group: session.group || null, session: session._id, teacher: teacher?._id || null, teacherName: teacher?.name || '',
+          part: taught.part, title: { en: lesson.title?.en || '', ar: lesson.title?.ar || '' }, level, levelLabel: V.label || level, lang,
+          sentAt: new Date(), quizTotal
+        });
+        await doc.save();
+        count += 1;
+      }
+    } catch (err) {
+      console.error('📤 End class: could not send a lesson:', err.message);
+    }
+  }
+  return count;
+};
+
+// 📌 The teacher's class card (in class): sent lessons of this student / group in the card's parts that still need
+// something: the quiz not done, or answers waiting to be gone over. → [{ id, studentName, lessonId, title, quizDone, answersWaiting }]
+const cardWork = async ({ partKeys, student, group }) => {
+  const ids = group ? groupMembers(group).map((m) => m.id) : student ? [String(student._id)] : [];
+  if (!ids.length || !(partKeys || []).length) return [];
+  const rows = await SentLesson.find({
+    student: { $in: ids }, part: { $in: partKeys },
+    $or: [{ 'tries.0': { $exists: false }, quizTotal: { $gt: 0 } }, { answeredAt: { $ne: null }, discussedAt: null }]
+  }, 'studentName lessonId title tries quizTotal answeredAt discussedAt sentAt').sort({ sentAt: -1 }).limit(20).lean();
+  return rows.map((r) => ({
+    id: String(r._id), studentName: r.studentName, lessonId: r.lessonId, title: r.title?.en || r.lessonId,
+    quizDone: (r.tries || []).length > 0 || !r.quizTotal, answersWaiting: !!r.answeredAt && !r.discussedAt
+  }));
+};
+
+module.exports = { toArabic, versionOf, buildPage, modelAnswers, markQuiz, levelsOf, lastChoice, groupMembers, sendFromEndClass, cardWork, discussOf };

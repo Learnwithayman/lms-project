@@ -277,6 +277,12 @@ const endClass = async (req, res) => {
       } catch (lessonError) {
         console.error('📖 End class: could not save the lesson result:', lessonError.message);
       }
+      // 📤 Item 19 C (17 Dec): "Send this lesson to the student" (after the class is saved: a failure never stops End Class)
+      try {
+        await require('../utils/sentLessons').sendFromEndClass({ session, lessons: req.body.lessons, teacher });
+      } catch (sendError) {
+        console.error('📤 End class: could not send the lesson:', sendError.message);
+      }
     }
 
     if (session && session.student) {
