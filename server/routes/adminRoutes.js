@@ -79,5 +79,10 @@ router.get('/teacher-hours', protect, admin, require('../controllers/teacherHour
 router.get('/quiz-results', protect, admin, require('../controllers/quizController').listResults);
 router.put('/quiz-results/:id/contacted', protect, admin, require('../controllers/quizController').setContacted);
 router.delete('/quiz-results/:id', protect, admin, require('../controllers/quizController').deleteResult);
+// 📧 Item 38 (17 Dec): every real email we have (students' personal emails, free-trial form, website quizzes, PayPal payers)
+const N38 = require('../controllers/newsletterController');
+router.get('/newsletter-emails', protect, admin, N38.listEmails);
+router.post('/newsletter-emails/remove', protect, admin, N38.removeEmail);
+router.post('/newsletter-emails/restore', protect, admin, N38.restoreEmail);
 
 module.exports = router;

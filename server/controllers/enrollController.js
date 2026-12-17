@@ -79,6 +79,7 @@ const enrollLead = async (req, res) => {
     if (student) {
       notes.push(`Used the existing student account ${student.name} (${student.email}).`);
       if (classroom) student.classroomLink = classroom;
+      if (!student.personalEmail && EMAIL.test(String(lead.email || '').trim())) student.personalEmail = String(lead.email).trim().toLowerCase(); // 📧 Item 38
       if (!(student.studentGroupId || '').trim()) student.studentGroupId = group;
       else if (student.studentGroupId.trim() !== group) notes.push('Their saved WhatsApp group was kept (it differs from the one pasted).');
       await student.save();
@@ -91,6 +92,7 @@ const enrollLead = async (req, res) => {
         whatsappNumber: lead.whatsappNumber || '',
         studentGroupId: group,
         classroomLink: classroom,
+        personalEmail: EMAIL.test(String(lead.email || '').trim()) ? String(lead.email).trim().toLowerCase() : '', // 📧 Item 38: the family's email from the free-trial form
         timezone: lead.timezone || 'Africa/Cairo'
       });
       madeNow = true;

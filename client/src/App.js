@@ -17,6 +17,7 @@ import BookTrial from './pages/BookTrial'; // 🎁 Item 23: the parent's page of
 import Recite from './pages/Recite'; // 🎙️ Item 19 A: the Qur'an recitation counter
 import Lessons from './pages/Lessons'; // 📚 Item 19 B: the lesson library (slides + teacher guide)
 import MyLesson from './pages/MyLesson'; // 📤 Item 19 C: the student's lesson page
+import AdminNewsletter from './pages/AdminNewsletter'; // 📧 Item 38: every real email we have, for the newsletter
 const OwnerApp = React.lazy(() => import('./owner/OwnerApp')); // 💼 Item 10: Owner Dashboard, downloaded only when /owner is opened
 
 function App() {
@@ -35,6 +36,7 @@ function App() {
         <Route path="/admin-payroll" element={<AdminPayroll />} /> 
         <Route path="/admin-groups" element={<AdminGroups />} /> {/* 👥 Step 13 */}
         <Route path="/enrollments" element={<AdminEnrollments />} /> {/* 📝 website form submissions */}
+        <Route path="/newsletter" element={<AdminNewsletter />} /> {/* 📧 Item 38 */}
         <Route path="/progress" element={<ProgressHistory />} /> {/* ✨ New Parent Hub Route */}
         <Route path="/choose-times" element={<ChooseTimes />} /> {/* 📅 Item 21 */}
         <Route path="/teacher-hours" element={<TeacherHours />} /> {/* 🗓️ Item 16 */}

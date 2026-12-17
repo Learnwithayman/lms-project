@@ -114,6 +114,19 @@ describe('PayPal income (fake PayPal)', { skip: H.SKIP }, () => {
     assert.equal(alerts.length, 2); // a second read announces nothing again
   });
 
+  test('Item 38: a payment linked to a student fills their empty Personal email with the payer email (a saved one is kept)', async () => {
+    const User = require('../../models/User');
+    await User.create({ name: 'Linked Kid', email: 'linked@example.com', password: 'x-not-used-1', role: 'student', paypal: { billingType: 'subscription', subscriptionId: 'I-LINKED' } });
+    await User.create({ name: 'Kept Kid', email: 'kept@example.com', password: 'x-not-used-1', role: 'student', personalEmail: 'mum@example.com', paypal: { billingType: 'subscription', subscriptionId: 'I-KEPT' } });
+    fake.rows.push(row('SUB2', 'T0002', '44.00', '-1.80', { ref: 'I-LINKED', refType: 'SUB' }));
+    fake.rows.push(row('SUB3', 'T0002', '44.00', '-1.80', { ref: 'I-KEPT', refType: 'SUB' }));
+    fake.rows.find((r) => r.transaction_info.transaction_id === 'SUB2').payer_info = { email_address: 'Parent@Example.com' };
+    fake.rows.find((r) => r.transaction_info.transaction_id === 'SUB3').payer_info = { email_address: 'other@example.com' };
+    await call('POST', '/api/owner/income/sync', {});
+    assert.equal((await User.findOne({ email: 'linked@example.com' })).personalEmail, 'parent@example.com');
+    assert.equal((await User.findOne({ email: 'kept@example.com' })).personalEmail, 'mum@example.com');
+  });
+
   test('payments are copied and sorted; bank transfers and pending payments are skipped; a second sync adds nothing', async () => {
     const sync = await call('POST', '/api/owner/income/sync', {});
     assert.equal(sync.status, 200);

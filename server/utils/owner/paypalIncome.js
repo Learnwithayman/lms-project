@@ -36,8 +36,15 @@ const unlinkedCheck = async (txn) => {
   const series = txn.recurringId || '';
   if (!sub && !series) return false;
   const User = require('../../models/User');
-  const linked = await User.exists(sub ? { 'paypal.subscriptionId': sub } : { 'paypal.recurringSeriesId': series });
-  if (linked) return false;
+  const linked = await User.findOne(sub ? { 'paypal.subscriptionId': sub } : { 'paypal.recurringSeriesId': series }).select('personalEmail').lean();
+  if (linked) {
+    // 📧 Item 38 (17 Dec): the payer's email becomes the student's Personal email when none is saved yet
+    const payer = String(txn.payerEmail || '').trim().toLowerCase();
+    if (!linked.personalEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payer)) {
+      try { await User.updateOne({ _id: linked._id, personalEmail: { $in: ['', null] } }, { $set: { personalEmail: payer } }); } catch (e) { console.error('Personal email from PayPal not saved:', e.message); }
+    }
+    return false;
+  }
   const who = [txn.payerName, txn.payerEmail ? `(${txn.payerEmail})` : ''].filter(Boolean).join(' ') || 'Unknown';
   const when = new Date(txn.date).toLocaleString('en-US', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' });
   try {

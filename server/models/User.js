@@ -36,6 +36,9 @@ const userSchema = mongoose.Schema(
     teacherGroupId: { type: String, default: '' }, 
     studentGroupId: { type: String, default: '' },
     classroomLink: { type: String, default: '' }, // 📅 Step 33: the student's Google Classroom (welcome message + new weekly classes)
+    // 📧 Item 38 (17 Dec): the family's real email (the parent's, or the student's own for an adult), NOT the login email above.
+    // Filled by Enroll (the free-trial form email), a linked PayPal payment (the payer) or by hand; used for the newsletter list.
+    personalEmail: { type: String, default: '', trim: true, lowercase: true },
     legacyGroupIds: [{ type: String }], // 🔗 old WhatsApp group IDs (1203…@g.us) kept after "Fix group links", still used to match classes
     
     // --- TEACHER PAYROLL ---

@@ -1,0 +1,192 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
+import '../App.css';
+
+// 📧 ITEM 38 (17 Dec 2026): the Newsletter emails page.
+//
+// Ayman wants to send a newsletter, so he needs the families' REAL emails (Gmail, Yahoo...), not the
+// login emails the LMS makes for the students. This page lists every real email we have, one row per
+// email, read fresh from: students' Personal email, the free-trial form, the website quizzes and PayPal
+// payers (email + name only, never amounts). Copy all / Download give the list for Gmail or Mailchimp.
+// "Remove" keeps an email off the list (a family asked us to stop); "Put back" returns it.
+// Nothing here sends an email.
+
+const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
+
+const box = { backgroundColor: 'white', borderRadius: '10px', padding: '16px', marginBottom: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.08)', color: '#2d3436' };
+const input = { padding: '8px', border: '1px solid #ccc', borderRadius: '5px', fontSize: '14px', boxSizing: 'border-box', width: 'auto' };
+const btn = (bg, color = 'white') => ({ padding: '8px 14px', backgroundColor: bg, color, border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' });
+
+const SOURCE_COLOUR = { Student: '#0984e3', 'Free-trial form': '#e17055', 'Website quiz': '#fdcb6e', PayPal: '#003087' };
+
+const fmtDay = (iso) => {
+  if (!iso) return '';
+  try { return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); } catch (e) { return ''; }
+};
+
+// A CSV cell: quotes around it, inner quotes doubled
+const cell = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+
+function AdminNewsletter() {
+  const [data, setData] = useState({ emails: [], active: 0, removed: 0, bySource: {}, sources: [] });
+  const [search, setSearch] = useState('');
+  const [source, setSource] = useState('');
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState('');
+  const navigate = useNavigate();
+
+  const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await axios.get(`${API_URL}/api/admin/newsletter-emails`, auth());
+      setData(res.data);
+    } catch (e) {
+      setError(e.response?.data?.message || 'The emails could not be loaded.');
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const rows = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return (data.emails || []).filter((r) =>
+      (showRemoved ? r.removed : !r.removed)
+      && (!source || r.sources.includes(source))
+      && (!s || r.email.includes(s) || String(r.name || '').toLowerCase().includes(s)));
+  }, [data, search, source, showRemoved]);
+
+  // Copy all / Download use what is shown (search and source filter), never removed emails
+  const ready = showRemoved ? [] : rows;
+
+  const copyAll = async () => {
+    const text = ready.map((r) => r.email).join(', ');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(`✅ ${ready.length} email(s) copied. Paste them in Bcc (never in To) or in Mailchimp.`);
+    } catch (e) {
+      window.prompt('Copy these emails:', text);
+    }
+  };
+
+  const download = () => {
+    const lines = ['Email,Name,Source'].concat(ready.map((r) => [cell(r.email), cell(r.name), cell(r.sources.join(' + '))].join(',')));
+    const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `newsletter-emails-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const setRemoved = async (row, remove) => {
+    if (remove && !window.confirm(`Take ${row.email} off the newsletter list?\n\nIt stays everywhere else; you can put it back later.`)) return;
+    try {
+      await axios.post(`${API_URL}/api/admin/newsletter-emails/${remove ? 'remove' : 'restore'}`, { email: row.email }, auth());
+      load();
+    } catch (e) {
+      alert(e.response?.data?.message || 'That could not be saved.');
+    }
+  };
+
+  const CountBox = ({ title, value, colour }) => (
+    <div style={{ ...box, marginBottom: 0, flex: '1 1 130px', borderTop: `4px solid ${colour}`, textAlign: 'center', padding: '12px' }}>
+      <div style={{ fontSize: '26px', fontWeight: 'bold' }}>{value || 0}</div>
+      <div style={{ fontSize: '12px', color: '#636e72', fontWeight: 'bold' }}>{title}</div>
+    </div>
+  );
+
+  return (
+    <div style={{ padding: '16px', maxWidth: '980px', margin: '0 auto', fontFamily: 'Segoe UI, Arial, sans-serif' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+        <h1 style={{ margin: 0, color: '#2d3436' }}>📧 Newsletter emails</h1>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button onClick={load} style={btn('#3498db')}>🔄 Refresh</button>
+          <button onClick={() => navigate('/admin')} style={btn('#636e72')}>⬅ Back to dashboard</button>
+        </div>
+      </div>
+      <p style={{ marginTop: 0, color: '#636e72', fontSize: '14px' }}>
+        Every real email we have, once each: students' <b>Personal email</b> (Manage Users → Edit), the free-trial form,
+        the quizzes on the website and PayPal payers. The LMS login emails are not here. Nothing on this page sends an email.
+      </p>
+
+      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' }}>
+        <CountBox title="On the list" value={data.active} colour="#00b894" />
+        {(data.sources || []).map((s) => <CountBox key={s} title={s} value={(data.bySource || {})[s]} colour={SOURCE_COLOUR[s] || '#636e72'} />)}
+        <CountBox title="Removed" value={data.removed} colour="#b2bec3" />
+      </div>
+
+      <div style={{ ...box, display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <input style={{ ...input, flex: '1 1 220px' }} placeholder="🔍 Search a name or an email" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select style={input} value={source} onChange={(e) => setSource(e.target.value)}>
+          <option value="">Every source</option>
+          {(data.sources || []).map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} style={{ width: 'auto', margin: 0 }} />
+          Show removed
+        </label>
+      </div>
+
+      {!showRemoved && (
+        <div style={{ ...box, display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button onClick={copyAll} disabled={!ready.length} style={btn(ready.length ? '#00b894' : '#b2bec3')}>📋 Copy all ({ready.length})</button>
+          <button onClick={download} disabled={!ready.length} style={btn(ready.length ? '#6c5ce7' : '#b2bec3')}>⬇️ Download (CSV for Mailchimp / Gmail)</button>
+          {copied && <span style={{ fontSize: '13px', color: '#00b894', fontWeight: 'bold' }}>{copied}</span>}
+        </div>
+      )}
+
+      {error && <div style={{ ...box, borderLeft: '4px solid #d63031', color: '#d63031', fontWeight: 'bold' }}>{error}</div>}
+      {loading && <div style={box}>Loading…</div>}
+      {!loading && !rows.length && (
+        <div style={{ ...box, textAlign: 'center', color: '#636e72' }}>
+          {search || source ? 'Nobody matches that search.' : showRemoved ? 'No removed emails.' : 'No emails yet.'}
+        </div>
+      )}
+
+      {!loading && rows.length > 0 && (
+        <div style={{ ...box, padding: 0, overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
+            <thead>
+              <tr style={{ backgroundColor: '#f5f6fa', textAlign: 'left' }}>
+                <th style={{ padding: '10px' }}>Email</th>
+                <th style={{ padding: '10px' }}>Name</th>
+                <th style={{ padding: '10px' }}>Where from</th>
+                <th style={{ padding: '10px' }}>Last seen</th>
+                <th style={{ padding: '10px' }} />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.email} style={{ borderTop: '1px solid #eee' }}>
+                  <td style={{ padding: '10px', fontWeight: 'bold', wordBreak: 'break-all' }}>{r.email}</td>
+                  <td style={{ padding: '10px' }}>{r.name || <span style={{ color: '#b2bec3' }}>—</span>}</td>
+                  <td style={{ padding: '10px' }}>
+                    {r.sources.map((s) => (
+                      <span key={s} style={{ display: 'inline-block', margin: '2px 4px 2px 0', backgroundColor: SOURCE_COLOUR[s] || '#636e72', color: s === 'Website quiz' ? '#333' : 'white', borderRadius: '999px', padding: '2px 9px', fontSize: '11px', fontWeight: 'bold' }}>{s}</span>
+                    ))}
+                  </td>
+                  <td style={{ padding: '10px', color: '#636e72', whiteSpace: 'nowrap' }}>{fmtDay(r.lastAt)}</td>
+                  <td style={{ padding: '10px', textAlign: 'right' }}>
+                    {r.removed
+                      ? <button onClick={() => setRemoved(r, false)} style={btn('#00b894')}>↩️ Put back</button>
+                      : <button onClick={() => setRemoved(r, true)} style={btn('#d63031')}>🚫 Remove</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default AdminNewsletter;

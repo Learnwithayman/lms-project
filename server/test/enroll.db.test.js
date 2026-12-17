@@ -88,6 +88,7 @@ describe('🎓 Enroll from Enrollments', { skip: H.SKIP }, () => {
     assert.equal(student.email, 'nour.family@test.local');
     assert.equal(student.studentGroupId, FAMILY_LINK);
     assert.equal(student.whatsappNumber, '+15550100123');
+    assert.equal(student.personalEmail, 'nour.family@test.local'); // 📧 Item 38: the trial-form email
     assert.ok(student.assignedTeachers.some((t) => String(t) === String(sara._id)));
     assert.equal(inserted.length, 2);
     inserted.forEach((ev) => {
@@ -118,6 +119,7 @@ describe('🎓 Enroll from Enrollments', { skip: H.SKIP }, () => {
     assert.ok(r.data.message.includes('existing student'));
     assert.equal(await User.countDocuments({ role: 'student' }), 1);
     assert.equal((await User.findById(old._id)).classroomLink, 'https://classroom.google.com/c/TEST123');
+    assert.equal((await User.findById(old._id)).personalEmail, 'nour.family@test.local'); // 📧 Item 38: filled when empty
   });
 
   test('Item 18: the Classroom link is saved and the welcome has it, the quick rules and the policy link', async () => {

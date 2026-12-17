@@ -734,6 +734,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
       zoomMeetingId: user.zoomMeetingId || '',
       zoomPasscode: user.zoomPasscode || '',
       classroomLink: user.classroomLink || '', // 📅 Step 33
+      personalEmail: user.personalEmail || '', // 📧 Item 38: the family's real email (newsletter), not the login
       gender: user.gender || '', // 🎁 W2: female / male, and whether this teacher is offered for free trials
       trialsOpen: !!user.trialsOpen,
       password: '', // 🔐 empty = keep the current password
@@ -1050,6 +1051,10 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
               </div>
               {editForm.role === 'student' && (
                 <div><label style={{ fontWeight: 'bold', fontSize: '14px' }}>📚 Google Classroom link:</label><input type="text" placeholder="https://classroom.google.com/c/..." value={editForm.classroomLink || ''} onChange={(e) => setEditForm({...editForm, classroomLink: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #ccc', boxSizing: 'border-box' }} /></div>
+              )}
+              {/* 📧 Item 38 (17 Dec): the family's real email (parent, or the student if an adult), for the newsletter */}
+              {editForm.role === 'student' && (
+                <div><label style={{ fontWeight: 'bold', fontSize: '14px' }}>📧 Personal email (parent, or the student if an adult):</label><input type="email" placeholder="e.g. family@gmail.com (not the login email)" value={editForm.personalEmail || ''} onChange={(e) => setEditForm({...editForm, personalEmail: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #ccc', boxSizing: 'border-box' }} /><div style={{ fontSize: '12px', color: '#636e72', marginTop: '3px' }}>Goes on the 📧 Newsletter emails list. Filled by itself from the free-trial form (Enroll) or a linked PayPal payment.</div></div>
               )}
               <div><label style={{ fontWeight: 'bold', fontSize: '14px' }}>WhatsApp / Student Group ID:</label><input type="text" placeholder="e.g. 120363305478886477@g.us" value={editForm.studentGroupId} onChange={(e) => setEditForm({...editForm, studentGroupId: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #ccc', boxSizing: 'border-box' }} /></div>
               {editForm.role === 'teacher' && (
