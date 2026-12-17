@@ -16,6 +16,7 @@ import TeacherHours from './pages/TeacherHours'; // 🗓️ Item 16: teacher hou
 import BookTrial from './pages/BookTrial'; // 🎁 Item 23: the parent's page of a free-trial link
 import Recite from './pages/Recite'; // 🎙️ Item 19 A: the Qur'an recitation counter
 import Lessons from './pages/Lessons'; // 📚 Item 19 B: the lesson library (slides + teacher guide)
+import MyLesson from './pages/MyLesson'; // 📤 Item 19 C: the student's lesson page
 const OwnerApp = React.lazy(() => import('./owner/OwnerApp')); // 💼 Item 10: Owner Dashboard, downloaded only when /owner is opened
 
 function App() {
@@ -41,6 +42,7 @@ function App() {
         <Route path="/recite" element={<Recite />} /> {/* 🎙️ Item 19 A */}
         <Route path="/lessons" element={<Lessons />} /> {/* 📚 Item 19 B */}
         <Route path="/lessons/:lessonId" element={<Lessons />} /> {/* 📚 Item 19 B */}
+        <Route path="/my-lessons/:id" element={<MyLesson />} /> {/* 📤 Item 19 C */}
         <Route path="/owner" element={<React.Suspense fallback={<div style={{ minHeight: '100vh', background: '#07090B' }} />}><OwnerApp /></React.Suspense>} /> {/* 💼 Item 10: Owner Dashboard */}
       </Routes>
     </Router>

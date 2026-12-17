@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
+import { SendRow } from './SentLessons'; // 📤 Item 19 C: "Send this lesson to the student" in End Class
 
 // 📖 ITEM 19 B3 (15 Dec 2026): the student's (or group's) LESSON PATH.
 // - TodayLessons: the "📖 Lesson 12 · Al-Asr  [Open slides] [Choose another]" line on the teacher's class card,
@@ -63,6 +64,7 @@ export const TodayLessons = ({ cls, todayKeys, pick, onPick, onCatchUpDone }) =>
 };
 
 // What End Class sends: [{ part, taught, result, next, catchUp: [studentIds] }] (Not taught today = left out)
+// 📤 Item 19 C: + send: { on, level, lang } (the lesson page goes to the student; only checked lessons)
 // value = { [part]: { result, next, passed: { [studentId]: true / false } } }; presence = { [studentId]: false when absent }
 export const lessonPayload = (cls, todayKeys, pick, value, presence) => todayLessonList(cls, todayKeys, pick)
   .map((e) => {
@@ -73,7 +75,8 @@ export const lessonPayload = (cls, todayKeys, pick, value, presence) => todayLes
     const catchUp = v.result === 'passed'
       ? members.filter((m) => !(v.passed && m.studentId in v.passed ? v.passed[m.studentId] : (presence || {})[m.studentId] !== false)).map((m) => m.studentId)
       : [];
-    return { part: e.part, taught: e.taught.order, result: v.result, next, catchUp };
+    const send = v.send && v.send.level ? { on: v.send.on !== false, level: v.send.level, lang: v.send.lang === 'ar' ? 'ar' : 'en' } : undefined;
+    return { part: e.part, taught: e.taught.order, result: v.result, next, catchUp, send };
   })
   .filter(Boolean);
 
@@ -118,6 +121,9 @@ export const EndClassLessons = ({ cls, todayKeys, pick, value, onChange, presenc
                 ))}
               </div>
             )}
+            {/* 📤 Item 19 C: the first level / language come in after loading (a function update keeps any button pressed meanwhile) */}
+            <SendRow cls={cls} lesson={e.taught} value={v.send} show={result !== 'none'} onChange={(sv) => set(e.part, { send: sv })}
+              onDefault={(sv) => onChange((prev) => ((prev || {})[e.part]?.send ? prev : { ...(prev || {}), [e.part]: { ...((prev || {})[e.part] || {}), send: sv } }))} />
           </div>
         );
       })}

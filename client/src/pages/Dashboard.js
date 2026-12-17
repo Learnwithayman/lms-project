@@ -7,6 +7,7 @@ import ScheduleEditor from '../components/ScheduleEditor'; // 🗓️ Step 19: e
 import { TodayParts, MyStudyParts } from '../components/StudyParts'; // 📘 Item 19 A0: study parts
 import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2: the family's recitation list
 import { TodayLessons, EndClassLessons, lessonPayload } from '../components/LessonPath'; // 📖 Item 19 B3: the lesson path
+import { SentWork, MyLessons } from '../components/SentLessons'; // 📤 Item 19 C: lessons sent to students
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
@@ -1036,6 +1037,7 @@ function Dashboard() {
       {/* 📘 ITEM 19 A0: MY SUBJECTS (students; only when the admin has set them) */}
       {user?.role?.toLowerCase() === 'student' && <MyStudyParts />}
       {user?.role?.toLowerCase() === 'student' && <RecitationList studentId="me" />}
+      {user?.role?.toLowerCase() === 'student' && <MyLessons />} {/* 📤 ITEM 19 C: the lessons sent to me */}
 
       {/* 🎓 7 Dec (Item 1): HOW-TO VIDEOS (students, English) - the same window as the teachers' videos */}
       {user?.role?.toLowerCase() === 'student' && (
@@ -1440,6 +1442,8 @@ function Dashboard() {
                         onPick={(part, order) => setLessonPick(prev => ({ ...prev, [classIdentifier]: { ...(prev[classIdentifier] || {}), [part]: order } }))}
                         onCatchUpDone={(c) => handleCatchUpDone(cls, c)} />
                     )}
+                    {/* 📤 ITEM 19 C: sent lessons that need this class (Quiz not done / Answers to go over), done in class */}
+                    {user?.role?.toLowerCase() === 'teacher' && cls.sentWork?.length > 0 && <SentWork cls={cls} />}
                     
                     {/* ✨ LIVE COUNTDOWN TIMER (Only for the immediate next class) */}
                     {/* ⏸️ STUDENT AWAY BADGE (Step 3) */}

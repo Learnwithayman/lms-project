@@ -354,6 +354,8 @@ const Watermark = () => (
   </div>
 );
 const stopCopy = (e) => e.preventDefault();
+// 📤 Item 19 C (17 Dec): the student's lesson page uses the same text helpers and the same watermark
+export { esc, mix, arT, quotes, toArDigits, wmTile };
 
 export default function LessonViewer({ lesson, imgUrl, watermark }) {
   const L = lesson.data;
