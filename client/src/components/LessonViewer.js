@@ -73,6 +73,16 @@ const CSS = `
 .lwa-lesson .words .card .car { font-size:2.1em; }
 .lwa-lesson .card .car.qr { font-size:1.9em; line-height:1.6; }
 .lwa-lesson .words .card .car.qr { font-size:2.25em; }
+/* 🃏 18 Dec (Ayman): word cards flip: the word first, a tap turns the card over to the meaning */
+.lwa-lesson .flip { perspective:60em; cursor:pointer; }
+.lwa-lesson .flip .fi { display:grid; height:100%; transition:transform .55s; transform-style:preserve-3d; }
+.lwa-lesson .flip.f .fi { transform:rotateY(180deg); }
+.lwa-lesson .flip .face { grid-area:1 / 1; display:flex; flex-direction:column; align-items:center; justify-content:center; -webkit-backface-visibility:hidden; backface-visibility:hidden; }
+.lwa-lesson .flip .back { transform:rotateY(180deg); background:#fff; box-shadow:inset 0 0 0 .12em var(--c), 0 2px 8px rgba(0,0,0,.04); }
+.lwa-lesson .flip .back .car, .lwa-lesson .flip .back .car.qr { font-size:1.45em; }
+.lwa-lesson .flip .back b { font-size:1.3em; color:var(--c); }
+.lwa-lesson .flip:hover .face:not(.back) { box-shadow:0 0 0 .12em var(--c), 0 6px 16px rgba(0,0,0,.08); }
+.lwa-lesson .flip .hint { font-size:.75em; color:var(--muted); margin-top:.2em; }
 .lwa-lesson .figs { display:flex; gap:.9em; flex-wrap:wrap; justify-content:center; margin:.6em 0 .25em; }
 .lwa-lesson .fig { flex:1 1 18em; max-width:100%; margin:0; text-align:center; }
 .lwa-lesson .fig svg, .lwa-lesson .fig img { width:100%; height:auto; display:block; border-radius:12px; }
@@ -261,11 +271,17 @@ const slideHTML = (L, ver, s, imgUrl, lang, meta) => {
     s.items.forEach((it) => {
       const top = it.qr ? `<span class="car qr">${esc(it.qr)}</span>` : it.ar ? `<span class="car ar">${esc(it.ar)}</span>` : '';
       const txt = `<b>${T(it.en)}</b>${it.text ? `<span class="t">${T(it.text)}</span>` : ''}`;
+      if (kind === 'words') { // 🃏 18 Dec (Ayman): a flip card: the word on the front, the meaning on the back
+        h += `<div class="flip" data-act="flip"><div class="fi"><div class="card face"><span class="ci">${esc(it.icon)}</span>${top}<span class="hint">${lang === 'ar' ? '👆 اضغط لترى المعنى' : '👆 tap to see the meaning'}</span></div>`
+          + `<div class="card face back">${top}${txt}</div></div></div>`;
+        return;
+      }
       h += kind.startsWith('list')
         ? `<div class="card"><div class="ci">${esc(it.icon)}</div><div>${top}${txt}</div></div>`
         : `<div class="card"><span class="ci">${esc(it.icon)}</span>${top}${txt}</div>`;
     });
     h += '</div>';
+    if (kind === 'words') h += `<button class="sbtn ghost" data-act="flipall">${lang === 'ar' ? '🔄 اقلب الكل' : '🔄 Turn all'}</button>`;
   }
   return h + citesHTML(s, lang) + '</div></div></section>';
 };
@@ -431,6 +447,13 @@ export default function LessonViewer({ lesson, imgUrl, watermark }) {
     const act = b.getAttribute('data-act');
     const q = (V.quiz || [])[qi];
     if (act === 'reveal') setReveal((r) => r + 1);
+    // 🃏 18 Dec: the cards turn in the page only (no saved state), so every visit to the slide starts with them closed
+    if (act === 'flip') b.classList.toggle('f');
+    if (act === 'flipall') {
+      const cards = [...stageRef.current.querySelectorAll('.flip')];
+      const open = cards.every((c) => c.classList.contains('f'));
+      cards.forEach((c) => c.classList.toggle('f', !open));
+    }
     if (act === 'restart') { setQi(0); setAnswers({}); setShown({}); }
     if (act === 'model' && q) setShown((m) => ({ ...m, [q.id]: true }));
     if (act === 'ans' && q && answers[q.id] === undefined) {
