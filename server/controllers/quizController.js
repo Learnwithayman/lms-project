@@ -45,6 +45,12 @@ const submitQuiz = asyncHandler(async (req, res) => {
   const email = String(req.body.email || '').trim();
   const name = String(req.body.name || '').trim();
   const timezone = String(req.body.timezone || '').trim();
+  // 📧 Item 39 (18 Dec, Ayman): the newsletter question under the quiz. Unticked by default, so a
+  // yes is always chosen. Nothing sent at all leaves it null — never asked — which is never a yes.
+  const wantsRaw = req.body.wantsNewsletter;
+  const wantsNewsletter = wantsRaw === undefined || wantsRaw === null || String(wantsRaw).trim() === ''
+    ? null
+    : (wantsRaw === true || ['true', 'yes', 'on', '1'].includes(String(wantsRaw).trim().toLowerCase()));
 
   const marked = Q.mark(quizId, req.body.answers);
   if (!marked) {
@@ -62,7 +68,9 @@ const submitQuiz = asyncHandler(async (req, res) => {
     .map((a) => (Number.isFinite(Number(a)) ? Number(a) : -1));
 
   const saved = await QuizResult.create({
-    email, name, quizId, quizTitle: marked.title, score: marked.score, total: marked.total, answers, timezone
+    email, name, quizId, quizTitle: marked.title, score: marked.score, total: marked.total, answers, timezone,
+    wantsNewsletter,                                             // 📧 Item 39: true, false, or null
+    newsletterAskedAt: wantsNewsletter === null ? undefined : new Date()
   });
 
   // 📲 Tell the admin group. This is the point of the whole feature: somebody watched a lesson and

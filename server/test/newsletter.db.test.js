@@ -60,4 +60,69 @@ describe('📧 Newsletter emails', { skip: H.SKIP }, () => {
 
     await assert.rejects(() => run(N.removeEmail, { body: { email: 'nope' } }));
   });
+
+  // 📧 Item 39 (18 Dec 2026): "do you want our newsletter?" on the trial form and the quizzes.
+  // Subscribed / Not subscribed / Not asked. Everything collected before the question existed
+  // counts as subscribed (Ayman's decision), and a real answer always beats an assumed one.
+  test('three categories: a real answer always beats an assumed one, and the newest answer wins', async () => {
+    const OLD = new Date('2026-12-01T10:00:00Z');   // before the question existed
+    const NEW = new Date('2026-12-20T10:00:00Z');   // after it existed
+    // mongoose keeps createdAt immutable, so move it with the raw driver to stand for an older row
+    const at = async (Model, id, when) => Model.collection.updateOne({ _id: id }, { $set: { createdAt: when } });
+
+    // never asked, but it was already on the list → counts as yes
+    const older = await Lead.create({ fullName: 'Was Here Before', email: 'before@example.com', whatsappNumber: '+15550100201' });
+    await at(Lead, older._id, OLD);
+    // asked and ticked the box
+    const yes = await Lead.create({ fullName: 'Said Yes', email: 'yes@example.com', whatsappNumber: '+15550100202', wantsNewsletter: true, newsletterAskedAt: NEW });
+    await at(Lead, yes._id, NEW);
+    // asked and left it unticked
+    const no = await Lead.create({ fullName: 'Said No', email: 'no@example.com', whatsappNumber: '+15550100203', wantsNewsletter: false, newsletterAskedAt: NEW });
+    await at(Lead, no._id, NEW);
+    // came in after the question existed but answered nothing at all
+    const quiet = await QuizResult.create({ email: 'quiet@example.com', quizId: 'quran', score: 1, total: 3 });
+    await at(QuizResult, quiet._id, NEW);
+    // a student never sees a form to tick, and is a customer
+    await H.makeUser({ name: 'Real Student', email: 'student.login@test.local', role: 'student', personalEmail: 'student@example.com' });
+
+    const r = await run(N.listEmails, {});
+    const by = Object.fromEntries(r.data.emails.map((e) => [e.email, e]));
+    assert.equal(by['before@example.com'].status, 'Subscribed');
+    assert.equal(by['yes@example.com'].status, 'Subscribed');
+    assert.equal(by['no@example.com'].status, 'Not subscribed');
+    assert.equal(by['quiet@example.com'].status, 'Not asked');
+    assert.equal(by['student@example.com'].status, 'Subscribed');
+
+    // only the one who ticked it himself is marked as having chosen
+    assert.equal(by['yes@example.com'].saidYesThemselves, true);
+    assert.equal(by['before@example.com'].saidYesThemselves, false);
+    assert.equal(r.data.byStatus.Subscribed, 3);
+    assert.equal(r.data.byStatus['Not subscribed'], 1);
+    assert.equal(r.data.byStatus['Not asked'], 1);
+  });
+
+  test('a no on one form beats being a student, until the same person later says yes', async () => {
+    const EARLY = new Date('2026-12-20T10:00:00Z');
+    const LATER = new Date('2026-12-22T10:00:00Z');
+
+    // a student (counted in by default) who said NO under a quiz
+    await H.makeUser({ name: 'Careful Parent', email: 'careful.login@test.local', role: 'student', personalEmail: 'careful@example.com' });
+    await QuizResult.create({ email: 'careful@example.com', quizId: 'tajweed', score: 2, total: 3, wantsNewsletter: false, newsletterAskedAt: EARLY });
+
+    let r = await run(N.listEmails, {});
+    let row = r.data.emails.find((e) => e.email === 'careful@example.com');
+    assert.equal(row.status, 'Not subscribed', 'an explicit no must beat being a student');
+
+    // the same person later ticks yes on the trial form: the newest answer wins
+    await Lead.create({ fullName: 'Careful Parent', email: 'careful@example.com', whatsappNumber: '+15550100204', wantsNewsletter: true, newsletterAskedAt: LATER });
+    r = await run(N.listEmails, {});
+    row = r.data.emails.find((e) => e.email === 'careful@example.com');
+    assert.equal(row.status, 'Subscribed');
+
+    // Remove still takes anyone off, whatever they ticked
+    await run(N.removeEmail, { body: { email: 'careful@example.com' }, user: null });
+    r = await run(N.listEmails, {});
+    assert.equal(r.data.emails.find((e) => e.email === 'careful@example.com').removed, true);
+    assert.equal(r.data.byStatus.Subscribed, 0, 'a removed email counts in no category');
+  });
 });

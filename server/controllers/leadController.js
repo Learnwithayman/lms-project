@@ -65,6 +65,13 @@ const captureTrialLead = asyncHandler(async (req, res) => {
   }
   const genderRaw = String(teacherGender || '').trim().toLowerCase();
   const askedFor = genderRaw === 'female' || genderRaw === 'male' ? genderRaw : '';
+  // 📧 Item 39 (18 Dec, Ayman): the newsletter question on the form. The box is unticked by default,
+  // so a yes is always something the family chose for themselves. A form that sends nothing at all
+  // leaves this null — never asked — and null is never read as a yes anywhere.
+  const wantsRaw = req.body.wantsNewsletter;
+  const wantsNewsletter = wantsRaw === undefined || wantsRaw === null || String(wantsRaw).trim() === ''
+    ? null
+    : (wantsRaw === true || ['true', 'yes', 'on', '1'].includes(String(wantsRaw).trim().toLowerCase()));
 
   // 2. Save the lead to your MongoDB database
   const newLead = await Lead.create({
@@ -79,7 +86,9 @@ const captureTrialLead = asyncHandler(async (req, res) => {
     preferredTimes: times, // 👥 W6-G: only filled in for a group class
     timeAgreedInChat: agreed, // 🗓️ 6 Dec (Item 11)
     timezone: familyZone,     // 🗓️ 6 Dec: '' when the browser sent none
-    teacherGender: askedFor   // 🗓️ 6 Dec: 'female', 'male' or ''
+    teacherGender: askedFor,  // 🗓️ 6 Dec: 'female', 'male' or ''
+    wantsNewsletter,          // 📧 Item 39: true, false, or null when the form never asked
+    newsletterAskedAt: wantsNewsletter === null ? undefined : new Date()
   });
 
   // 3. ✨ AUTOMATION: Send the immediate WhatsApp Welcome Message

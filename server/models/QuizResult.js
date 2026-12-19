@@ -17,7 +17,12 @@ const quizResultSchema = mongoose.Schema(
     total: { type: Number, default: 0 },
     answers: { type: [Number], default: [] },               // which choice they picked, for each question
     timezone: { type: String, default: '' },                // from their browser, tells us roughly where they are
-    contacted: { type: Boolean, default: false }            // for the admin later; nothing sets it yet
+    contacted: { type: Boolean, default: false },           // for the admin later; nothing sets it yet
+    // 📧 Item 39 (18 Dec, Ayman): the newsletter question on the website form.
+    // null = never asked (this came in before the box existed), true = ticked yes, false = said no.
+    // An explicit false is never overridden by anything, so a "no" always means no.
+    wantsNewsletter: { type: Boolean, default: null },
+    newsletterAskedAt: { type: Date },
   },
   { timestamps: true }
 );

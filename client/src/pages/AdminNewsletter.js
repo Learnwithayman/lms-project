@@ -11,6 +11,12 @@ import '../App.css';
 // payers (email + name only, never amounts). Copy all / Download give the list for Gmail or Mailchimp.
 // "Remove" keeps an email off the list (a family asked us to stop); "Put back" returns it.
 // Nothing here sends an email.
+//
+// 📧 ITEM 39 (18 Dec 2026): the website now asks "do you want our newsletter?", so every email is
+// Subscribed, Not subscribed, or Not asked. COPY ALL AND DOWNLOAD GIVE THE SUBSCRIBED ONES ONLY —
+// that is the point: a newsletter can never reach somebody who said no. The others are still on the
+// page so Ayman can see them. Everything collected before the question existed counts as subscribed
+// (his decision), and every newsletter must carry an unsubscribe line at the bottom.
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 
@@ -19,6 +25,8 @@ const input = { padding: '8px', border: '1px solid #ccc', borderRadius: '5px', f
 const btn = (bg, color = 'white') => ({ padding: '8px 14px', backgroundColor: bg, color, border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' });
 
 const SOURCE_COLOUR = { Student: '#0984e3', 'Free-trial form': '#e17055', 'Website quiz': '#fdcb6e', PayPal: '#003087' };
+const STATUS_COLOUR = { Subscribed: '#00b894', 'Not subscribed': '#d63031', 'Not asked': '#b2bec3' };
+const SUBSCRIBED = 'Subscribed';
 
 const fmtDay = (iso) => {
   if (!iso) return '';
@@ -29,9 +37,10 @@ const fmtDay = (iso) => {
 const cell = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
 
 function AdminNewsletter() {
-  const [data, setData] = useState({ emails: [], active: 0, removed: 0, bySource: {}, sources: [] });
+  const [data, setData] = useState({ emails: [], active: 0, removed: 0, bySource: {}, sources: [], byStatus: {}, statuses: [] });
   const [search, setSearch] = useState('');
   const [source, setSource] = useState('');
+  const [status, setStatus] = useState('');
   const [showRemoved, setShowRemoved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -59,24 +68,27 @@ function AdminNewsletter() {
     return (data.emails || []).filter((r) =>
       (showRemoved ? r.removed : !r.removed)
       && (!source || r.sources.includes(source))
+      && (!status || r.status === status)
       && (!s || r.email.includes(s) || String(r.name || '').toLowerCase().includes(s)));
-  }, [data, search, source, showRemoved]);
+  }, [data, search, source, status, showRemoved]);
 
-  // Copy all / Download use what is shown (search and source filter), never removed emails
-  const ready = showRemoved ? [] : rows;
+  // Copy all / Download follow the search and the filters, never include a removed email, and
+  // never include anybody who is not Subscribed — somebody who said no must not receive a newsletter.
+  const ready = showRemoved ? [] : rows.filter((r) => r.status === SUBSCRIBED);
+  const heldBack = showRemoved ? 0 : rows.length - ready.length;
 
   const copyAll = async () => {
     const text = ready.map((r) => r.email).join(', ');
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(`✅ ${ready.length} email(s) copied. Paste them in Bcc (never in To) or in Mailchimp.`);
+      setCopied(`✅ ${ready.length} subscribed email(s) copied. Paste them in Bcc (never in To) or in Mailchimp.`);
     } catch (e) {
       window.prompt('Copy these emails:', text);
     }
   };
 
   const download = () => {
-    const lines = ['Email,Name,Source'].concat(ready.map((r) => [cell(r.email), cell(r.name), cell(r.sources.join(' + '))].join(',')));
+    const lines = ['Email,Name,Source,Asked us for it'].concat(ready.map((r) => [cell(r.email), cell(r.name), cell(r.sources.join(' + ')), cell(r.saidYesThemselves ? 'yes, ticked the box' : 'was on the list before we asked')].join(',')));
     const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -116,10 +128,15 @@ function AdminNewsletter() {
         Every real email we have, once each: students' <b>Personal email</b> (Manage Users → Edit), the free-trial form,
         the quizzes on the website and PayPal payers. The LMS login emails are not here. Nothing on this page sends an email.
       </p>
+      <p style={{ marginTop: '-8px', color: '#636e72', fontSize: '14px' }}>
+        <b>Copy all and Download give you the Subscribed ones only.</b> The website asks every family whether they want
+        the newsletter; anyone who said no is kept here but left out of the list you send. Please keep an
+        <b> unsubscribe line at the bottom of every newsletter</b>, and press 🚫 Remove here when somebody uses it.
+      </p>
 
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' }}>
         <CountBox title="On the list" value={data.active} colour="#00b894" />
-        {(data.sources || []).map((s) => <CountBox key={s} title={s} value={(data.bySource || {})[s]} colour={SOURCE_COLOUR[s] || '#636e72'} />)}
+        {(data.statuses || []).map((s) => <CountBox key={s} title={s} value={(data.byStatus || {})[s]} colour={STATUS_COLOUR[s] || '#636e72'} />)}
         <CountBox title="Removed" value={data.removed} colour="#b2bec3" />
       </div>
 
@@ -129,6 +146,10 @@ function AdminNewsletter() {
           <option value="">Every source</option>
           {(data.sources || []).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
+        <select style={input} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Every category</option>
+          {(data.statuses || []).map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
         <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', cursor: 'pointer' }}>
           <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} style={{ width: 'auto', margin: 0 }} />
           Show removed
@@ -137,8 +158,13 @@ function AdminNewsletter() {
 
       {!showRemoved && (
         <div style={{ ...box, display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <button onClick={copyAll} disabled={!ready.length} style={btn(ready.length ? '#00b894' : '#b2bec3')}>📋 Copy all ({ready.length})</button>
+          <button onClick={copyAll} disabled={!ready.length} style={btn(ready.length ? '#00b894' : '#b2bec3')}>📋 Copy subscribed ({ready.length})</button>
           <button onClick={download} disabled={!ready.length} style={btn(ready.length ? '#6c5ce7' : '#b2bec3')}>⬇️ Download (CSV for Mailchimp / Gmail)</button>
+          {heldBack > 0 && (
+            <span style={{ fontSize: '13px', color: '#636e72' }}>
+              {heldBack} more shown below {heldBack === 1 ? 'is' : 'are'} not subscribed, so {heldBack === 1 ? 'it is' : 'they are'} left out.
+            </span>
+          )}
           {copied && <span style={{ fontSize: '13px', color: '#00b894', fontWeight: 'bold' }}>{copied}</span>}
         </div>
       )}
@@ -147,7 +173,7 @@ function AdminNewsletter() {
       {loading && <div style={box}>Loading…</div>}
       {!loading && !rows.length && (
         <div style={{ ...box, textAlign: 'center', color: '#636e72' }}>
-          {search || source ? 'Nobody matches that search.' : showRemoved ? 'No removed emails.' : 'No emails yet.'}
+          {search || source || status ? 'Nobody matches that search.' : showRemoved ? 'No removed emails.' : 'No emails yet.'}
         </div>
       )}
 
@@ -158,6 +184,7 @@ function AdminNewsletter() {
               <tr style={{ backgroundColor: '#f5f6fa', textAlign: 'left' }}>
                 <th style={{ padding: '10px' }}>Email</th>
                 <th style={{ padding: '10px' }}>Name</th>
+                <th style={{ padding: '10px' }}>Newsletter</th>
                 <th style={{ padding: '10px' }}>Where from</th>
                 <th style={{ padding: '10px' }}>Last seen</th>
                 <th style={{ padding: '10px' }} />
@@ -168,6 +195,12 @@ function AdminNewsletter() {
                 <tr key={r.email} style={{ borderTop: '1px solid #eee' }}>
                   <td style={{ padding: '10px', fontWeight: 'bold', wordBreak: 'break-all' }}>{r.email}</td>
                   <td style={{ padding: '10px' }}>{r.name || <span style={{ color: '#b2bec3' }}>—</span>}</td>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                    <span style={{ display: 'inline-block', backgroundColor: STATUS_COLOUR[r.status] || '#636e72', color: 'white', borderRadius: '999px', padding: '2px 9px', fontSize: '11px', fontWeight: 'bold' }}>{r.status}</span>
+                    {r.status === SUBSCRIBED && !r.saidYesThemselves && (
+                      <div style={{ fontSize: '10px', color: '#b2bec3', marginTop: '3px' }}>was on the list before we asked</div>
+                    )}
+                  </td>
                   <td style={{ padding: '10px' }}>
                     {r.sources.map((s) => (
                       <span key={s} style={{ display: 'inline-block', margin: '2px 4px 2px 0', backgroundColor: SOURCE_COLOUR[s] || '#636e72', color: s === 'Website quiz' ? '#333' : 'white', borderRadius: '999px', padding: '2px 9px', fontSize: '11px', fontWeight: 'bold' }}>{s}</span>

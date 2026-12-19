@@ -27,6 +27,11 @@ const leadSchema = mongoose.Schema(
     // 🎓 7 Dec (Item 17): enrolled from Enrollments (🎓 Enroll): the student account and when
     enrolledStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     enrolledAt: { type: Date },
+    // 📧 Item 39 (18 Dec, Ayman): the newsletter question on the website form.
+    // null = never asked (this came in before the box existed), true = ticked yes, false = said no.
+    // An explicit false is never overridden by anything, so a "no" always means no.
+    wantsNewsletter: { type: Boolean, default: null },
+    newsletterAskedAt: { type: Date },
   },
   { timestamps: true }
 );
