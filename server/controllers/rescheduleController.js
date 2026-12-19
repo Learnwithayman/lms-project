@@ -17,9 +17,10 @@ const CREDIT_DAYS = 90;
 
 // Errors always come back as JSON { message } so the pages can show them
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, extra) {
     super(message);
     this.status = status;
+    this.extra = extra; // 📅 Item 34: e.g. { clashes } sent with the message
   }
 }
 const handle = (fn) => async (req, res) => {
@@ -27,7 +28,7 @@ const handle = (fn) => async (req, res) => {
     await fn(req, res);
   } catch (error) {
     if (res.headersSent) return;
-    if (error instanceof HttpError) return res.status(error.status).json({ message: error.message });
+    if (error instanceof HttpError) return res.status(error.status).json({ ...(error.extra || {}), message: error.message });
     console.error('🔁 Reschedule error:', error);
     res.status(500).json({ message: 'Server error. Please try again or contact the admin.' });
   }
@@ -462,6 +463,33 @@ const getAdminClassInfo = handle(async (req, res) => {
 });
 
 // @route POST /api/schedule/admin-postpone { eventId, mode: 'student'|'time'|'teacher', newStart, newTeacherId, reason } (Admin)
+// 📅 ITEM 34 (19 Dec): an admin-TYPED time (Set up weekly classes, Enroll "I set the times now", Change the weekly
+// times, Postpone with a typed time) is checked against the teacher's and the student's classes. A clash is not
+// refused: the admin is warned (409 + the list) and can press "Book anyway" (allowClash), Ayman chose A.
+// ranges = [[startMs, endMs], ...]; ignore(ev, students) = classes that will not be there (the class being moved,
+// the old weekly classes being replaced).
+const findClashes = async ({ teacher, student, ranges, ignore = () => false }) => {
+  if (!ranges.length) return [];
+  const from = Math.min(...ranges.map((r) => r[0]));
+  const to = Math.max(...ranges.map((r) => r[1]));
+  const { students } = await A.loadPeople();
+  const events = await A.listEvents(from - A.HOUR, to + A.HOUR);
+  const out = [];
+  for (const ev of events) {
+    if (ignore(ev, students)) continue;
+    const s = A.eventStart(ev).getTime();
+    const e = A.eventEnd(ev).getTime();
+    if (!ranges.some(([a, b]) => a < e && b > s)) continue;
+    const forTeacher = !!teacher && classBelongsToTeacher(eventTeacherCodes(ev), teacher);
+    const forStudent = !!student && classIsStudents(ev, student, students);
+    if (forTeacher || forStudent) out.push({ id: ev.id, title: ev.summary || 'a class', start: new Date(s), who: forTeacher ? teacher.name : student.name, cairo: cairo(new Date(s)) });
+  }
+  return out;
+};
+const clashError = (list) => new HttpError(409,
+  `⚠️ This time clashes with ${list.length === 1 ? 'a class' : `${list.length} classes`} already booked:\n${list.slice(0, 6).map((c) => `• ${c.who} already has "${c.title}" on ${c.cairo} Cairo`).join('\n')}${list.length > 6 ? `\n• and ${list.length - 6} more` : ''}`,
+  { clashes: list.map((c) => ({ who: c.who, title: c.title, start: c.start, cairo: c.cairo })) });
+
 const adminPostpone = handle(async (req, res) => {
   const { mode, newStart, newTeacherId, reason } = req.body;
   if (!['student', 'time', 'teacher'].includes(mode)) {
@@ -528,6 +556,13 @@ const adminPostpone = handle(async (req, res) => {
     throw new HttpError(400, 'Please choose a new time in the future.');
   }
   const when = { start: { dateTime: start.toISOString(), timeZone: tz }, end: { dateTime: new Date(start.getTime() + durationMin * A.MIN).toISOString(), timeZone: tz } };
+
+  // 📅 Item 34: the new time / new teacher must not quietly double-book (warn; "Book anyway" = allowClash)
+  if (req.body.allowClash !== true) {
+    const checkTeacher = mode === 'teacher' && newTeacherId ? await User.findById(newTeacherId) : teacher;
+    const clashes = await findClashes({ teacher: checkTeacher, student, ranges: [[start.getTime(), start.getTime() + durationMin * A.MIN]], ignore: (x) => x.id === ev.id });
+    if (clashes.length) throw clashError(clashes);
+  }
 
   // 2) Admin picks the new time
   if (mode === 'time') {
@@ -894,6 +929,25 @@ const adminSetupWeekly = handle(async (req, res) => {
   if (slots.some((s) => !(s.weekday >= 0 && s.weekday <= 6) || !isHm(s.time) || s.minutes < 15 || s.minutes > 240)) throw new HttpError(400, 'Each class needs a day, a time (HH:MM) and a length of 15 to 240 minutes.');
   const today = A.dayIn(new Date(), tz);
   const fromDay = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.startDate || '')) && req.body.startDate > today ? req.body.startDate : today;
+
+  // 📅 Item 34: the first 4 weeks of each typed weekly time are checked against the teacher's and the student's
+  // classes (a Change skips the old weekly classes with this teacher: they stop). Warn; "Book anyway" = allowClash.
+  if (req.body.allowClash !== true) {
+    const ranges = [];
+    for (const s of slots) {
+      const first = firstSlotDay(s.weekday, s.time, tz, fromDay);
+      for (let k = 0; k < 4; k++) {
+        const st = A.zonedToUtc(A.addDays(first, 7 * k), s.time, tz).getTime();
+        ranges.push([st, st + s.minutes * A.MIN]);
+      }
+    }
+    const replacing = req.body.replaceWithTeacher === true;
+    const clashes = await findClashes({
+      teacher, student, ranges,
+      ignore: (ev, students) => replacing && !!ev.recurringEventId && classBelongsToTeacher(eventTeacherCodes(ev), teacher) && classIsStudents(ev, student, students)
+    });
+    if (clashes.length) throw clashError(clashes);
+  }
 
   const description = [
     student.classroomLink ? `classroom: ${student.classroomLink}` : null, // first: the dashboards take the first link after a "classroom/link" label

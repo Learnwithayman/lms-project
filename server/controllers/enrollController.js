@@ -119,12 +119,14 @@ const enrollLead = async (req, res) => {
         timeZone: req.body.timeZone || lead.timezone || undefined,
         slots: req.body.slots,
         startDate: req.body.startDate,
-        sendWelcome: req.body.sendWelcome !== false
+        sendWelcome: req.body.sendWelcome !== false,
+        allowClash: req.body.allowClash === true // 📅 Item 34: "Book anyway" after the clash warning
       }
     });
     if (setup.status !== 200) {
       if (madeNow) await User.deleteOne({ _id: student._id }); // nothing half done
       else if (classroom && classroom !== oldClassroom) await User.updateOne({ _id: student._id }, { $set: { classroomLink: oldClassroom } });
+      if (setup.status === 409 && setup.data && setup.data.clashes) return res.status(409).json({ message: setup.data.message, clashes: setup.data.clashes }); // 📅 Item 34: warn, the admin may Book anyway
       return refuse(setup.status, `${(setup.data && setup.data.message) || 'The classes could not be set up.'}${madeNow ? ' The student account was not kept.' : ''}`);
     }
 

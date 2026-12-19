@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
+import { postWithClashCheck } from './WeeklyClassesForm'; // 📅 Item 34: clash warning + Book anyway
 
 // ==========================================
 // 🛠️ STEP 11 (23 Nov): ADMIN "MANAGE" WINDOW
@@ -176,7 +177,8 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
             ? `MOVE ${who}'s class\nfrom ${when(a.cls.startTime)}\nto ${when(newStart)}?`
             : `MOVE ${who}'s class on ${when(a.cls.startTime)} to ${newTeacher ? newTeacher.name : 'another teacher'}${newStart ? ` at ${when(newStart)}` : ' (same time)'}?`;
         if (!window.confirm(`${what}\n• Messages to: the student group + the teacher(s)${after}`)) return;
-        res = await axios.post(`${apiUrl}/api/schedule/admin-postpone`, { eventId: a.cls.id, mode: a.mode, newStart: newStart || undefined, newTeacherId: a.newTeacherId || undefined, reason: a.reason, studentId: studentId || undefined }, auth());
+        res = await postWithClashCheck(`${apiUrl}/api/schedule/admin-postpone`, { // 📅 Item 34: a clash asks "Book anyway?"
+           eventId: a.cls.id, mode: a.mode, newStart: newStart || undefined, newTeacherId: a.newTeacherId || undefined, reason: a.reason, studentId: studentId || undefined }, auth());
       }
       await changed(res.data.message);
     } catch (e) {

@@ -47,8 +47,25 @@ export default function WeeklyClassesForm({ value, onChange, teachers, timeZone 
 }
 
 // 🔁 14 Dec (Ayman): replace = CHANGE the weekly times: their current weekly classes with this teacher stop before the first new one
+// 📅 Item 34 (19 Dec): an admin-typed time that clashes with a class the teacher or the student already has comes
+// back as 409 + the clashes. The admin sees them and chooses: OK = "Book anyway" (sent again with allowClash),
+// Cancel = nothing is booked. Used by Set up weekly classes, Enroll and Postpone.
+export const postWithClashCheck = async (url, body, config) => {
+  try {
+    return await axios.post(url, body, config);
+  } catch (e) {
+    if (e.response?.status !== 409 || !e.response?.data?.clashes) throw e;
+    if (window.confirm(`${e.response.data.message}\n\nPress OK to BOOK ANYWAY (both classes stay at the same time).\nPress Cancel to choose another time.`)) {
+      return axios.post(url, { ...body, allowClash: true }, config);
+    }
+    const stop = new Error('Nothing was booked.');
+    stop.response = { data: { message: 'Nothing was booked: the time clashes with another class. Choose another time.' } };
+    throw stop;
+  }
+};
+
 export const saveWeeklyClasses = async (apiUrl, studentId, value, timeZone, replace = false) => {
   const token = localStorage.getItem('token');
-  const res = await axios.post(`${apiUrl}/api/schedule/admin/student/${studentId}/weekly-classes`, { teacherId: value.teacherId, slots: value.slots, sendWelcome: value.sendWelcome !== false, timeZone, replaceWithTeacher: replace || undefined }, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await postWithClashCheck(`${apiUrl}/api/schedule/admin/student/${studentId}/weekly-classes`, { teacherId: value.teacherId, slots: value.slots, sendWelcome: value.sendWelcome !== false, timeZone, replaceWithTeacher: replace || undefined }, { headers: { Authorization: `Bearer ${token}` } });
   return res.data;
 };

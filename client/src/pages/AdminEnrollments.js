@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
 import TrialLinkBox from '../components/TrialLinkBox'; // 🎁 Item 23
+import { postWithClashCheck } from '../components/WeeklyClassesForm'; // 📅 Item 34: clash warning + Book anyway
 
 // 📝 ENROLLMENTS (3 Dec 2026): every family who filled in the free-trial form on the website.
 // Until now a submission could not be read anywhere: the email was saved and then invisible,
@@ -238,7 +239,7 @@ function AdminEnrollments() {
     if (!byLink && !window.confirm(`Enroll ${who} with ${teacher ? teacher.name : 'this teacher'}?\n\nWeekly classes, ${en.zone} time, every week${en.startDate ? ` from ${en.startDate}` : ''}:\n${list}\n\n${picked ? `The existing account of ${picked.name} (login ${picked.email}) is used` : `A new student account is made (login ${en.email.trim()}, shared student password)`}, the classes go on Google Calendar${en.welcome ? ', the welcome message goes to the family group' : ''}, and the teacher is told. The card turns Enrolled.`)) return;
     setEn((x) => ({ ...x, busy: true, error: '' }));
     try {
-      const res = await axios.post(`${API_URL}/api/admin/leads/${lead._id}/enroll`, {
+      const res = await postWithClashCheck(`${API_URL}/api/admin/leads/${lead._id}/enroll`, { // 📅 Item 34: a clash asks "Book anyway?"
         studentId: picked ? picked.id : undefined, classroomLink: en.classroom.trim(),
         studentName: en.name.trim(), email: en.email.trim(), studentGroupLink: en.group.trim(), timeZone: en.zone,
         teacherId: en.teacherId, slots: en.slots, startDate: en.startDate || undefined, sendWelcome: en.welcome,
