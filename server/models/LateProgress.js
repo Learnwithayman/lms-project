@@ -14,7 +14,9 @@ const lateProgressSchema = mongoose.Schema(
         sentAt: { type: Date, default: Date.now }
       }
     ],
-    joinedAt: { type: Date }                                    // When the teacher pressed "Student has joined"
+    joinedAt: { type: Date },                                   // When the teacher pressed "Student has joined"
+    // ☕ Item 40 (19 Dec): "Late after break" messages (from the middle of a 1-hour+ class; again after 3 minutes)
+    breakReminders: [{ sentAt: { type: Date, default: Date.now }, _id: false }]
   },
   { timestamps: true }
 );

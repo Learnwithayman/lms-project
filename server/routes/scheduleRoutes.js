@@ -57,6 +57,7 @@ router.post('/attendance', protect, teacherOnly, markAttendance);
 
 // ⏰ Late flow (Step 2): reminders at minute 3 / 8 / 13, 'Student has joined', saved progress
 router.post('/late-reminder', protect, teacherOnly, sendLateReminder);
+router.post('/late-after-break', protect, teacherOnly, require('../controllers/lateController').sendLateAfterBreak); // ☕ Item 40
 router.post('/student-joined', protect, teacherOnly, markStudentJoined);
 router.get('/late-progress', protect, teacherOnly, getLateProgress);
 router.get('/away-students', protect, teacherOnly, getAwayStudents); // ⏸️ 'Student away until…' on teacher classes

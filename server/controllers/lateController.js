@@ -60,6 +60,50 @@ const reminderMessage = (step, student, teacher, link) => {
 const joinedMessage = (student, teacher) =>
   `السلام عليكم / Assalamu Alaikum, ✨\n\n✅ *${student}* has joined and the class with *${teacher}* has started. We wish you a wonderful class! 📚\n\nWarm regards,\n*Learn With Ayman Support Team*`;
 
+// ☕ Item 40 (19 Dec): 1-hour classes have a short break at the middle (the teacher closes Zoom for its time limit and
+// opens it again). "Late after break" tells the student group the break is over, with the Zoom link + Meeting ID + passcode.
+const breakMessage = (student, teacher, link) =>
+  `السلام عليكم / Assalamu Alaikum *${student}*, ☕\n\nThe break is over and your teacher, *${teacher}*, is back in the class and waiting for you. Please join now.\n\n🔗 *Join the class here:*\n${link || 'No link provided'}\n\nWarm regards,\n*Learn With Ayman Support Team*`;
+const BREAK_MIN_CLASS = 55;   // classes of about 1 hour or more
+const BREAK_AGAIN_MS = 3 * 60 * 1000;
+
+// @desc    Send "Late after break" (from the middle of the class until it ends; again 3 minutes after the last one)
+// @route   POST /api/schedule/late-after-break
+// @access  Teacher
+const sendLateAfterBreak = async (req, res) => {
+  try {
+    const { classId, startTime, endTime } = req.body;
+    if (!classId || !startTime || !endTime) return res.status(400).json({ message: 'classId, startTime and endTime are required.' });
+    const start = new Date(startTime).getTime();
+    const end = new Date(endTime).getTime();
+    if (!(end > start) || end - start < BREAK_MIN_CLASS * 60 * 1000) return res.status(400).json({ message: 'Late after break is for classes of 1 hour or more.' });
+    const middle = start + (end - start) / 2;
+    if (Date.now() + EARLY_TOLERANCE_MS < middle) return res.status(400).json({ message: 'Late after break opens at the middle of the class.' });
+    if (Date.now() > end + 5 * 60 * 1000) return res.status(400).json({ message: 'This class has already ended.' });
+
+    let progress = await LateProgress.findOne({ classId, teacher: req.user._id });
+    const sent = progress && progress.breakReminders ? progress.breakReminders : [];
+    const last = sent.length ? new Date(sent[sent.length - 1].sentAt).getTime() : 0;
+    if (last && Date.now() + EARLY_TOLERANCE_MS < last + BREAK_AGAIN_MS) {
+      return res.status(400).json({ message: 'You can send it again 3 minutes after the last one.', progress });
+    }
+
+    const { studentName, teacherName, meetingLink, targetGroup } = await resolveClassTarget(req);
+    if (!targetGroup) return res.status(400).json({ message: 'No student group link found for this class, so no message was sent.' });
+
+    if (!progress) progress = new LateProgress({ classId, teacher: req.user._id, startTime: new Date(start), studentName, reminders: [] });
+    progress.breakReminders.push({ sentAt: new Date() });
+    await progress.save();
+
+    const zoomExtra = meetingLink ? await require('../utils/zoomInfo').zoomLines(meetingLink) : ''; // 🆔 Meeting ID + passcode
+    whatsappClient.sendMessage(targetGroup, breakMessage(studentName, teacherName, meetingLink ? meetingLink + zoomExtra : meetingLink));
+    res.status(200).json({ message: 'Late after break message sent!', progress });
+  } catch (error) {
+    console.error('Error sending late after break:', error);
+    res.status(500).json({ message: 'Server error while sending the late after break message.' });
+  }
+};
+
 // @desc    Send late reminder 1, 2 or 3
 // @route   POST /api/schedule/late-reminder
 // @access  Teacher
@@ -152,4 +196,4 @@ const getLateProgress = async (req, res) => {
   }
 };
 
-module.exports = { sendLateReminder, markStudentJoined, getLateProgress };
+module.exports = { sendLateReminder, markStudentJoined, getLateProgress, sendLateAfterBreak, breakMessage }; // ☕ Item 40

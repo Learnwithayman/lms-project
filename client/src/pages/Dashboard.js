@@ -447,6 +447,25 @@ function Dashboard() {
     }
   };
 
+  // ☕ Item 40 (19 Dec): "Late after break" (from the middle of a 1-hour+ class; again 3 minutes after the last one)
+  const handleLateAfterBreak = async (cls, again) => {
+    if (!window.confirm(`Send "${again ? 'Late after break (again)' : 'Late after break'}" to ${cls.title || 'the student'}'s group? It says the break is over and you are waiting, with the Zoom link.`)) return;
+    const classKey = cls.id || cls._id;
+    const start = new Date(cls.startTime);
+    const endTime = cls.endTime ? new Date(cls.endTime) : new Date(start.getTime() + (cls.durationMinutes || 60) * 60000);
+    setLateBusy(classKey);
+    try {
+      const config = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
+      const res = await axios.post(`${API_URL}/api/schedule/late-after-break`, { ...lateRequestBody(cls), endTime: endTime.toISOString() }, config);
+      if (res.data.progress) setLateProgress(prev => ({ ...prev, [classKey]: res.data.progress }));
+    } catch (error) {
+      console.error('Error sending late after break:', error);
+      alert(error.response?.data?.message || '❌ Failed to send the late after break message.');
+    } finally {
+      setLateBusy(null);
+    }
+  };
+
   // ✅ Student joined → "class has started" message to the student group (so parents know)
   const handleStudentJoined = async (cls) => {
     if (!window.confirm(`Confirm that ${cls.title || 'the student'} has joined? A "class has started" message will be sent to the student group.`)) return;
@@ -1411,6 +1430,12 @@ function Dashboard() {
             const nextLateUnlockMs = nextLateStep ? startMs + LATE_STEP_MIN[nextLateStep] * 60000 : null;
             const showLateBanner = lastLateStep > 0 || studentJoined;
             const isLateBusy = lateBusy === lateKey;
+            // ☕ Item 40: Late after break, from the middle of a class of 1 hour or more until 5 minutes after it ends
+            const classMs = endDateObj.getTime() - startMs;
+            const breakOpen = classMs >= 55 * 60000 && nowTick >= startMs + classMs / 2 && nowTick <= endDateObj.getTime() + 5 * 60000;
+            const breakSent = lp?.breakReminders || [];
+            const lastBreakSent = breakSent.length ? new Date(breakSent[breakSent.length - 1].sentAt).getTime() : 0;
+            const breakAgainMs = lastBreakSent ? lastBreakSent + 3 * 60000 : 0;
             const fmtCountdown = (ms) => {
               const s = Math.max(0, Math.ceil(ms / 1000));
               return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1548,6 +1573,21 @@ function Dashboard() {
                   )}
                 </div>
 
+                {/* ☕ ITEM 40 (19 Dec): LATE AFTER BREAK (middle of a 1-hour+ class) */}
+                {user?.role?.toLowerCase() === 'teacher' && breakOpen && (
+                  <div style={{ marginTop: '15px', padding: '12px 15px', borderRadius: '8px', backgroundColor: '#fff4e6', border: '1px solid #e67e22', color: '#a04000', fontSize: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <strong>☕ Break time</strong>{lastBreakSent ? <> · "Late after break" sent at {fmtClock(lastBreakSent)}{breakSent.length > 1 ? ` (${breakSent.length} times)` : ''}.</> : <> · Student not back after the break?</>}
+                      {lastBreakSent > 0 && nowTick < breakAgainMs && <><br/>⏳ Send again in {fmtCountdown(breakAgainMs - nowTick)}</>}
+                    </div>
+                    {(!lastBreakSent || nowTick >= breakAgainMs) && (
+                      <button onClick={() => handleLateAfterBreak(cls, !!lastBreakSent)} disabled={isLateBusy} style={{ backgroundColor: '#e67e22', color: 'white', padding: '8px 12px', border: 'none', borderRadius: '6px', cursor: isLateBusy ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                        {lastBreakSent ? '☕ Send again' : '☕ Late after break'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* ⏰ LATE FLOW BANNER (Step 2) */}
                 {user?.role?.toLowerCase() === 'teacher' && showLateBanner && (
                   studentJoined ? (
@@ -1631,7 +1671,13 @@ function Dashboard() {
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
           <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '15px', width: '600px', maxHeight: '90vh', overflowY: 'auto', color: '#2d3436' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #f1f2f6', paddingBottom: '10px', marginBottom: '20px' }}>
-              <h2 style={{ margin: 0 }}>📝 Manage Monthly Study Plan</h2>
+              <div>
+                <h2 style={{ margin: 0 }}>📝 Manage Monthly Study Plan</h2>
+                {/* 👤 Item 41 (19 Dec): the student this plan / report is for, at the top */}
+                {planStudentIdentifier && !/chat\.whatsapp|@g\.us/i.test(planStudentIdentifier) && (
+                  <div style={{ marginTop: '6px', fontWeight: 'bold', fontSize: '18px', color: '#0b4f9c' }}>👤 {planStudentIdentifier}</div>
+                )}
+              </div>
               <button 
                 onClick={fetchExistingPlan} 
                 disabled={isLoadingPlan}
@@ -1807,7 +1853,16 @@ function Dashboard() {
       {isModalOpen && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
           <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '15px', width: '450px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto', boxSizing: 'border-box', color: '#2d3436' }}>
-            <h2 style={{ margin: '0 0 20px 0' }}>🛑 End Class</h2>
+            <h2 style={{ margin: '0 0 8px 0' }}>🛑 End Class</h2>
+            {/* 👤 Item 41 (19 Dec): whose class this is, at the top */}
+            {selectedClass && (
+              <div style={{ backgroundColor: '#eef6ff', border: '1px solid #b3d4fc', borderRadius: '8px', padding: '10px 12px', marginBottom: '18px' }}>
+                <div style={{ fontWeight: 'bold', fontSize: '18px', color: '#0b4f9c' }}>👤 {selectedClass.group?.name ? `👥 ${selectedClass.group.name}` : (selectedClass.studyParts?.studentName || selectedClass.studentGroupName || selectedClass.title || 'Student')}</div>
+                <div style={{ fontSize: '13px', color: '#636e72', marginTop: '2px' }}>
+                  {selectedClass.title}{selectedClass.startTime ? ` · ${new Date(selectedClass.startTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
+                </div>
+              </div>
+            )}
 
             {/^\s*🎁\s*Free trial/i.test(selectedClass?.title || '') ? (
               /* 🎁 Item 22 (10 Dec): the free trial questions. The report goes to the admin team only (they check it, then send it to the parent). */
