@@ -77,4 +77,23 @@ describe('☕ Late after break', { skip: H.SKIP }, () => {
     r = await send(body(70)); // the class ended 10 minutes ago
     assert.equal(r.status, 400);
   });
+
+  test('👥 Item 42: a group class names who is late, or says no one has joined; the names are saved', async () => {
+    const g = { ...body(10), classId: 'evGroup1', title: '👥 Quran Group', studentGroupName: '👥 Quran Group' };
+    let r = await run(L.sendLateReminder, { body: { ...g, step: 1, lateNames: ['Kareem', 'Adam', 'Kareem'] }, user: { _id: teacher._id } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.ok(sent[0].text.includes('*Kareem and Adam*'));
+    assert.deepEqual(r.data.progress.reminders[0].names, ['Kareem', 'Adam']);
+
+    r = await run(L.sendLateReminder, { body: { ...g, step: 2, noneJoined: true }, user: { _id: teacher._id } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.ok(sent[1].text.includes('No one has joined the class yet.'));
+    assert.ok(sent[1].text.includes('👥 Quran Group'));
+    assert.equal(r.data.progress.reminders[1].none, true);
+
+    r = await send({ ...body(31), classId: 'evGroup2', title: '👥 Quran Group', studentGroupName: '👥 Quran Group', lateNames: ['Sara'] });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.ok(sent[2].text.includes('*Sara*, ☕'));
+    assert.ok(sent[2].text.includes(ZOOM));
+  });
 });

@@ -46,15 +46,24 @@ const resolveClassTarget = async (req) => {
 
 // ---------- Messages (reminder 1 keeps today's text; 2, 3 and "joined" as approved) ----------
 
-const reminderMessage = (step, student, teacher, link) => {
+// 👥 Item 42 (20 Dec): in a GROUP class the teacher ticks who is late. The message names them ("Kareem and Adam"),
+// or says no one has joined yet (greeting the group). Nothing ticked / a one-to-one class: as before.
+const lateWho = (body, fallback, noneText) => {
+  const names = [...new Set((Array.isArray(body.lateNames) ? body.lateNames : []).map((n) => String(n || '').trim()).filter(Boolean))].slice(0, 30);
+  if (body.noneJoined === true) return { name: fallback, note: `👥 *${noneText}*\n\n`, names: [], none: true };
+  if (names.length) return { name: names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`, note: '', names, none: false };
+  return { name: fallback, note: '', names: [], none: false };
+};
+
+const reminderMessage = (step, student, teacher, link, note = '') => {
   const joinLink = link || 'No link provided';
   if (step === 1) {
-    return `السلام عليكم / Assalamu Alaikum *${student}*, ✨\n\nJust a gentle reminder that our class is scheduled to begin right now. Your teacher, *${teacher}*, has opened the room and is waiting for you!\n\n🔗 *Join the class here:*\n${joinLink}\n\nWe hope you have a wonderful class! 📚\n\nWarm regards,\n*Learn With Ayman Support Team*`;
+    return `السلام عليكم / Assalamu Alaikum *${student}*, ✨\n\n${note}Just a gentle reminder that our class is scheduled to begin right now. Your teacher, *${teacher}*, has opened the room and is waiting for you!\n\n🔗 *Join the class here:*\n${joinLink}\n\nWe hope you have a wonderful class! 📚\n\nWarm regards,\n*Learn With Ayman Support Team*`;
   }
   if (step === 2) {
-    return `السلام عليكم / Assalamu Alaikum *${student}*, 🌿\n\n⏰ A kind second reminder: your teacher, *${teacher}*, is still waiting for you in the class.\n\n🔗 *Join the class here:*\n${joinLink}\n\nWarm regards,\n*Learn With Ayman Support Team*`;
+    return `السلام عليكم / Assalamu Alaikum *${student}*, 🌿\n\n${note}⏰ A kind second reminder: your teacher, *${teacher}*, is still waiting for you in the class.\n\n🔗 *Join the class here:*\n${joinLink}\n\nWarm regards,\n*Learn With Ayman Support Team*`;
   }
-  return `السلام عليكم / Assalamu Alaikum *${student}*,\n\n⚠️ *Final reminder:* the waiting period ends in a few minutes. Please join now so the class is not recorded as absent.\n\n🔗 *Join the class here:*\n${joinLink}\n\nWarm regards,\n*Learn With Ayman Support Team*`;
+  return `السلام عليكم / Assalamu Alaikum *${student}*,\n\n${note}⚠️ *Final reminder:* the waiting period ends in a few minutes. Please join now so the class is not recorded as absent.\n\n🔗 *Join the class here:*\n${joinLink}\n\nWarm regards,\n*Learn With Ayman Support Team*`;
 };
 
 const joinedMessage = (student, teacher) =>
@@ -62,8 +71,8 @@ const joinedMessage = (student, teacher) =>
 
 // ☕ Item 40 (19 Dec): 1-hour classes have a short break at the middle (the teacher closes Zoom for its time limit and
 // opens it again). "Late after break" tells the student group the break is over, with the Zoom link + Meeting ID + passcode.
-const breakMessage = (student, teacher, link) =>
-  `السلام عليكم / Assalamu Alaikum *${student}*, ☕\n\nThe break is over and your teacher, *${teacher}*, is back in the class and waiting for you. Please join now.\n\n🔗 *Join the class here:*\n${link || 'No link provided'}\n\nWarm regards,\n*Learn With Ayman Support Team*`;
+const breakMessage = (student, teacher, link, note = '') =>
+  `السلام عليكم / Assalamu Alaikum *${student}*, ☕\n\n${note}The break is over and your teacher, *${teacher}*, is back in the class and waiting for you. Please join now.\n\n🔗 *Join the class here:*\n${link || 'No link provided'}\n\nWarm regards,\n*Learn With Ayman Support Team*`;
 const BREAK_MIN_CLASS = 55;   // classes of about 1 hour or more
 const BREAK_AGAIN_MS = 3 * 60 * 1000;
 
@@ -92,11 +101,12 @@ const sendLateAfterBreak = async (req, res) => {
     if (!targetGroup) return res.status(400).json({ message: 'No student group link found for this class, so no message was sent.' });
 
     if (!progress) progress = new LateProgress({ classId, teacher: req.user._id, startTime: new Date(start), studentName, reminders: [] });
-    progress.breakReminders.push({ sentAt: new Date() });
+    const who = lateWho(req.body, studentName, 'No one is back from the break yet.'); // 👥 Item 42
+    progress.breakReminders.push({ sentAt: new Date(), names: who.names, none: who.none });
     await progress.save();
 
     const zoomExtra = meetingLink ? await require('../utils/zoomInfo').zoomLines(meetingLink) : ''; // 🆔 Meeting ID + passcode
-    whatsappClient.sendMessage(targetGroup, breakMessage(studentName, teacherName, meetingLink ? meetingLink + zoomExtra : meetingLink));
+    whatsappClient.sendMessage(targetGroup, breakMessage(who.name, teacherName, meetingLink ? meetingLink + zoomExtra : meetingLink, who.note));
     res.status(200).json({ message: 'Late after break message sent!', progress });
   } catch (error) {
     console.error('Error sending late after break:', error);
@@ -138,11 +148,12 @@ const sendLateReminder = async (req, res) => {
     if (!progress) {
       progress = new LateProgress({ classId, teacher: req.user._id, startTime: start, studentName, reminders: [] });
     }
-    progress.reminders.push({ step, sentAt: new Date() });
+    const who = lateWho(req.body, studentName, 'No one has joined the class yet.'); // 👥 Item 42
+    progress.reminders.push({ step, sentAt: new Date(), names: who.names, none: who.none });
     await progress.save();
 
     const zoomExtra = meetingLink ? await require('../utils/zoomInfo').zoomLines(meetingLink) : ''; // 🆔 Step 21: Meeting ID + passcode
-    whatsappClient.sendMessage(targetGroup, reminderMessage(step, studentName, teacherName, meetingLink ? meetingLink + zoomExtra : meetingLink));
+    whatsappClient.sendMessage(targetGroup, reminderMessage(step, who.name, teacherName, meetingLink ? meetingLink + zoomExtra : meetingLink, who.note));
     res.status(200).json({ message: `Late reminder ${step} sent!`, progress });
   } catch (error) {
     console.error('Error sending late reminder:', error);

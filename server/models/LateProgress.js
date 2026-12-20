@@ -11,12 +11,14 @@ const lateProgressSchema = mongoose.Schema(
     reminders: [
       {
         step: { type: Number },                                 // 1 = minute 3, 2 = minute 8, 3 = minute 13
-        sentAt: { type: Date, default: Date.now }
+        sentAt: { type: Date, default: Date.now },
+        names: [{ type: String }],                              // 👥 Item 42: group class: who was late (ticked by the teacher)
+        none: { type: Boolean, default: false }                 // 👥 Item 42: "No one has joined yet"
       }
     ],
     joinedAt: { type: Date },                                   // When the teacher pressed "Student has joined"
     // ☕ Item 40 (19 Dec): "Late after break" messages (from the middle of a 1-hour+ class; again after 3 minutes)
-    breakReminders: [{ sentAt: { type: Date, default: Date.now }, _id: false }]
+    breakReminders: [{ sentAt: { type: Date, default: Date.now }, names: [{ type: String }], none: { type: Boolean, default: false }, _id: false }] // 👥 Item 42: names / none in group classes
   },
   { timestamps: true }
 );

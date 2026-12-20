@@ -74,6 +74,7 @@ function Dashboard() {
   // ⏰ LATE FLOW (Step 2): progress saved on the server + a 1-second clock for the countdowns
   const [lateProgress, setLateProgress] = useState({});
   const [lateBusy, setLateBusy] = useState(null);
+  const [latePick, setLatePick] = useState(null); // 👥 Item 42: group class: who is late? { cls, kind: 'late' | 'break', step, again, names, none }
   const [nowTick, setNowTick] = useState(Date.now());
 
   // ⏸️ STUDENT PAUSE (Step 3): students who are away / paused
@@ -429,15 +430,25 @@ function Dashboard() {
   });
 
   // ⏰ Send late reminder 1 (minute 3), 2 (minute 8) or 3 (minute 13). The class stays on the dashboard.
-  const handleLateReminder = async (cls, step) => {
+  // 👥 Item 42 (20 Dec): a group class first asks WHO is late (ticked last time = ticked again); the message names them
+  const groupMembersOf = (cls) => (cls.groupId ? (cls.group?.members || []).map(m => m.name).filter(Boolean) : []);
+  const openLatePick = (cls, kind, step, again) => {
+    const lp = lateProgress[cls.id || cls._id];
+    const list = kind === 'break' ? (lp?.breakReminders || []) : (lp?.reminders || []);
+    const last = list.length ? list[list.length - 1] : null;
+    setLatePick({ cls, kind, step, again, names: last?.names || [], none: false });
+  };
+
+  const handleLateReminder = async (cls, step, who) => {
+    if (!who && groupMembersOf(cls).length) return openLatePick(cls, 'late', step);
     const label = step === 1 ? 'the first late reminder' : step === 2 ? 'the second late reminder' : 'the FINAL late reminder';
-    if (!window.confirm(`Send ${label} to ${cls.title || 'the student'}'s group?`)) return;
+    if (!who && !window.confirm(`Send ${label} to ${cls.title || 'the student'}'s group?`)) return;
     const classKey = cls.id || cls._id;
     setLateBusy(classKey);
     try {
       const token = localStorage.getItem('token');
       const config = { headers: { Authorization: `Bearer ${token}` } };
-      const res = await axios.post(`${API_URL}/api/schedule/late-reminder`, { ...lateRequestBody(cls), step }, config);
+      const res = await axios.post(`${API_URL}/api/schedule/late-reminder`, { ...lateRequestBody(cls), step, ...(who || {}) }, config);
       if (res.data.progress) setLateProgress(prev => ({ ...prev, [classKey]: res.data.progress }));
     } catch (error) {
       console.error('Error sending late reminder:', error);
@@ -448,15 +459,16 @@ function Dashboard() {
   };
 
   // ☕ Item 40 (19 Dec): "Late after break" (from the middle of a 1-hour+ class; again 3 minutes after the last one)
-  const handleLateAfterBreak = async (cls, again) => {
-    if (!window.confirm(`Send "${again ? 'Late after break (again)' : 'Late after break'}" to ${cls.title || 'the student'}'s group? It says the break is over and you are waiting, with the Zoom link.`)) return;
+  const handleLateAfterBreak = async (cls, again, who) => {
+    if (!who && groupMembersOf(cls).length) return openLatePick(cls, 'break', null, again);
+    if (!who && !window.confirm(`Send "${again ? 'Late after break (again)' : 'Late after break'}" to ${cls.title || 'the student'}'s group? It says the break is over and you are waiting, with the Zoom link.`)) return;
     const classKey = cls.id || cls._id;
     const start = new Date(cls.startTime);
     const endTime = cls.endTime ? new Date(cls.endTime) : new Date(start.getTime() + (cls.durationMinutes || 60) * 60000);
     setLateBusy(classKey);
     try {
       const config = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
-      const res = await axios.post(`${API_URL}/api/schedule/late-after-break`, { ...lateRequestBody(cls), endTime: endTime.toISOString() }, config);
+      const res = await axios.post(`${API_URL}/api/schedule/late-after-break`, { ...lateRequestBody(cls), endTime: endTime.toISOString(), ...(who || {}) }, config);
       if (res.data.progress) setLateProgress(prev => ({ ...prev, [classKey]: res.data.progress }));
     } catch (error) {
       console.error('Error sending late after break:', error);
@@ -1845,6 +1857,41 @@ function Dashboard() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 👥 ITEM 42 (20 Dec): GROUP CLASS: WHO IS LATE? (the message names them, or says no one has joined yet) */}
+      {latePick && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+          <div style={{ backgroundColor: 'white', padding: '24px', borderRadius: '15px', width: '400px', maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box', color: '#2d3436' }}>
+            <h2 style={{ margin: '0 0 4px 0' }}>{latePick.kind === 'break' ? '☕ Who is not back from the break?' : '🏃‍♂️ Who is late?'}</h2>
+            <div style={{ fontSize: '13px', color: '#636e72', marginBottom: '14px' }}>
+              {latePick.cls.title} · {latePick.kind === 'break' ? (latePick.again ? 'Late after break (again)' : 'Late after break') : latePick.step === 1 ? 'First late reminder' : latePick.step === 2 ? 'Second late reminder' : 'FINAL late reminder'}. The message goes to the group with the Zoom link.
+            </div>
+            {groupMembersOf(latePick.cls).map((name) => (
+              <label key={name} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 4px', fontSize: '15px', cursor: latePick.none ? 'not-allowed' : 'pointer', opacity: latePick.none ? 0.5 : 1 }}>
+                <input type="checkbox" disabled={latePick.none} checked={!latePick.none && latePick.names.includes(name)} style={{ width: 'auto', margin: 0 }}
+                  onChange={(e) => setLatePick(p => ({ ...p, names: e.target.checked ? [...p.names, name] : p.names.filter(n => n !== name) }))} />
+                {name}
+              </label>
+            ))}
+            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 4px', marginTop: '6px', borderTop: '1px solid #eee', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer' }}>
+              <input type="checkbox" checked={latePick.none} style={{ width: 'auto', margin: 0 }} onChange={(e) => setLatePick(p => ({ ...p, none: e.target.checked }))} />
+              {latePick.kind === 'break' ? 'No one is back yet' : 'No one has joined yet'}
+            </label>
+            <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
+              <button disabled={!latePick.none && !latePick.names.length} onClick={() => {
+                const p = latePick;
+                setLatePick(null);
+                const who = p.none ? { noneJoined: true } : { lateNames: p.names };
+                if (p.kind === 'break') handleLateAfterBreak(p.cls, p.again, who);
+                else handleLateReminder(p.cls, p.step, who);
+              }} style={{ flex: 1, backgroundColor: (!latePick.none && !latePick.names.length) ? '#b2bec3' : '#e67e22', color: 'white', padding: '10px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>
+                📨 Send
+              </button>
+              <button onClick={() => setLatePick(null)} style={{ flex: 1, backgroundColor: '#dfe6e9', color: '#2d3436', padding: '10px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>Cancel</button>
+            </div>
           </div>
         </div>
       )}
