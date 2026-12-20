@@ -84,5 +84,6 @@ const N38 = require('../controllers/newsletterController');
 router.get('/newsletter-emails', protect, admin, N38.listEmails);
 router.post('/newsletter-emails/remove', protect, admin, N38.removeEmail);
 router.post('/newsletter-emails/restore', protect, admin, N38.restoreEmail);
+router.post('/newsletter-emails/import', protect, admin, N38.importEmails);
 
 module.exports = router;

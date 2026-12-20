@@ -4,6 +4,7 @@ const Lead = require('../models/Lead');
 const QuizResult = require('../models/QuizResult');
 const PaypalTxn = require('../models/owner/PaypalTxn');
 const NewsletterOptOut = require('../models/NewsletterOptOut');
+const ImportedEmail = require('../models/ImportedEmail');
 
 // 📧 ITEM 38 (17 Dec 2026, Ayman): one list of every REAL email we have, for the newsletter.
 // Not the LMS login emails (those are made for the students). The list is read fresh each time from:
@@ -14,7 +15,7 @@ const NewsletterOptOut = require('../models/NewsletterOptOut');
 // One row per email (no duplicates), with where it came from. "Remove" keeps an email off the list.
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SOURCES = { student: 'Student', trial: 'Free-trial form', quiz: 'Website quiz', paypal: 'PayPal' };
+const SOURCES = { student: 'Student', trial: 'Free-trial form', quiz: 'Website quiz', paypal: 'PayPal', imported: 'Imported' };
 
 // 📧 ITEM 39 (18 Dec 2026, Ayman): the website now asks "do you want our newsletter?" on the
 // free-trial form and under the quizzes, and the answer is kept with the form it was given on.
@@ -29,11 +30,12 @@ const STATUS = { yes: 'Subscribed', no: 'Not subscribed', unasked: 'Not asked' }
 const OPTIN_FROM = new Date('2026-12-19T00:00:00Z');
 
 const buildList = async () => {
-  const [students, leads, quizzes, payers, removed] = await Promise.all([
+  const [students, leads, quizzes, payers, imported, removed] = await Promise.all([
     User.find({ role: 'student', personalEmail: { $nin: ['', null] } }, 'name personalEmail updatedAt').lean(),
     Lead.find({ email: { $nin: ['', null] } }, 'fullName email createdAt wantsNewsletter newsletterAskedAt').lean(),
     QuizResult.find({}, 'name email createdAt wantsNewsletter newsletterAskedAt').lean(),
     PaypalTxn.find({ kind: 'payment', payerEmail: { $nin: ['', null] } }, 'payerName payerEmail date').lean(),
+    ImportedEmail.find({}, 'email name countsAsSubscribed createdAt').lean(),
     NewsletterOptOut.find({}, 'email createdAt').lean()
   ]);
   const map = new Map();
@@ -75,6 +77,9 @@ const buildList = async () => {
   quizzes.forEach((q) => add(q.email, q.name, SOURCES.quiz, q.createdAt,
     { answer: typeof q.wantsNewsletter === 'boolean' ? q.wantsNewsletter : null, at: q.newsletterAskedAt || q.createdAt, impliedYes: oldEnough(q.createdAt) }));
   payers.forEach((p) => add(p.payerEmail, p.payerName, SOURCES.paypal, p.date, { answer: null, impliedYes: true }));
+  // Brought in from a file. They never saw the tick box, so whether they count is what Ayman
+  // answered for that file on the day — kept on the row, not assumed here.
+  imported.forEach((i) => add(i.email, i.name, SOURCES.imported, i.createdAt, { answer: null, impliedYes: i.countsAsSubscribed !== false }));
 
   // What this email's status is. A real answer always beats an assumed one, and the most recent
   // real answer wins — somebody may say no on a quiz and then yes when booking a trial.
@@ -145,4 +150,54 @@ const restoreEmail = asyncHandler(async (req, res) => {
   res.status(200).json({ message: `${email} is back on the newsletter list.` });
 });
 
-module.exports = { listEmails, removeEmail, restoreEmail, _buildList: buildList };
+// 📧 Item 38 (20 Dec 2026, Ayman): bring in old addresses from a file. The browser reads the CSV
+// and sends plain rows, so there is no upload and no new library here. Anything already known from
+// any other source is left exactly as it is — this never overwrites a real answer somebody gave.
+// dryRun lets the page show 'x new, y already there' before Ayman commits to it.
+// @route POST /api/admin/newsletter-emails/import { rows:[{email,name}], note, countsAsSubscribed, dryRun }  @access Admin
+const importEmails = asyncHandler(async (req, res) => {
+  const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : [];
+  if (!rows.length) {
+    res.status(400);
+    throw new Error('No rows were sent.');
+  }
+  const note = String((req.body && req.body.note) || '').trim().slice(0, 200);
+  const countsAsSubscribed = req.body.countsAsSubscribed !== false;
+  const dryRun = req.body.dryRun === true;
+
+  // one row per email; the first name we see wins, and a blank name loses to a real one
+  const seen = new Map();
+  let notAnEmail = 0;
+  rows.forEach((r) => {
+    const email = String((r && r.email) || '').trim().toLowerCase();
+    if (!EMAIL.test(email)) { notAnEmail += 1; return; }
+    const name = String((r && r.name) || '').trim().slice(0, 120);
+    if (!seen.has(email) || (!seen.get(email) && name)) seen.set(email, name);
+  });
+
+  const already = new Set((await buildList()).map((e) => e.email));
+  const fresh = [...seen.entries()].filter((pair) => !already.has(pair[0]));
+
+  if (!dryRun && fresh.length) {
+    await ImportedEmail.bulkWrite(fresh.map((pair) => ({
+      updateOne: {
+        filter: { email: pair[0] },
+        update: { $setOnInsert: { email: pair[0], name: pair[1], note, countsAsSubscribed, by: req.user ? req.user._id : null } },
+        upsert: true
+      }
+    })));
+  }
+
+  res.status(200).json({
+    dryRun,
+    rowsRead: rows.length,
+    notAnEmail,
+    alreadyThere: seen.size - fresh.length,
+    added: fresh.length,
+    message: dryRun
+      ? `${fresh.length} new, ${seen.size - fresh.length} already on the list.`
+      : `${fresh.length} added to the list.`
+  });
+});
+
+module.exports = { listEmails, removeEmail, restoreEmail, importEmails, _buildList: buildList };

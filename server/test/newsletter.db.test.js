@@ -125,4 +125,62 @@ describe('📧 Newsletter emails', { skip: H.SKIP }, () => {
     assert.equal(r.data.emails.find((e) => e.email === 'careful@example.com').removed, true);
     assert.equal(r.data.byStatus.Subscribed, 0, 'a removed email counts in no category');
   });
+
+  // 📥 Item 38 (20 Dec 2026): bringing old addresses in from a file.
+  test('import adds old addresses as a fifth source, and a dry run writes nothing', async () => {
+    await Lead.create({ fullName: 'Known Already', email: 'known@example.com', whatsappNumber: '+15550100301' });
+
+    const rows = [
+      { email: 'Old.Payer@Example.com', name: 'Old Payer' },
+      { email: 'another.old@example.com', name: '' },
+      { email: 'known@example.com', name: 'Known Already' },
+      { email: 'not-an-email', name: 'Rubbish' }
+    ];
+
+    // a dry run only counts; nothing is saved
+    const dry = await run(N.importEmails, { body: { rows, dryRun: true } });
+    assert.equal(dry.status, 200);
+    assert.equal(dry.data.added, 2, 'two are new');
+    assert.equal(dry.data.alreadyThere, 1, 'the lead is already known');
+    assert.equal(dry.data.notAnEmail, 1, 'rubbish is skipped');
+    let list = await run(N.listEmails, {});
+    assert.equal(list.data.emails.some((e) => e.email === 'old.payer@example.com'), false, 'a dry run must not save');
+
+    // the real thing
+    const real = await run(N.importEmails, { body: { rows, note: 'PayPal invoice emails' } });
+    assert.equal(real.data.added, 2);
+    list = await run(N.listEmails, {});
+    const old = list.data.emails.find((e) => e.email === 'old.payer@example.com');
+    assert.ok(old, 'the imported address is on the list');
+    assert.equal(old.name, 'Old Payer');
+    assert.deepEqual(old.sources, ['Imported']);
+    assert.equal(old.status, 'Subscribed', 'ticked as subscribed on import');
+    assert.equal(old.saidYesThemselves, false, 'but it was never a real yes from them');
+    assert.equal(list.data.bySource.Imported, 2);
+
+    // importing the same file twice changes nothing
+    const again = await run(N.importEmails, { body: { rows } });
+    assert.equal(again.data.added, 0, 'nothing new the second time');
+    list = await run(N.listEmails, {});
+    assert.equal(list.data.emails.filter((e) => e.email === 'old.payer@example.com').length, 1, 'still one row');
+  });
+
+  test('an import never overrides somebody who said no, and can be brought in unsubscribed', async () => {
+    // she ticked NO under a quiz, and her address also sits in the old PayPal file
+    await QuizResult.create({ email: 'saidno@example.com', name: 'Said No', quizId: 'quran', score: 1, total: 3, wantsNewsletter: false, newsletterAskedAt: new Date() });
+    await run(N.importEmails, { body: { rows: [{ email: 'saidno@example.com', name: 'Said No' }] } });
+    let list = await run(N.listEmails, {});
+    const her = list.data.emails.find((e) => e.email === 'saidno@example.com');
+    assert.equal(her.status, 'Not subscribed', 'a real no beats an import every time');
+
+    // a file Ayman is not sure about: brought in, but not subscribed
+    await run(N.importEmails, { body: { rows: [{ email: 'unsure@example.com', name: 'Un Sure' }], countsAsSubscribed: false } });
+    list = await run(N.listEmails, {});
+    const u = list.data.emails.find((e) => e.email === 'unsure@example.com');
+    assert.equal(u.status, 'Not asked', 'on the list, but out of Copy all and Download');
+
+    // and an empty import is refused rather than silently doing nothing
+    const empty = await run(N.importEmails, { body: { rows: [] } }).catch((e) => ({ threw: e }));
+    assert.ok(empty.threw || empty.status === 400, 'an empty import is an error');
+  });
 });

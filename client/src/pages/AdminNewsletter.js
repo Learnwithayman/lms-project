@@ -45,6 +45,8 @@ function AdminNewsletter() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
+  // 📥 Item 38 (20 Dec): bringing old addresses in from a file
+  const [imp, setImp] = useState(null);
   const navigate = useNavigate();
 
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
@@ -108,6 +110,74 @@ function AdminNewsletter() {
     }
   };
 
+  // Reads a CSV here in the browser, so the file itself never leaves this computer. The email
+  // column is found by looking at the rows rather than trusting the heading, so a PayPal export,
+  // a spreadsheet or anything else works without being told which column is which.
+  const parseCsv = (text) => {
+    const rows = [];
+    let row = [];
+    let cur = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') { cur += '"'; i += 1; } else if (c === '"') quoted = false; else cur += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ',') { row.push(cur); cur = ''; }
+      else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+      else if (c !== '\r') cur += c;
+    }
+    if (cur || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter((r) => r.some((x) => String(x).trim()));
+  };
+
+  const readFile = async (file) => {
+    if (!file) return;
+    const rows = parseCsv(await file.text());
+    if (!rows.length) { alert('That file has nothing in it.'); return; }
+    const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim());
+    const width = Math.max.apply(null, rows.map((r) => r.length));
+    // the email column is simply the one holding the most real email addresses
+    let emailCol = -1;
+    let best = 0;
+    for (let c = 0; c < width; c += 1) {
+      const hits = rows.filter((r) => isEmail(r[c])).length;
+      if (hits > best) { best = hits; emailCol = c; }
+    }
+    if (emailCol < 0) { alert('I could not find a column of email addresses in that file.'); return; }
+    // the name column: the first other column that mostly holds words
+    let nameCol = -1;
+    for (let c = 0; c < width; c += 1) {
+      if (c === emailCol) continue;
+      const words = rows.filter((r) => /[a-z]{2,}/i.test(String(r[c] || '')) && !isEmail(r[c])).length;
+      if (words > rows.length / 3) { nameCol = c; break; }
+    }
+    const out = rows.filter((r) => isEmail(r[emailCol]))
+      .map((r) => ({ email: String(r[emailCol]).trim(), name: nameCol > -1 ? String(r[nameCol] || '').trim() : '' }));
+    setImp({ fileName: file.name, rows: out, note: `From ${file.name}`, counts: null, yes: true, busy: true });
+    try {
+      const res = await axios.post(`${API_URL}/api/admin/newsletter-emails/import`, { rows: out, dryRun: true }, auth());
+      setImp((s) => (s ? { ...s, counts: res.data, busy: false } : s));
+    } catch (e) {
+      alert(e.response?.data?.message || 'That file could not be read.');
+      setImp(null);
+    }
+  };
+
+  const doImport = async () => {
+    if (!imp) return;
+    setImp((s) => ({ ...s, busy: true }));
+    try {
+      const res = await axios.post(`${API_URL}/api/admin/newsletter-emails/import`, { rows: imp.rows, note: imp.note, countsAsSubscribed: imp.yes }, auth());
+      setImp(null);
+      alert(res.data.message);
+      load();
+    } catch (e) {
+      alert(e.response?.data?.message || 'That could not be saved.');
+      setImp((s) => (s ? { ...s, busy: false } : s));
+    }
+  };
+
   const CountBox = ({ title, value, colour }) => (
     <div style={{ ...box, marginBottom: 0, flex: '1 1 130px', borderTop: `4px solid ${colour}`, textAlign: 'center', padding: '12px' }}>
       <div style={{ fontSize: '26px', fontWeight: 'bold' }}>{value || 0}</div>
@@ -117,16 +187,47 @@ function AdminNewsletter() {
 
   return (
     <div style={{ padding: '16px', maxWidth: '980px', margin: '0 auto', fontFamily: 'Segoe UI, Arial, sans-serif' }}>
+      {imp && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: '16px' }}>
+          <div style={{ background: 'white', borderRadius: '10px', padding: '20px', maxWidth: '460px', width: '100%' }}>
+            <h3 style={{ marginTop: 0 }}>📥 Import old emails</h3>
+            <p style={{ fontSize: '14px', color: '#636e72', margin: '0 0 12px' }}><b>{imp.fileName}</b></p>
+            {!imp.counts && <p style={{ fontSize: '14px' }}>Reading the file…</p>}
+            {imp.counts && (
+              <div style={{ fontSize: '14px', lineHeight: 1.8, marginBottom: '14px' }}>
+                <div>{imp.counts.rowsRead} addresses found</div>
+                <div style={{ color: '#636e72' }}>{imp.counts.alreadyThere} already on your list</div>
+                <div style={{ color: '#00b894', fontWeight: 'bold' }}>{imp.counts.added} new</div>
+                {imp.counts.notAnEmail > 0 && <div style={{ color: '#d63031' }}>{imp.counts.notAnEmail} skipped — not an email address</div>}
+              </div>
+            )}
+            <label style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', fontSize: '13px', marginBottom: '16px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={imp.yes} onChange={(e) => setImp({ ...imp, yes: e.target.checked })} />
+              <span><b>Count these as subscribed.</b> These people never saw the tick box on the website. Untick this if you are not sure where the list came from.</span>
+            </label>
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+              <button onClick={() => setImp(null)} style={btn('#636e72')}>Cancel</button>
+              <button onClick={doImport} disabled={imp.busy || !imp.counts || !imp.counts.added} style={btn(imp.counts && imp.counts.added ? '#00b894' : '#b2bec3')}>
+                {imp.busy && imp.counts ? 'Working…' : `Import ${imp.counts ? imp.counts.added : 0}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
         <h1 style={{ margin: 0, color: '#2d3436' }}>📧 Newsletter emails</h1>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <label style={{ ...btn('#e17055'), cursor: 'pointer', display: 'inline-block' }}>
+            📥 Import old emails
+            <input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={(e) => { readFile(e.target.files[0]); e.target.value = ''; }} />
+          </label>
           <button onClick={load} style={btn('#3498db')}>🔄 Refresh</button>
           <button onClick={() => navigate('/admin')} style={btn('#636e72')}>⬅ Back to dashboard</button>
         </div>
       </div>
       <p style={{ marginTop: 0, color: '#636e72', fontSize: '14px' }}>
         Every real email we have, once each: students' <b>Personal email</b> (Manage Users → Edit), the free-trial form,
-        the quizzes on the website and PayPal payers. The LMS login emails are not here. Nothing on this page sends an email.
+        the quizzes on the website, PayPal payers and any old addresses you imported. The LMS login emails are not here. Nothing on this page sends an email.
       </p>
       <p style={{ marginTop: '-8px', color: '#636e72', fontSize: '14px' }}>
         <b>Copy all and Download give you the Subscribed ones only.</b> The website asks every family whether they want
