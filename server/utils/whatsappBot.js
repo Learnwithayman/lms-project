@@ -8,7 +8,11 @@ const { phoneLink } = require('./phoneLink'); // 📞 6 Dec: family numbers → 
 const MACRODROID_URL = 'https://trigger.macrodroid.com/a742c6db-981b-496a-a198-15aa0fcce4ea/send_msg';
 
 // ⏱️ Minimum gap between two phone triggers (milliseconds)
-const SEND_GAP_MS = 20000;
+// 📨 Item 43 (22 Dec, Ayman): 20 s was shorter than the phone's routine (about 17-20 s, then backup Send clicks, Back
+// and Home), so the next message sometimes arrived mid-paste and the first one stayed as an unsent draft. Now 30 s,
+// for EVERY message (urgent, secret, held, resumed, retried: no exceptions). A message 1 minute late is better than
+// a message that never arrives. Urgent messages still go to the FRONT of the line, but they wait the 30 s too.
+const SEND_GAP_MS = 30000;
 
 // 📨 Step 14: how old a "left waiting" message can be and still be resumed after a restart.
 // Older than this → reported to the admin instead of being sent out of context.
@@ -25,7 +29,9 @@ const ADMIN_GROUP_TARGET = process.env.ADMIN_WHATSAPP_NUMBER || 'https://chat.wh
 // 🚦 THE UNIVERSAL MESSAGE QUEUE SYSTEM
 const messageQueue = [];
 let isProcessing = false;
-let lastSendAt = 0; // ✨ NEW: remembers WHEN the phone was last triggered
+// 📨 Item 43: starts at "now", so the first message after a restart also waits 30 s (the old server may have just
+// triggered the phone a moment before it stopped)
+let lastSendAt = Date.now(); // ✨ NEW: remembers WHEN the phone was last triggered
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -180,13 +186,13 @@ const sendMessage = (remoteJid, text) => {
 };
 
 // 🚀 3 Dec: PUT SEVERAL MESSAGES IN THE QUEUE AND COME STRAIGHT BACK.
-// sendMessage() only resolves once the phone has ACTUALLY sent, and the queue keeps a 20-second
+// sendMessage() only resolves once the phone has ACTUALLY sent, and the queue keeps a 30-second (Item 43)
 // gap, so a controller that awaits three messages makes the person on the website wait about 40
 // seconds for its answer - and far longer if the queue is already busy with class reminders, in
 // which case the page gives up and tells a family their booking failed when it did not.
 // This saves the durable copy of EVERY message first, in the order given, then puts them all in
 // the queue and returns. Awaiting it costs a few database inserts, not a single phone send.
-// The phone still sends them one at a time, 20 seconds apart, and urgent messages still jump the
+// The phone still sends them one at a time, 30 seconds apart (Item 43), and urgent messages still jump the
 // queue, exactly as before. Nothing about the queue itself is changed.
 const queueMessages = async (list) => {
     for (const item of (list || [])) {
@@ -308,4 +314,6 @@ const client = {
     }
 };
 
-module.exports = { client, sendMessage, sendMessageHeld, cancelHeld, HOLD_MS, queueMessages, sendSecretMessage }; // ↩️ Step 31: held messages · 🚀 3 Dec: queueMessages · 🔐 Item 10: secret messages
+const _setLastSendAt = (ms) => { lastSendAt = ms; }; // tests only (📨 Item 43)
+
+module.exports = { client, sendMessage, sendMessageHeld, cancelHeld, HOLD_MS, queueMessages, sendSecretMessage, SEND_GAP_MS, _setLastSendAt }; // ↩️ Step 31: held messages · 🚀 3 Dec: queueMessages · 🔐 Item 10: secret messages
