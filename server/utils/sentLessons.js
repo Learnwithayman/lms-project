@@ -113,10 +113,13 @@ const lastChoice = async ({ studentId, groupId }) => {
 
 // 🛑 End Class: lessons = the request's [{ part, result, send: { on, level, lang } }]; session.lessons = what
 // lessonPath.saveFromEndClass saved (the lesson taught). Only CHECKED lessons are sent. Never throws.
+// 📚 Item 45 (23 Dec): → { count, titles, names } = what was REALLY saved (for the "new lesson is ready" message).
 const sendFromEndClass = async ({ session, lessons, teacher }) => {
   const wanted = (Array.isArray(lessons) ? lessons : []).filter((e) => e && e.send && e.send.on !== false && ['passed', 'repeat'].includes(e.result));
-  if (!session || !wanted.length) return 0;
+  if (!session || !wanted.length) return { count: 0, titles: [], names: [] };
   let count = 0;
+  const titles = [];
+  const names = [];
   let recipients = null;
   for (const e of wanted) {
     try {
@@ -153,12 +156,24 @@ const sendFromEndClass = async ({ session, lessons, teacher }) => {
         });
         await doc.save();
         count += 1;
+        const shown = lesson.title?.en || lesson.lessonId; // the message is in English
+        if (!titles.includes(shown)) titles.push(shown);
+        if (r.name && !names.includes(r.name)) names.push(r.name);
       }
     } catch (err) {
       console.error('📤 End class: could not send a lesson:', err.message);
     }
   }
-  return count;
+  return { count, titles, names };
+};
+
+// 📚 Item 45 (23 Dec, Ayman: "there is no message sent"): tells the student group that the lesson is in the account.
+// One message per class, with every lesson of that class. No "&" in it (the phone cuts a message there).
+const readyMessage = ({ who, titles }) => {
+  const many = titles.length > 1;
+  return `📚 *${many ? 'New lessons are ready!' : 'A new lesson is ready!'}*\n*Student:* ${who || 'Student'}\n`
+    + (many ? `*Lessons:*\n${titles.map((t) => `• ${t}`).join('\n')}` : `*Lesson:* ${titles[0]}`)
+    + `\n\n${many ? 'They are' : 'It is'} in the student's account now:\n📄 Lesson summary (can be printed)\n📝 Quiz\n✍️ Questions to think about\n🏠 Homework\n\n🔗 https://lms.learnwithayman.com`;
 };
 
 // 📌 The teacher's class card (in class): sent lessons of this student / group in the card's parts that still need
@@ -176,4 +191,4 @@ const cardWork = async ({ partKeys, student, group }) => {
   }));
 };
 
-module.exports = { toArabic, versionOf, buildPage, modelAnswers, markQuiz, levelsOf, lastChoice, groupMembers, sendFromEndClass, cardWork, discussOf };
+module.exports = { toArabic, versionOf, buildPage, modelAnswers, markQuiz, levelsOf, lastChoice, groupMembers, sendFromEndClass, readyMessage, cardWork, discussOf };

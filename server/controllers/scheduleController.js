@@ -196,6 +196,7 @@ const endClass = async (req, res) => {
     const TR = require('../utils/trialReport');
     const isTrial = TR.isTrialClass(calendarDescription, subjectToSearch);
     let savedNotes = notes;
+    let familyGroup = null; // 📚 Item 45: where Class Completed went (stays empty for a free trial)
     if (isTrial) {
       const trialInfo = require('../utils/trialReminder').parseTrial(calendarDescription) || {};
       const answers = TR.cleanAnswers(req.body.trial);
@@ -223,6 +224,7 @@ const endClass = async (req, res) => {
 
       if (targetPhone) {
         whatsappClient.sendMessage(targetPhone, messageText);
+        familyGroup = targetPhone;
       }
     }
     const finalDuration = calendarMinutes || (durationMinutes ? Number(durationMinutes) : 60);
@@ -279,7 +281,13 @@ const endClass = async (req, res) => {
       }
       // 📤 Item 19 C (17 Dec): "Send this lesson to the student" (after the class is saved: a failure never stops End Class)
       try {
-        await require('../utils/sentLessons').sendFromEndClass({ session, lessons: req.body.lessons, teacher });
+        const SL = require('../utils/sentLessons');
+        const ready = await SL.sendFromEndClass({ session, lessons: req.body.lessons, teacher });
+        // 📚 Item 45 (23 Dec): a lesson was really saved → one more message to the same group, after Class Completed
+        if (ready.count && familyGroup) {
+          const who = ready.names.length === 1 ? ready.names[0] : (studentName || finalStudentGroup);
+          whatsappClient.sendMessage(familyGroup, SL.readyMessage({ who, titles: ready.titles }));
+        }
       } catch (sendError) {
         console.error('📤 End class: could not send the lesson:', sendError.message);
       }
