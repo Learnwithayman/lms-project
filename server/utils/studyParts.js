@@ -78,6 +78,7 @@ const attachToCards = async (cards, viewer, isTeacher) => {
   const byKey = Object.fromEntries(parts.map((p) => [p.key, p]));
   const ordered = (keys) => parts.filter((p) => keys.includes(p.key));
   const studentCache = {};
+  let allStudents = null; // ⚡ Item 46: the student list, loaded once for all cards (not once per card)
   const groupCache = {};
   const teacherCache = {};
   const lessonCaches = {}; // 📖 Item 19 B3
@@ -93,7 +94,10 @@ const attachToCards = async (cards, viewer, isTeacher) => {
         partEntries = (group?.studyParts || []).map((k) => ({ part: k, teacher: null }));
       } else if (isTeacher) {
         const key = `${cls.studentGroupId}|${cls.studentGroupName}|${cls.title}`;
-        if (!(key in studentCache)) studentCache[key] = await findClassStudent({ studentGroupId: cls.studentGroupId, studentGroupName: cls.studentGroupName, title: cls.title });
+        if (!(key in studentCache)) {
+          if (!allStudents) allStudents = await User.find({ role: 'student' });
+          studentCache[key] = await findClassStudent({ studentGroupId: cls.studentGroupId, studentGroupName: cls.studentGroupName, title: cls.title, students: allStudents });
+        }
         student = studentCache[key];
         partEntries = student?.studyParts || [];
       } else {

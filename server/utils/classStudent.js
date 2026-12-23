@@ -14,8 +14,10 @@ const fullNameIn = (text, name) => {
   return full.length > 3 && (text || '').toLowerCase().includes(full);
 };
 
-const findClassStudent = async ({ studentGroupId, studentGroupName, title }) => {
-  const students = await User.find({ role: 'student' });
+// ⚡ Item 46 (23 Dec): `students` = the student list already loaded by the caller (the teacher schedule loads it ONCE
+// for all its cards; it used to be loaded again for every card, about 30 s). Without it, it is loaded here as before.
+const findClassStudent = async ({ studentGroupId, studentGroupName, title, students: preloaded }) => {
+  const students = preloaded || await User.find({ role: 'student' });
   const code = cleanCode(studentGroupId || '');
   const text = `${studentGroupName || ''} ${title || ''}`;
   const candidates = code.length > 5 ? students.filter((s) => codesMatch([code], userGroupCodes(s, 'studentGroupId'))) : [];
