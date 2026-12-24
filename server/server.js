@@ -84,6 +84,7 @@ app.use('/api/recitations', require('./routes/recitationRoutes')); // 🎙️ It
 app.use('/api/lessons', require('./routes/lessonRoutes')); // 📚 Item 19 B: the lesson library (slides + teacher guide)
 app.use('/api/reviews', require('./routes/reviewRoutes')); // 🔎 Item 47 step 1: the lesson reviewers (paid timer)
 require('./controllers/reviewController').startCloser(); // 🔎 ends a review session whose page was closed
+app.use('/api/fresh-start', require('./routes/freshStartRoutes')); // 🌱 Item 47 step 2: the hidden part (test student, children's names)
 app.use('/api/certificates', require('./routes/certificateRoutes')); // 🏅 Row 48: certificates of appreciation
 app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)
 

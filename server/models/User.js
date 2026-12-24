@@ -53,6 +53,8 @@ const userSchema = mongoose.Schema(
     trialsOpen: { type: Boolean, default: false },
     isReviewer: { type: Boolean, default: false }, // 🔎 Item 47 step 1: a teacher who reviews the lesson materials (paid timer)
     nameAr: { type: String, default: '', trim: true }, // 🏅 Row 48: the name in Arabic letters (certificates; remembered once typed)
+    // 🌱 Item 47 step 2: the children who share this one account (names only; login, payment, schedule and class matching never use them)
+    children: [{ name: { type: String, required: true, trim: true }, active: { type: Boolean, default: true } }],
     currency: { type: String, default: 'USD' }, 
     
     // The Adjustments Ledger for bonuses and deductions

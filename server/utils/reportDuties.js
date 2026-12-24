@@ -5,6 +5,7 @@
 
 const User = require('../models/User');
 const { calendar } = require('../controllers/scheduleController');
+const { readSafe } = require('./freshStart'); // 🌱 Item 47 step 2
 const { parseEventStudent, classBelongsToStudent, eventTeacherCodes, classBelongsToTeacher, nameInText } = require('./classMatch');
 
 const CALENDAR_ID = 'admin@learnwithayman.com';
@@ -107,6 +108,8 @@ const buildMonthDuties = async (key, opts = {}) => {
     opts.students || User.find({ role: 'student' })
   ]);
 
+  const { testStudents } = await readSafe();
+
   const duties = new Map();
   const unmatched = [];
   for (const ev of events) {
@@ -119,6 +122,7 @@ const buildMonthDuties = async (key, opts = {}) => {
     }
     for (const student of classStudents) {
       if (student.pause && student.pause.kind === 'full') continue; // paused students are skipped
+      if (testStudents.includes(String(student._id))) continue; // 🌱 the made-up test student has no plan / report duty
 
       const id = `${student._id}|${teacher._id}`;
       let d = duties.get(id);

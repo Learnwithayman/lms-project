@@ -6,6 +6,7 @@ const MakeupRequest = require('../models/MakeupRequest');
 const whatsappClient = require('../utils/whatsappBot');
 const { google } = require('googleapis');
 const { userGroupCodes, codesMatch, eventTeacherCodes, eventStudentCodes, cleanCode } = require('../utils/classMatch'); // 🔗 old group IDs + invite links
+const { realClassesOnly } = require('../utils/freshStart'); // 🌱 Item 47 step 2
 const { findClassStudent } = require('../utils/classStudent'); // 👪 22 Nov: named child when siblings share a link
 const { joinLinkFor } = require('../utils/zoomInfo'); // 🎥 7 Dec: the teacher's saved room when a class has no link
 const groupCtl = () => require('./groupController'); // 👥 Step 13: group courses (loaded when used: availability.js loads this file)
@@ -422,7 +423,8 @@ const getTeacherEarnings = async (req, res) => {
     const completedClasses = await ClassSession.find({
       teacher: req.user._id,
       status: 'completed',
-      startTime: { $gte: startOfMonth }
+      startTime: { $gte: startOfMonth },
+      ...(await realClassesOnly()) // 🌱 Item 47 step 2: the made-up test student is never paid
     });
 
     const totalMinutes = completedClasses.reduce((sum, cls) => sum + (cls.durationMinutes || 0), 0);
@@ -463,12 +465,14 @@ const getAdminPayrollReport = async (req, res) => {
     const endOfMonth = new Date(queryYear, queryMonth, 0, 23, 59, 59, 999);
 
     const teachers = await User.find({ role: { $regex: /teacher/i } });
+    const realOnly = await realClassesOnly(); // 🌱 Item 47 step 2: the made-up test student is never paid
 
     const payrollReport = await Promise.all(teachers.map(async (teacher) => {
       const completedClasses = await ClassSession.find({
         teacher: teacher._id,
         status: 'completed',
-        startTime: { $gte: startOfMonth,$lte: endOfMonth }
+        startTime: { $gte: startOfMonth,$lte: endOfMonth },
+        ...realOnly
       });
 
       const totalMinutes = completedClasses.reduce((sum, cls) => sum + (cls.durationMinutes || 0), 0);

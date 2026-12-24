@@ -736,6 +736,10 @@ function AdminDashboard() {
         <button onClick={() => navigate('/review')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#16a085', color: 'white', fontWeight: 'bold', border: 'none'}}>
           🔎 Review materials
         </button>
+        {/* 🌱 Item 47 step 2 (24 Dec): the hidden part of the new materials + homework system */}
+        <button onClick={() => navigate('/fresh-start')} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#27ae60', color: 'white', fontWeight: 'bold', border: 'none'}}>
+          🌱 Fresh start
+        </button>
         {/* 🛠️ STEP 11b: open the Manage window for ANY student (not only those with a class today) */}
         <button onClick={() => { setManageSearch(''); setManagePickerOpen(true); }} className="action-btn btn-grey" style={{width: 'auto', padding: '10px 20px', backgroundColor: '#0984e3', color: 'white', fontWeight: 'bold', border: 'none'}}>
           🛠️ Manage a student

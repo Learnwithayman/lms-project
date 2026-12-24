@@ -18,6 +18,7 @@ import Recite from './pages/Recite'; // 🎙️ Item 19 A: the Qur'an recitation
 import Lessons from './pages/Lessons'; // 📚 Item 19 B: the lesson library (slides + teacher guide)
 import MyLesson from './pages/MyLesson'; // 📤 Item 19 C: the student's lesson page
 import ReviewLessons from './pages/ReviewLessons'; // 🔎 Item 47 step 1: the lesson reviewers' page
+import FreshStart from './pages/FreshStart'; // 🌱 Item 47 step 2: test student, children's names, the launch
 import AdminNewsletter from './pages/AdminNewsletter'; // 📧 Item 38: every real email we have, for the newsletter
 import AdminCertificates from './pages/AdminCertificates'; // 🏅 Row 48: certificates of appreciation (post to Facebook + Instagram)
 import AdminReturning from './pages/AdminReturning'; // 🔙 Item 39: paused / away students and their return dates
@@ -51,6 +52,7 @@ function App() {
         <Route path="/lessons/:lessonId" element={<Lessons />} /> {/* 📚 Item 19 B */}
         <Route path="/my-lessons/:id" element={<MyLesson />} /> {/* 📤 Item 19 C */}
         <Route path="/review" element={<ReviewLessons />} /> {/* 🔎 Item 47 step 1 */}
+        <Route path="/fresh-start" element={<FreshStart />} /> {/* 🌱 Item 47 step 2 */}
         <Route path="/owner" element={<React.Suspense fallback={<div style={{ minHeight: '100vh', background: '#07090B' }} />}><OwnerApp /></React.Suspense>} /> {/* 💼 Item 10: Owner Dashboard */}
       </Routes>
     </Router>

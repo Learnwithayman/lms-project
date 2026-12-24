@@ -11,6 +11,7 @@ const PayrollHistory = require('../../models/PayrollHistory');
 const PayrollPayment = require('../../models/owner/PayrollPayment');
 const { centsFromNumber, divRound, sum } = require('./money');
 const { monthLabel, utcMonthRange } = require('./time');
+const { realClassesOnly } = require('../freshStart'); // 🌱 Item 47 step 2
 
 // Q3: the teacher account saved in Settings, else the teacher named "Ayman"
 const myTeacherId = async (settings) => {
@@ -22,7 +23,7 @@ const myTeacherId = async (settings) => {
 const liveOwed = async (month, teachers) => {
   const { start, end } = utcMonthRange(month);
   const rows = await ClassSession.aggregate([
-    { $match: { status: 'completed', startTime: { $gte: start, $lt: end } } },
+    { $match: { status: 'completed', startTime: { $gte: start, $lt: end }, ...(await realClassesOnly()) } }, // 🌱 without the made-up test student
     { $group: { _id: '$teacher', minutes: { $sum: { $ifNull: ['$durationMinutes', 0] } } } }
   ]);
   const minutesBy = new Map(rows.map((r) => [String(r._id), r.minutes || 0]));

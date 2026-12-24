@@ -2,6 +2,7 @@ const asyncHandler = require('express-async-handler');
 const User = require('../models/User');
 const { sendMessage } = require('../utils/whatsappBot');
 const { loginBlock } = require('../utils/studentLogin');
+const { readSafe } = require('../utils/freshStart'); // 🌱 Item 47 step 2
 
 // ==========================================
 // 📣 STEP 9: SEND UPDATES (Admin)
@@ -20,7 +21,8 @@ const groupOf = (u, field) => (u[field] || '').trim();
 // @route GET /api/admin/broadcast/recipients
 const getRecipients = asyncHandler(async (req, res) => {
   const teachers = await User.find({ role: 'teacher' });
-  const students = await User.find({ role: 'student' });
+  const { testStudents } = await readSafe();
+  const students = await User.find({ role: 'student', _id: { $nin: testStudents } }); // 🌱 without the made-up test student
   res.status(200).json({
     teachers: teachers.map((t) => ({ id: String(t._id), name: t.name, active: !!t.broadcastActive, hasGroup: !!groupOf(t, 'teacherGroupId') })),
     students: students.map((s) => ({

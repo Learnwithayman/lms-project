@@ -3,6 +3,7 @@ const User = require('../models/User');
 const ClassSession = require('../models/ClassSession');
 const PayrollHistory = require('../models/PayrollHistory');
 const whatsappClient = require('./whatsappBot');
+const { realClassesOnly } = require('./freshStart'); // 🌱 Item 47 step 2
 
 const runMonthlyPayroll = async () => {
     console.log('⏳ Running monthly payroll snapshot and WhatsApp notifications...');
@@ -26,6 +27,7 @@ const runMonthlyPayroll = async () => {
 
         const teachers = (await User.find({ role: { $regex: /teacher/i } })).filter((t) => !alreadyDoneIds.has(String(t._id)));
         let processedCount = 0;
+        const realOnly = await realClassesOnly(); // 🌱 Item 47 step 2: the made-up test student is never paid
 
         // 3. Do the math, save the record, and text the teacher
         // 🐛 FIX 22 Nov: each teacher is now handled in its own try/catch — one teacher's problem
@@ -35,7 +37,8 @@ const runMonthlyPayroll = async () => {
             const completedClasses = await ClassSession.find({
                 teacher: teacher._id,
                 status: 'completed',
-                startTime: { $gte: startOfLastMonth, $lte: endOfLastMonth }
+                startTime: { $gte: startOfLastMonth, $lte: endOfLastMonth },
+                ...realOnly
             });
 
             const totalMinutes = completedClasses.reduce((sum, cls) => sum + (cls.durationMinutes || 0), 0);
