@@ -51,6 +51,7 @@ const userSchema = mongoose.Schema(
     // male teacher, and only teachers ticked here are offered a trial (Ayman's own hours stay free).
     gender: { type: String, enum: ['', 'male', 'female'], default: '' },
     trialsOpen: { type: Boolean, default: false },
+    isReviewer: { type: Boolean, default: false }, // 🔎 Item 47 step 1: a teacher who reviews the lesson materials (paid timer)
     currency: { type: String, default: 'USD' }, 
     
     // The Adjustments Ledger for bonuses and deductions

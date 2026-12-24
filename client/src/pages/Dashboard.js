@@ -63,6 +63,7 @@ function Dashboard() {
   const [lessonResults, setLessonResults] = useState({}); // 📖 Item 19 B3: End Class → { part: { result, next, passed } }
   const [user, setUser] = useState({});
   const [earnings, setEarnings] = useState(null); 
+  const [isReviewer, setIsReviewer] = useState(false); // 🔎 Item 47 step 1: shows "Review materials"
   const [subSummary, setSubSummary] = useState(null);
   
   const [history, setHistory] = useState([]);
@@ -278,6 +279,7 @@ function Dashboard() {
 
     if (parsedUser?.role?.toLowerCase() === 'teacher') {
       fetchEarnings(token);
+      fetchReviewer(token); // 🔎 Item 47 step 1
       fetchReportStatuses(token);
       fetchLateProgress(token);
       fetchAwayStudents(token);
@@ -368,6 +370,16 @@ function Dashboard() {
       console.error("Error fetching class history:", error);
     } finally {
       setLoadingHistory(false);
+    }
+  };
+
+  // 🔎 Item 47 step 1: is this teacher a lesson reviewer?
+  const fetchReviewer = async (token) => {
+    try {
+      const res = await axios.get(`${API_URL}/api/reviews/access`, { headers: { Authorization: `Bearer ${token}` } });
+      setIsReviewer(res.data?.reviewer === true);
+    } catch (error) {
+      console.error('Failed to check the reviewer access:', error);
     }
   };
 
@@ -534,6 +546,8 @@ function Dashboard() {
   };
 
   const handleJoinClassClick = async (cls) => {
+    // 🔎 Item 47 step 1: joining a class ends an open review session (the same time is never paid twice)
+    if (isReviewer) axios.post(`${API_URL}/api/reviews/end`, {}, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }).catch((e) => console.error('Could not end the review session:', e));
     try {
       const token = localStorage.getItem('token');
       const config = { headers: { Authorization: `Bearer ${token}` } };
@@ -998,6 +1012,7 @@ function Dashboard() {
           {/* 📚 ITEM 19 B: the lesson library (slides + teacher guide) */}
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             <button onClick={() => navigate('/lessons')} style={{ backgroundColor: '#1A4D2E', color: 'white', padding: '10px 20px' }}>📚 Lessons</button>
+            {isReviewer && <button onClick={() => navigate('/review')} style={{ backgroundColor: '#16a085', color: 'white', padding: '10px 20px' }}>🔎 Review materials</button>} {/* 🔎 ITEM 47 step 1 */}
             <button onClick={handleLogout} className="logout-btn">Logout</button>
           </div>
         </div>

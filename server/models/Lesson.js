@@ -16,6 +16,16 @@ const lessonSchema = new mongoose.Schema({
   checkedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   checkedAt: { type: Date, default: null },
   contentHash: { type: String, default: '' }, // a reload with new content goes back to draft
+  // 🔎 Item 47 step 1: the reviewers' marks. They open nothing (status above does); a mark counts only for its own version.
+  reviews: [{
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    name: { type: String, default: '' },
+    result: { type: String, enum: ['ok', 'fix'] },
+    note: { type: String, default: '' },
+    contentHash: { type: String, default: '' },
+    at: { type: Date, default: Date.now },
+    _id: false
+  }],
   data: { type: mongoose.Schema.Types.Mixed, required: true } // the lesson file (SVG diagrams inside, pictures by name)
 }, { timestamps: true, minimize: false });
 

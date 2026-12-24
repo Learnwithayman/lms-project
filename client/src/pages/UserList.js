@@ -746,6 +746,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
       personalEmail: user.personalEmail || '', // 📧 Item 38: the family's real email (newsletter), not the login
       gender: user.gender || '', // 🎁 W2: female / male, and whether this teacher is offered for free trials
       trialsOpen: !!user.trialsOpen,
+      isReviewer: !!user.isReviewer, // 🔎 Item 47 step 1
       password: '', // 🔐 empty = keep the current password
       useSharedPassword: false,
       timezone: user.timezone || 'Africa/Cairo' // ✨ Added timezone to edit
@@ -1087,6 +1088,16 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                     <div style={{ fontSize: '12px', color: '#636e72', marginTop: '6px' }}>
                       A teacher is only offered when both are set: the gender, and this tick. Their confirmed hours
                       (My Schedule) are what the website shows, minus the classes already on the calendar.
+                    </div>
+                  </div>
+                  {/* 🔎 ITEM 47 step 1: the lesson reviewer (paid by the minute at the hourly rate above) */}
+                  <div style={{ backgroundColor: '#eaf7f4', border: '1px solid #bfe3da', borderRadius: '6px', padding: '10px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={!!editForm.isReviewer} onChange={(e) => setEditForm({...editForm, isReviewer: e.target.checked})} />
+                      🔎 Lesson reviewer
+                    </label>
+                    <div style={{ fontSize: '12px', color: '#636e72', marginTop: '6px' }}>
+                      Sees all lessons, drafts too, on the page "Review materials", only while the timer runs. The time is paid by itself at the hourly rate.
                     </div>
                   </div>
                   {/* 🆔 STEP 21: the teacher's Zoom room → Meeting ID + passcode in the student reminders */}
