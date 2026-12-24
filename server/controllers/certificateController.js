@@ -149,7 +149,7 @@ const issue = async (req, res) => {
     const family = student.studentGroupId || student.whatsappNumber || '';
     const s = SUBJECTS[subject];
     if (family) {
-      const msg = `🏅 *Certificate of Appreciation / شهادة شكر وتقدير*\n\nالسلام عليكم / Assalamu Alaikum,\n\nMashaAllah! ${cert.teacherName || 'The teacher'} has given *${cert.studentName}* a certificate of appreciation in *${s.en}* for ${achievementEn.replace(/[.\s]+$/, '')}. 🌟\n\nما شاء الله! ${f2(gender, 'حصل', 'حصلت')} *${studentNameAr}* على شهادة شكر وتقدير في *${s.ar}*: ${achievementAr.replace(/[.\s]+$/, '')}.\n\n🇬🇧 English: ${L.en}\n🇸🇦 العربية: ${L.ar}\n\n📄 To print (PDF): ${L.enPdf}\n📄 للطباعة: ${L.arPdf}\n\nThe certificates are also in the student account under "My certificates":\n🔗 ${LMS}\n\n*Learn With Ayman Team*`;
+      const msg = `🏅 *Certificate of Appreciation / شهادة شكر وتقدير*\n\nالسلام عليكم / Assalamu Alaikum,\n\nMashaAllah! ${cert.teacherName || 'The teacher'} has given *${cert.studentName}* a certificate of appreciation in *${s.en}* for ${achievementEn.replace(/[.\s]+$/, '')}. 🌟\n\nما شاء الله! ${f2(gender, 'حصل', 'حصلت')} *${studentNameAr}* على شهادة شكر وتقدير في *${s.ar}*: ${achievementAr.replace(/[.\s]+$/, '')}.\n\n🇺🇸 English: ${L.en}\n🇸🇦 العربية: ${L.ar}\n\n📄 To print (PDF): ${L.enPdf}\n📄 للطباعة: ${L.arPdf}\n\nThe certificates are also in the student account under "My certificates":\n🔗 ${LMS}\n\n*Learn With Ayman Team*`;
       const ok = await W.sendMessage(family, msg);
       if (ok) { cert.familySentAt = new Date(); await cert.save(); }
     }
