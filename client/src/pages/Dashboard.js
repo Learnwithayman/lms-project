@@ -7,6 +7,7 @@ import ScheduleEditor from '../components/ScheduleEditor'; // 🗓️ Step 19: e
 import { TodayParts, MyStudyParts } from '../components/StudyParts'; // 📘 Item 19 A0: study parts
 import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2: the family's recitation list
 import { TodayLessons, EndClassLessons, lessonPayload } from '../components/LessonPath'; // 📖 Item 19 B3: the lesson path
+import { IssueCertificateCard, MyCertificates } from '../components/Certificates'; // 🏅 Row 48: certificates of appreciation
 import { SentWork, MyLessons } from '../components/SentLessons'; // 📤 Item 19 C: lessons sent to students
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
@@ -1068,6 +1069,10 @@ function Dashboard() {
           )}
         </div>
       )}
+
+      {/* 🏅 ROW 48: certificates of appreciation (teachers issue; students see theirs) */}
+      {user?.role?.toLowerCase() === 'teacher' && <IssueCertificateCard />}
+      {user?.role?.toLowerCase() === 'student' && <MyCertificates />}
 
       {/* 🎓 Step 35: TRAINING VIDEOS (teachers, Arabic) */}
       {user?.role?.toLowerCase() === 'teacher' && (

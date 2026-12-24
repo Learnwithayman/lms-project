@@ -52,6 +52,7 @@ const userSchema = mongoose.Schema(
     gender: { type: String, enum: ['', 'male', 'female'], default: '' },
     trialsOpen: { type: Boolean, default: false },
     isReviewer: { type: Boolean, default: false }, // 🔎 Item 47 step 1: a teacher who reviews the lesson materials (paid timer)
+    nameAr: { type: String, default: '', trim: true }, // 🏅 Row 48: the name in Arabic letters (certificates; remembered once typed)
     currency: { type: String, default: 'USD' }, 
     
     // The Adjustments Ledger for bonuses and deductions

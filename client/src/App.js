@@ -19,6 +19,7 @@ import Lessons from './pages/Lessons'; // 📚 Item 19 B: the lesson library (sl
 import MyLesson from './pages/MyLesson'; // 📤 Item 19 C: the student's lesson page
 import ReviewLessons from './pages/ReviewLessons'; // 🔎 Item 47 step 1: the lesson reviewers' page
 import AdminNewsletter from './pages/AdminNewsletter'; // 📧 Item 38: every real email we have, for the newsletter
+import AdminCertificates from './pages/AdminCertificates'; // 🏅 Row 48: certificates of appreciation (post to Facebook + Instagram)
 import AdminReturning from './pages/AdminReturning'; // 🔙 Item 39: paused / away students and their return dates
 const OwnerApp = React.lazy(() => import('./owner/OwnerApp')); // 💼 Item 10: Owner Dashboard, downloaded only when /owner is opened
 
@@ -39,6 +40,7 @@ function App() {
         <Route path="/admin-groups" element={<AdminGroups />} /> {/* 👥 Step 13 */}
         <Route path="/enrollments" element={<AdminEnrollments />} /> {/* 📝 website form submissions */}
         <Route path="/newsletter" element={<AdminNewsletter />} /> {/* 📧 Item 38 */}
+        <Route path="/certificates" element={<AdminCertificates />} /> {/* 🏅 Row 48 */}
         <Route path="/returning" element={<AdminReturning />} /> {/* 🔙 Item 39 */}
         <Route path="/progress" element={<ProgressHistory />} /> {/* ✨ New Parent Hub Route */}
         <Route path="/choose-times" element={<ChooseTimes />} /> {/* 📅 Item 21 */}
