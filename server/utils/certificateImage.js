@@ -21,6 +21,7 @@ const loadFonts = () => {
   GlobalFonts.registerFromPath(F('CormorantGaramond-VF.ttf'), 'LWA Cormorant');
   GlobalFonts.registerFromPath(F('ArefRuqaa-Regular.ttf'), 'LWA Ruqaa');
   GlobalFonts.registerFromPath(F('Amiri-Regular.ttf'), 'LWA Amiri');
+  GlobalFonts.registerFromPath(F('Amiri-Bold.ttf'), 'LWA Amiri Bold');
   fontsReady = true;
 };
 
@@ -140,6 +141,11 @@ const drawCertificate = async (c, lang, { publicCopy = false } = {}) => {
     ctx.font = '40px "LWA Cormorant"';
     ctx.fillText(`Date: ${dateText(c.issuedAt, 'en')}`, 1110, 1440 + 30 + 60);
   }
+  // ✍️ Ayman's title under his signed name (the name itself is in the design; centred under it)
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'center';
+  if (lang === 'ar') { ctx.font = '34px "LWA Amiri Bold"'; ctx.fillText('المؤسس والمدير', 460, 1544); }
+  else { ctx.font = '600 34px "LWA Cormorant"'; ctx.fillText('Founder & Director', 458, 1542); }
   return canvas.encode('jpeg', 90);
 };
 
