@@ -80,7 +80,12 @@ describe('🏅 Certificates of appreciation', { skip: H.SKIP }, () => {
     assert.equal(fresh.gender, 'female');
     assert.equal((await require('../models/User').findById(sara._id)).nameAr, 'سارة أحمد');
     const fam = sent.find((m) => m.to === FAMILY);
-    assert.ok(fam && fam.text.includes(`/file/${c.token}/en.jpg`) && fam.text.includes(`/file/${c.token}/ar.jpg`));
+    assert.ok(fam && fam.text.includes(`/view/${c.token}`), 'the family gets the one certificate page link');
+    assert.equal((fam.text.match(/https?:\/\//g) || []).length, 1, '24 Dec: only ONE link in the family message');
+    const view = await run(C.page, { params: { token: c.token } });
+    assert.equal(view.status, 200);
+    assert.ok(String(view.data).includes(`/file/${c.token}/en.jpg`) && String(view.data).includes(`/file/${c.token}/ar.pdf`), 'the page has both pictures and the PDFs');
+    assert.equal((await run(C.page, { params: { token: 'a'.repeat(36) } })).status, 404);
     assert.ok(sent.some((m) => m.to === ADMIN && /New certificate/.test(m.text)));
   });
 

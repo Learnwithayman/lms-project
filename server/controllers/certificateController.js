@@ -41,7 +41,9 @@ const studentsOf = async (teacherId) => {
 
 const links = (c) => {
   const b = `${apiBase()}/api/certificates/file/${c.token}`;
-  return { en: `${b}/en.jpg`, ar: `${b}/ar.jpg`, enPdf: `${b}/en.pdf`, arPdf: `${b}/ar.pdf`, postEn: `${b}/post-en.jpg`, postAr: `${b}/post-ar.jpg` };
+  // 🔗 24 Dec (Ayman): `page` = ONE link for the family message (both certificates + the PDFs on one page). Many links
+  // in one message made the phone leave it as an unsent draft.
+  return { page: `${apiBase()}/api/certificates/view/${c.token}`, en: `${b}/en.jpg`, ar: `${b}/ar.jpg`, enPdf: `${b}/en.pdf`, arPdf: `${b}/ar.pdf`, postEn: `${b}/post-en.jpg`, postAr: `${b}/post-ar.jpg` };
 };
 
 const shape = (c, { admin = false } = {}) => ({
@@ -149,7 +151,7 @@ const issue = async (req, res) => {
     const family = student.studentGroupId || student.whatsappNumber || '';
     const s = SUBJECTS[subject];
     if (family) {
-      const msg = `🏅 *Certificate of Appreciation / شهادة شكر وتقدير*\n\nالسلام عليكم / Assalamu Alaikum,\n\nMashaAllah! ${cert.teacherName || 'The teacher'} has given *${cert.studentName}* a certificate of appreciation in *${s.en}* for ${achievementEn.replace(/[.\s]+$/, '')}. 🌟\n\nما شاء الله! ${f2(gender, 'حصل', 'حصلت')} *${studentNameAr}* على شهادة شكر وتقدير في *${s.ar}*: ${achievementAr.replace(/[.\s]+$/, '')}.\n\n🇺🇸 English: ${L.en}\n🇸🇦 العربية: ${L.ar}\n\n📄 To print (PDF): ${L.enPdf}\n📄 للطباعة: ${L.arPdf}\n\nThe certificates are also in the student account under "My certificates":\n🔗 ${LMS}\n\n*Learn With Ayman Team*`;
+      const msg = `🏅 *Certificate of Appreciation / شهادة شكر وتقدير*\n\nالسلام عليكم / Assalamu Alaikum,\n\nMashaAllah! ${cert.teacherName || 'The teacher'} has given *${cert.studentName}* a certificate of appreciation in *${s.en}* for ${achievementEn.replace(/[.\s]+$/, '')}. 🌟\n\nما شاء الله! ${f2(gender, 'حصل', 'حصلت')} *${studentNameAr}* على شهادة شكر وتقدير في *${s.ar}*: ${achievementAr.replace(/[.\s]+$/, '')}.\n\n🔗 See the certificate (English + Arabic, picture + PDF) / شاهد الشهادة:\n${L.page}\n\nThe certificates are also in the student account under "My certificates".\n\n*Learn With Ayman Team*`;
       const ok = await W.sendMessage(family, msg);
       if (ok) { cert.familySentAt = new Date(); await cert.save(); }
     }
@@ -261,6 +263,25 @@ const file = async (req, res) => {
   }
 };
 
+// 🔗 24 Dec: the ONE page the family link opens: both certificates, each with "Save the picture" and "Print (PDF)"
+const escHtml = (s) => String(s || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const page = async (req, res) => {
+  try {
+    const token = String(req.params.token || '');
+    if (!/^[a-f0-9]{36}$/.test(token)) return res.status(404).send('Not found');
+    const cert = await Certificate.findOne({ token }).lean();
+    if (!cert) return res.status(404).send('Not found');
+    const L = links(cert);
+    const box = (lang, title, img, pdf, save, print) => `<section dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><h2>${title}</h2><a href="${img}"><img src="${img}" alt="${title}"></a><div class="b"><a class="btn" href="${img}" download>🖼️ ${save}</a><a class="btn pdf" href="${pdf}">📄 ${print}</a></div></section>`;
+    res.set('Content-Type', 'text/html; charset=utf-8');
+    res.set('Cache-Control', 'no-store');
+    res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Certificate · ${escHtml(first(cert.studentName))} · Learn With Ayman</title><style>body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:#f4f1ea;color:#1f2d3d}header{background:#1A4D2E;color:#fff;text-align:center;padding:18px 12px}header h1{margin:0;font-size:20px}header p{margin:6px 0 0;font-size:15px}main{max-width:900px;margin:0 auto;padding:12px}section{background:#fff;border-radius:12px;padding:14px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.06)}h2{margin:0 0 10px;font-size:17px}img{width:100%;height:auto;border-radius:6px;display:block}.b{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.btn{flex:1;min-width:140px;text-align:center;text-decoration:none;background:#1A4D2E;color:#fff;padding:12px;border-radius:8px;font-weight:bold}.btn.pdf{background:#c9a227;color:#1f2d3d}footer{text-align:center;font-size:13px;color:#636e72;padding:10px 0 24px}</style></head><body><header><h1>🏅 Certificate of Appreciation</h1><h1 dir="rtl">شهادة شكر وتقدير</h1><p>${escHtml(cert.studentName)}${cert.studentNameAr ? ' · ' + escHtml(cert.studentNameAr) : ''}</p></header><main>${box('en', '🇺🇸 English', L.en, L.enPdf, 'Save the picture', 'Print (PDF)')}${box('ar', '🇸🇦 العربية', L.ar, L.arPdf, 'حفظ الصورة', 'للطباعة (PDF)')}</main><footer>Learn With Ayman</footer></body></html>`);
+  } catch (err) {
+    console.error('🏅 Certificate page error:', err.message);
+    res.status(500).send('Could not open the certificate.');
+  }
+};
+
 // 🔌 The Facebook + Instagram connection (admin): status, the Connect button's address, and Facebook's answer
 const metaStatus = async (req, res) => {
   try { res.json(await Meta.metaStatus()); } catch (err) { res.status(500).json({ message: 'Could not check the connection.' }); }
@@ -280,4 +301,4 @@ const metaCallback = async (req, res) => {
   }
 };
 
-module.exports = { metaStatus, metaConnect, metaCallback, myStudents, issue, mine, issued, postPublic, skip, file, defaultCaption, studentsOf };
+module.exports = { metaStatus, metaConnect, metaCallback, myStudents, issue, mine, issued, postPublic, skip, file, page, defaultCaption, studentsOf };

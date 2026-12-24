@@ -6,6 +6,7 @@ const { protect } = require('../middleware/authMiddleware');
 const { allowRoles } = require('../middleware/roleMiddleware');
 
 router.get('/file/:token/:file', C.file); // open: the WhatsApp links + Instagram (not guessable)
+router.get('/view/:token', C.page); // open: 24 Dec, the ONE link in the family message (both certificates + PDFs)
 router.get('/meta/callback', C.metaCallback); // open: Facebook sends the admin back here (signed state)
 router.get('/meta/status', protect, allowRoles('admin'), C.metaStatus);
 router.get('/meta/connect', protect, allowRoles('admin'), C.metaConnect);
