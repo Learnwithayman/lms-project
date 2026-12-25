@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { sizeText } from '../utils/photo';
 
 // 🌱 ITEM 47 step 2 (24 Dec 2026): FRESH START (/fresh-start), admin only: the hidden part of the new materials + homework
 // system. The launch (locked OFF until everything is built), the one made-up test student, and the names of the children
@@ -24,6 +25,7 @@ const splitNames = (name) => {
 export default function FreshStart() {
   const navigate = useNavigate();
   const [page, setPage] = useState(null);
+  const [files, setFiles] = useState(null); // 📎 step 3: { connected, files, bytes } or 'error'
   const [error, setError] = useState('');
   const [test, setTest] = useState(emptyTest);
   const [chosen, setChosen] = useState(''); // the shared account being filled in
@@ -36,6 +38,7 @@ export default function FreshStart() {
   useEffect(() => {
     if (!localStorage.getItem('token')) { navigate('/'); return; }
     load();
+    axios.get(`${API_URL}/api/files/status`, auth()).then((r) => setFiles(r.data)).catch(() => setFiles('error'));
   }, [navigate, load]);
 
   const act = async (fn) => {
@@ -121,6 +124,15 @@ export default function FreshStart() {
             <button disabled={busy} type="submit" style={btn('#00b894')}>Make the test student</button>
           </form>
         )}
+      </div>
+
+      {/* 📎 Step 3: files in Google Drive */}
+      <div style={box}>
+        <h2 style={title}>📎 Files (Google Drive)</h2>
+        <p style={{ margin: '0 0 6px' }}>{!files ? 'Checking...' : files === 'error' ? '⚠️ Could not check. Open the page again.' : files.connected ? '✅ Connected to "LMS files"' : '❌ Google Drive does not answer. Files cannot be saved now.'}</p>
+        {files?.bytes >= 0 && <p style={{ ...small, marginTop: 0 }}>{files.files} {files.files === 1 ? 'file' : 'files'}, {files.files ? sizeText(files.bytes) : '0 KB'} used by the LMS.</p>}
+        <button onClick={() => navigate('/file-test')} style={btn('#0984e3')}>Try a file</button>
+        <p style={{ ...small, margin: '10px 0 0' }}>On a phone: log in as the test student, then open {window.location.origin}/file-test</p>
       </div>
 
       {/* 👪 Children who share one account */}

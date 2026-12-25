@@ -85,6 +85,7 @@ app.use('/api/lessons', require('./routes/lessonRoutes')); // 📚 Item 19 B: th
 app.use('/api/reviews', require('./routes/reviewRoutes')); // 🔎 Item 47 step 1: the lesson reviewers (paid timer)
 require('./controllers/reviewController').startCloser(); // 🔎 ends a review session whose page was closed
 app.use('/api/fresh-start', require('./routes/freshStartRoutes')); // 🌱 Item 47 step 2: the hidden part (test student, children's names)
+app.use('/api/files', require('./routes/fileRoutes')); // 📎 Item 47 step 3: files in Google Drive (admin and test student only for now)
 app.use('/api/certificates', require('./routes/certificateRoutes')); // 🏅 Row 48: certificates of appreciation
 app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)
 
