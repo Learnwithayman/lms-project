@@ -12,6 +12,19 @@ const SentLesson = require('../models/SentLesson');
 const PAGE_LAYOUTS = ['verse', 'words', 'explain', 'cards', 'roots', 'recitation', 'diamonds', 'action', 'recap'];
 const QUIZ_TYPES = ['multiple_choice', 'true_false'];
 
+// 👪 Item 47 step 5 (26 Dec): the children of a shared account, only when the new system is on for it ([] = one student, as before)
+const kidsOf = async (user) => ((await require('./freshStart').isOnFor(user)) ? require('./homework').activeChildren(user) : []);
+// Whose quiz and answers: the row itself, or the child's own part of it (made when first needed)
+const slotOf = (row, child) => {
+  if (!child) return row;
+  let k = (row.kids || []).find((x) => String(x.child) === String(child));
+  if (!k) { row.kids.push({ child }); k = row.kids[row.kids.length - 1]; }
+  return k;
+};
+// The same, only to read
+const readSlot = (row, child) => (!child ? row : (row.kids || []).find((x) => String(x.child) === String(child)) || { tries: [], bestScore: null, answers: [], answeredAt: null, discussedAt: null, comment: '' });
+const quizDoneBy = (row, child) => !row.quizTotal || (readSlot(row, child).tries || []).length > 0;
+
 // The Arabic copy of a version laid over the English, in the same order (as on the slides), model answers included
 const toArabic = (V) => {
   if (!V || !V.ar) return V;
@@ -147,7 +160,7 @@ const sendFromEndClass = async ({ session, lessons, teacher }) => {
         const doc = old || new SentLesson({ student: r.id, lessonId: lesson.lessonId });
         if (old && old.level !== level) {
           // another level = other questions: the old tries and answers do not fit it
-          doc.tries = []; doc.bestScore = null; doc.answers = []; doc.answeredAt = null; doc.discussedAt = null; doc.discussedBy = null; doc.comment = '';
+          doc.tries = []; doc.bestScore = null; doc.answers = []; doc.answeredAt = null; doc.discussedAt = null; doc.discussedBy = null; doc.comment = ''; doc.kids = [];
         }
         Object.assign(doc, {
           studentName: r.name, group: session.group || null, session: session._id, teacher: teacher?._id || null, teacherName: teacher?.name || '',
@@ -176,19 +189,41 @@ const readyMessage = ({ who, titles }) => {
     + `\n\n${many ? 'They are' : 'It is'} in the student's account now:\n📄 Lesson summary (can be printed)\n📝 Quiz\n✍️ Questions to think about\n🏠 Homework\n\n🔗 https://lms.learnwithayman.com`;
 };
 
+// 👪 Step 5: the same for accounts shared by brothers and sisters (new system on): one line per CHILD, with the child's name
+const sharedWork = async (ids, partKeys) => {
+  const s = await require('./freshStart').readSafe();
+  const on = ids.filter((id) => s.launched || s.testStudents.includes(id));
+  if (!on.length) return { ids: [], list: [] };
+  const users = (await require('../models/User').find({ _id: { $in: on } }, 'name children').lean())
+    .map((u) => ({ id: String(u._id), kids: require('./homework').activeChildren(u) })).filter((u) => u.kids.length);
+  const rows = await SentLesson.find({ student: { $in: users.map((u) => u.id) }, part: { $in: partKeys } }, 'student studentName lessonId title tries quizTotal answeredAt discussedAt sentAt kids').sort({ sentAt: -1 }).limit(20).lean();
+  const list = rows.flatMap((r) => {
+    const base = { id: String(r._id), lessonId: r.lessonId, title: r.title?.en || r.lessonId };
+    const together = (r.tries || []).some((t) => t.at >= r.sentAt); // done by the account before each child had their own
+    const each = users.find((u) => u.id === String(r.student)).kids.map((c) => {
+      const k = readSlot(r, c.id);
+      return { ...base, child: c.id, studentName: c.name, quizDone: together || quizDoneBy(r, c.id), answersWaiting: !!k.answeredAt && !k.discussedAt };
+    });
+    const old = { ...base, studentName: r.studentName, quizDone: true, answersWaiting: !!r.answeredAt && !r.discussedAt };
+    return [...each, old].filter((w) => !w.quizDone || w.answersWaiting);
+  });
+  return { ids: users.map((u) => u.id), list };
+};
+
 // 📌 The teacher's class card (in class): sent lessons of this student / group in the card's parts that still need
 // something: the quiz not done, or answers waiting to be gone over. → [{ id, studentName, lessonId, title, quizDone, answersWaiting }]
 const cardWork = async ({ partKeys, student, group }) => {
   const ids = group ? groupMembers(group).map((m) => m.id) : student ? [String(student._id)] : [];
   if (!ids.length || !(partKeys || []).length) return [];
+  const shared = await sharedWork(ids, partKeys);
   const rows = await SentLesson.find({
-    student: { $in: ids }, part: { $in: partKeys },
+    student: { $in: ids.filter((id) => !shared.ids.includes(id)) }, part: { $in: partKeys },
     $or: [{ 'tries.0': { $exists: false }, quizTotal: { $gt: 0 } }, { answeredAt: { $ne: null }, discussedAt: null }]
   }, 'studentName lessonId title tries quizTotal answeredAt discussedAt sentAt').sort({ sentAt: -1 }).limit(20).lean();
-  return rows.map((r) => ({
+  return [...rows.map((r) => ({
     id: String(r._id), studentName: r.studentName, lessonId: r.lessonId, title: r.title?.en || r.lessonId,
     quizDone: (r.tries || []).length > 0 || !r.quizTotal, answersWaiting: !!r.answeredAt && !r.discussedAt
-  }));
+  })), ...shared.list];
 };
 
-module.exports = { toArabic, versionOf, buildPage, modelAnswers, markQuiz, levelsOf, lastChoice, groupMembers, sendFromEndClass, readyMessage, cardWork, discussOf };
+module.exports = { toArabic, versionOf, buildPage, modelAnswers, markQuiz, levelsOf, lastChoice, groupMembers, sendFromEndClass, readyMessage, cardWork, discussOf, kidsOf, slotOf, readSlot, quizDoneBy };

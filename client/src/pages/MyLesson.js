@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { mix, arT, quotes, toArDigits, wmTile, cn } from '../components/LessonViewer';
+import HandIn from '../components/HandIn'; // 📥 Item 47 step 5
 
 // 📤 ITEM 19 C (17 Dec 2026): the student's LESSON PAGE (/my-lessons/:id).
 // Drawn by the server from the lesson file (Ayman 16 Dec: a summary of one or two papers, not the slides):
@@ -171,7 +172,7 @@ const Section = ({ sec, page, T }) => {
 };
 
 // 📝 The quiz: one question per screen, then the server marks it (retakes allowed, the best mark counts)
-const Quiz = ({ id, page, work, setWork, T, ar }) => {
+const Quiz = ({ id, page, work, setWork, T, ar, child }) => {
   const Q = page.quiz || [];
   const [step, setStep] = useState(-1); // -1 = start, Q.length = send
   const [picked, setPicked] = useState([]);
@@ -187,7 +188,7 @@ const Quiz = ({ id, page, work, setWork, T, ar }) => {
   const send = async () => {
     setBusy(true);
     try {
-      const res = await axios.post(`${API_URL}/api/lessons/mine/${id}/quiz`, { answers: picked }, auth());
+      const res = await axios.post(`${API_URL}/api/lessons/mine/${id}/quiz`, { answers: picked, child }, auth());
       setResult(res.data);
       setWork({ ...work, quiz: { ...work.quiz, tries: res.data.tries, best: res.data.best, total: res.data.total } });
     } catch (err) { alert(errText(err)); }
@@ -254,6 +255,8 @@ const Footer = ({ L }) => (
 export default function MyLesson() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('child') || ''; // 👪 Item 47 step 5: which child of a shared account
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [answers, setAnswers] = useState([]);
@@ -262,10 +265,13 @@ export default function MyLesson() {
 
   useEffect(() => {
     if (!localStorage.getItem('token')) { navigate('/'); return; }
-    axios.get(`${API_URL}/api/lessons/mine/${encodeURIComponent(id)}`, auth())
-      .then((r) => { setData(r.data); setAnswers(r.data.work.answers || []); })
-      .catch((e) => setError(errText(e)));
-  }, [id, navigate]);
+    let alive = true;
+    setData(null); setSaved('');
+    axios.get(`${API_URL}/api/lessons/mine/${encodeURIComponent(id)}`, { ...auth(), params: asked ? { child: asked } : {} })
+      .then((r) => { if (alive) { setData(r.data); setAnswers(r.data.work?.answers || []); } })
+      .catch((e) => { if (alive) setError(errText(e)); });
+    return () => { alive = false; };
+  }, [id, asked, navigate]);
 
   if (error) {
     return (
@@ -277,8 +283,23 @@ export default function MyLesson() {
   }
   if (!data) return <div style={{ padding: '24px 16px' }}>Loading the lesson…</div>;
 
-  const { page, work } = data;
-  const setWork = (w) => setData({ ...data, work: w });
+  // 👪 Item 47 step 5: brothers and sisters in one account: the name first, because each child has their own quiz and answers
+  if (!data.page) {
+    return (
+      <div style={{ maxWidth: '560px', margin: '0 auto', padding: '40px 16px', textAlign: 'center' }}>
+        <h1 style={{ fontSize: '24px', color: '#1A4D2E' }}>{data.title?.en}</h1>
+        <p style={{ fontSize: '19px' }}>Who is reading? Tap your name.</p>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '26px' }}>
+          {data.children.map((c) => <button key={c.id} onClick={() => setParams({ child: c.id }, { replace: true })} style={{ background: '#1A4D2E', color: '#fff', border: 'none', borderRadius: '10px', padding: '16px 30px', fontSize: '19px', fontWeight: 'bold', cursor: 'pointer' }}>{c.name}</button>)}
+        </div>
+        <button onClick={() => navigate('/dashboard')} style={{ padding: '8px 16px' }}>← My dashboard</button>
+      </div>
+    );
+  }
+
+  const { page, work, child } = data;
+  const me = (data.children || []).length > 1 && data.children.find((c) => c.id === child);
+  const setWork = (w) => setData((old) => ({ ...old, work: w }));
   const ar = page.lang === 'ar';
   const T = (x) => cn(quotes(ar ? arT(x) : mix(x)), ar ? 'ar' : 'en');
   const d = (x) => (ar ? toArDigits(x) : x);
@@ -291,7 +312,7 @@ export default function MyLesson() {
   const saveAnswers = async () => {
     setSaving(true); setSaved('');
     try {
-      const res = await axios.put(`${API_URL}/api/lessons/mine/${id}/answers`, { answers }, auth());
+      const res = await axios.put(`${API_URL}/api/lessons/mine/${id}/answers`, { answers, child }, auth());
       setWork({ ...work, ...res.data.work });
       setSaved(L.sentOk);
     } catch (err) { setSaved(errText(err)); }
@@ -306,6 +327,7 @@ export default function MyLesson() {
       <div className="wmark" aria-hidden="true" style={{ backgroundImage: wmTile() }}><div className="wlogo" /></div>
       <div className="bar noprint">
         <button onClick={() => navigate('/dashboard')} style={{ background: '#dfe6e9', color: '#2d3436' }}>{L.back}</button>
+        {me && <button onClick={() => setParams({}, { replace: true })} style={{ background: '#fff', color: '#1A4D2E', border: '1px solid #1A4D2E' }}>👤 {me.name} · {ar ? 'تغيير' : 'change'}</button>}
         <button onClick={() => window.print()} style={{ background: '#1A4D2E', color: '#fff', marginInlineStart: 'auto' }}>{L.print}</button>
       </div>
       <table className="ptable"><tbody><tr><td>
@@ -359,7 +381,14 @@ export default function MyLesson() {
           </section>
         )}
 
-        <Quiz id={id} page={page} work={work} setWork={setWork} T={T} ar={ar} />
+        <Quiz id={id} page={page} work={work} setWork={setWork} T={T} ar={ar} child={child} />
+        {/* 📥 Item 47 step 5: hand in the homework of this lesson (only when the new system is on) */}
+        {data.homework && (
+          <section className="noprint">
+            <h2><span className="ic">📥</span>{ar ? 'سلّم الواجب' : 'Hand in your homework'}</h2>
+            <HandIn h={data.homework} onChange={(x) => setData((old) => ({ ...old, homework: x }))} open ar={ar} quizDone={!page.quiz.length || work.quiz.tries > 0} />
+          </section>
+        )}
       </article>
       </td></tr></tbody>
         <tfoot><tr><td><Footer L={L} /></td></tr></tfoot>

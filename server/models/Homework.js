@@ -24,7 +24,15 @@ const homeworkSchema = new mongoose.Schema({
   note: { type: String, default: '' },
   handIn: { type: String, enum: ['class', 'file', 'writing', 'lesson'], required: true },
   due: { type: String, default: '' }, // 'YYYY-MM-DD', '' = the next class
-  status: { type: String, enum: ['todo'], default: 'todo' } // steps 5 and 6 add the rest
+  status: { type: String, enum: ['todo', 'handedIn'], default: 'todo' }, // step 6 adds the rest
+  // 📥 Step 5 (26 Dec): what the student handed in. A photo is kept here the moment it is saved; it counts only after "Hand in"
+  handedAt: { type: Date, default: null },
+  practicedAt: { type: Date, default: null }, // "say it in class": "I practiced it" (not required)
+  work: {
+    text: { type: String, default: '' },
+    note: { type: String, default: '' }, // a few words to the teacher
+    files: [{ type: mongoose.Schema.Types.ObjectId, ref: 'StoredFile' }]
+  }
 }, { timestamps: true });
 
 homeworkSchema.index({ session: 1, item: 1, student: 1, child: 1 }, { unique: true });

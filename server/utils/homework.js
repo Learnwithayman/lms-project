@@ -8,6 +8,7 @@ const { surahInfo } = require('./surahs');
 
 const FIX_HOURS = 24; // the teacher can correct their own homework for a day
 const MAX_ITEMS = 3; // per subject (and child)
+const MAX_FILES = 5; // photos / PDFs of one handed-in homework
 const VERBS = { memorize: 'Memorize', revise: 'Revise', read: 'Read', copy: 'Copy', write: 'Write', answer: 'Answer', practice: 'Practice' };
 const VERSE_KINDS = ['memorize', 'revise', 'read'];
 const KINDS = { verses: VERSE_KINDS, arabic: ['read', 'copy', 'write'], topic: ['read', 'answer', 'practice'] };
@@ -28,6 +29,8 @@ const pointOf = (p) => {
   const ayah = Number(p?.ayah);
   return s && Number.isInteger(ayah) && ayah >= 1 && ayah <= s.ayahs ? { surah: s.number, ayah } : null;
 };
+// 📥 Step 5: the student has already sent something for this homework
+const hasWork = (h) => h.status === 'handedIn' || !!h.work?.files?.length || !!h.work?.text;
 const dayOf = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
 // "Memorize Al-Mulk 11-15" · "Copy page 14 (My book)" · the typed text
@@ -129,12 +132,18 @@ const saveForSession = async ({ session, teacher, body }) => {
     }
   }
 
-  const known = new Set((await Homework.find({ session: session._id }, 'item').lean()).map((h) => String(h.item)));
+  const saved = await Homework.find({ session: session._id }).lean();
+  const known = new Set(saved.map((h) => String(h.item)));
+  // 📥 Step 5: work that is handed in is never lost by a correction: its words can change, but it cannot be taken off
+  const worked = saved.filter(hasWork);
+  const lost = worked.find((h) => h.source === 'form' && !items.some((i) => i.item === String(h.item) && (!i.children.length || i.children.includes(String(h.child)))));
+  if (lost) throw say(`The student has already handed in "${whatText(lost)}", so it cannot be taken off. You can still correct it.`);
   const base = { group: session.group || null, teacher: teacher._id, teacherName: teacher.name || '' };
   const kept = [];
   const put = async (item, who, fields) => {
     const { from, to, ...rest } = fields;
     const key = { session: session._id, item, student: who.student, child: who.child };
+    if (worked.some((h) => String(h.item) === String(item) && String(h.student) === String(who.student) && String(h.child) === String(who.child))) delete rest.handIn; // it stays the way it was handed in
     const verses = from ? { $set: { ...base, ...rest, from, to } } : { $set: { ...base, ...rest }, $unset: { from: 1, to: 1 } };
     const doc = await Homework.findOneAndUpdate(key, verses, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true });
     kept.push(doc._id);
@@ -149,9 +158,11 @@ const saveForSession = async ({ session, teacher, body }) => {
     for (const who of recipients.filter((r) => String(r.student) === String(l.student))) {
       await put(l._id, who, { source: 'lesson', sentLesson: l._id, part: l.part, kind: 'lesson', text: l.title?.en || 'Lesson', handIn: 'lesson', book: '', page: '', note: '', due: '' });
     }
-    await Homework.deleteMany({ sentLesson: l._id, session: { $ne: session._id } }); // the same lesson, given again
+    // the same lesson, given again: the older one goes, unless it is handed in
+    const older = (await Homework.find({ sentLesson: l._id, session: { $ne: session._id } }, 'status work').lean()).filter((h) => !hasWork(h));
+    await Homework.deleteMany({ _id: { $in: older.map((h) => h._id) } });
   }
-  await Homework.deleteMany({ session: session._id, _id: { $nin: kept } });
+  await Homework.deleteMany({ session: session._id, _id: { $nin: [...kept, ...worked.map((h) => h._id)] } });
 
   // In words on the class too (for the class history)
   session.homework = [...new Set([...items.map((i) => whatText(i.fields)), ...lessons.map((l) => `Lesson: ${l.title?.en || ''}`)])].join('; ') || 'No homework today';
@@ -193,4 +204,4 @@ const cardInfo = async ({ student, group }, cache = {}) => {
   return { children: activeChildren(student), last: await lastOf(student._id) };
 };
 
-module.exports = { FIX_HOURS, formOf, whatText, activeChildren, isOnForSession, saveForSession, saveFromEndClass, lastOf, cardInfo };
+module.exports = { FIX_HOURS, MAX_FILES, formOf, whatText, activeChildren, isOnForSession, saveForSession, saveFromEndClass, lastOf, cardInfo };

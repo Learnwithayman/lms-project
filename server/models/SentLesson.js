@@ -30,7 +30,20 @@ const sentLessonSchema = new mongoose.Schema({
   answeredAt: { type: Date, default: null },
   discussedAt: { type: Date, default: null },
   discussedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-  comment: { type: String, default: '' }
+  comment: { type: String, default: '' },
+  // 👪 Item 47 step 5 (26 Dec): in an account shared by brothers and sisters each child has their own quiz and answers here
+  // (only when the new system is on for the account). The fields above stay the ones of a student with their own account.
+  kids: [{
+    child: { type: mongoose.Schema.Types.ObjectId, required: true }, // User.children
+    tries: [{ answers: [mongoose.Schema.Types.Mixed], score: Number, total: Number, at: { type: Date, default: Date.now }, _id: false }],
+    bestScore: { type: Number, default: null },
+    answers: [{ type: String }],
+    answeredAt: { type: Date, default: null },
+    discussedAt: { type: Date, default: null },
+    discussedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    comment: { type: String, default: '' },
+    _id: false
+  }]
 }, { timestamps: true });
 
 sentLessonSchema.index({ student: 1, lessonId: 1 }, { unique: true });

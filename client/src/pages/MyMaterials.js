@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import HandIn from '../components/HandIn'; // 📥 step 5
 
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the student's page MY MATERIALS (/my-materials): the homework to do, then one box per
 // subject. HomeworkBox is the small box at the top of the dashboard. Both show nothing to students the new system is not
@@ -15,18 +16,35 @@ const small = { fontSize: '13px', color: '#636e72' };
 const date = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const forWhen = (h) => (h.due ? `For ${new Date(`${h.due}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}` : 'For your next class');
 
-const Line = ({ h, label, navigate }) => (
+const Line = ({ h, label, navigate, onChange }) => (
   <div style={{ borderTop: '1px solid #f1f2f6', padding: '9px 0', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
     <div style={{ flex: '1 1 200px' }}>
       <div style={{ fontWeight: 'bold' }}>{h.lesson ? `Lesson: ${h.what}` : h.what}</div>
-      <div style={small}>{[label, forWhen(h), h.lesson ? 'Read it, take the quiz and do its homework' : HOW[h.handIn]].filter(Boolean).join(' · ')}</div>
+      <div style={small}>{[label, forWhen(h), h.lesson ? `Read it, do its homework, take the quiz, then tap "I finished the homework"` : HOW[h.handIn]].filter(Boolean).join(' · ')}</div>
       {h.note && <div style={{ fontSize: '14px', marginTop: '2px' }}>💬 {h.note}</div>}
     </div>
-    {h.lesson && <button onClick={() => navigate(`/my-lessons/${h.lesson}`)} style={btn('#1A4D2E')}>Open the lesson</button>}
+    {h.lesson
+      ? <span>{h.handedAt && <b style={{ color: '#1e8449', fontSize: '14px' }}>Handed in ✓ {date(h.handedAt)} </b>}<button onClick={() => navigate(`/my-lessons/${h.lesson}${h.child ? `?child=${h.child}` : ''}`)} style={btn('#1A4D2E')}>Open the lesson</button></span>
+      : <HandIn h={h} onChange={onChange} />}
   </div>
 );
 
+// To do on top, then "Handed in". ONE list, so a homework that moves keeps its open form (e.g. a photo is being replaced)
+const Lines = ({ todo, done, page, navigate, change }) => [
+  ...todo.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} onChange={change} />),
+  done.length > 0 && <div key="handed-in" style={{ margin: '14px 0 6px', fontWeight: 'bold', color: '#1e8449' }}>Handed in</div>,
+  ...done.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} onChange={change} />)
+];
+
 const load = () => axios.get(`${API_URL}/api/homework/mine`, auth()).then((r) => r.data);
+// 📥 Step 5: a homework changed (handed in, a photo added...): it goes to the right list, without loading the page again
+const put = (page, h) => {
+  const out = (list) => (list || []).filter((x) => x.id !== h.id);
+  const same = (list) => (list || []).map((x) => (x.id === h.id ? h : x));
+  const isDone = (page.done || []).some((x) => x.id === h.id);
+  if (h.handedAt) return isDone ? { ...page, done: same(page.done) } : { ...page, todo: out(page.todo), done: [h, ...(page.done || [])] };
+  return isDone ? { ...page, done: out(page.done), todo: [h, ...page.todo] } : { ...page, todo: same(page.todo) };
+};
 const partLabel = (page, h) => page.boxes.find((b) => b.key === h.part)?.label || '';
 
 // The top of the dashboard
@@ -39,6 +57,7 @@ export const HomeworkBox = () => {
     return () => { alive = false; };
   }, []);
   if (!page) return null;
+  const fresh = (page.done || []).filter((h) => Date.now() - new Date(h.handedAt) < 86400000); // handed in today: still shown here
   const groups = page.children.length ? page.children.map((c) => ({ ...c, todo: page.todo.filter((h) => !h.child || h.child === c.id) })) : [{ id: '', name: '', todo: page.todo }];
   return (
     <div style={{ ...box, border: '2px solid #0984e3' }}>
@@ -50,7 +69,7 @@ export const HomeworkBox = () => {
         <div key={g.id}>
           {g.name && <div style={{ fontWeight: 'bold', color: '#0984e3', marginTop: '6px' }}>{g.name}</div>}
           {!g.todo.length && <p style={{ ...small, margin: '4px 0' }}>No homework now.</p>}
-          {g.todo.slice(0, 4).map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} />)}
+          <Lines todo={g.todo.slice(0, 4)} done={fresh.filter((h) => !g.id || !h.child || h.child === g.id)} page={page} navigate={navigate} change={(x) => setPage((p) => put(p, x))} />
           {g.todo.length > 4 && <div style={small}>and {g.todo.length - 4} more in My materials</div>}
         </div>
       ))}
@@ -73,7 +92,10 @@ export default function MyMaterials() {
   const back = <button onClick={() => navigate('/dashboard')} style={btn('#dfe6e9', '#2d3436')}>← My dashboard</button>;
   if (error) return <div style={wrap}><p style={{ color: '#d63031', fontSize: '17px' }}>🔒 {error}</p>{back}</div>;
   if (!page) return <div style={wrap}>Loading...</div>;
-  const todo = page.todo.filter((h) => !page.children.length || !h.child || h.child === child);
+  const mineOnly = (h) => !page.children.length || !h.child || h.child === child;
+  const todo = page.todo.filter(mineOnly);
+  const done = (page.done || []).filter(mineOnly);
+  const change = (x) => setPage((p) => put(p, x));
 
   return (
     <div style={wrap}>
@@ -90,7 +112,7 @@ export default function MyMaterials() {
       <div style={{ ...box, border: '2px solid #0984e3' }}>
         <h2 style={{ margin: '0 0 6px', fontSize: '19px' }}>🏠 Homework to do</h2>
         {!todo.length && <p style={{ ...small, margin: 0 }}>No homework now.</p>}
-        {todo.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} />)}
+        <Lines todo={todo} done={done} page={page} navigate={navigate} change={change} />
       </div>
 
       {page.boxes.map((b) => {

@@ -35,11 +35,28 @@ const getLevels = asyncHandler(async (req, res) => {
   res.json({ lessonId: l.lessonId, ready: l.status === 'checked', levels: SL.levelsOf(l.data), last });
 });
 
-// GET /api/lessons/mine → { lessons: [summary] } (student, newest first)
+// GET /api/lessons/mine → { lessons: [summary] } (student, newest first; 👪 a shared account: + kids: [{ name, quiz, discussion }])
 const myLessons = asyncHandler(async (req, res) => {
   const rows = await SentLesson.find({ student: req.user._id }).sort({ sentAt: -1 }).limit(100).lean();
-  res.json({ lessons: rows.map(summary) });
+  const kids = await SL.kidsOf(req.user);
+  if (!kids.length) return res.json({ lessons: rows.map(summary) });
+  return res.json({ lessons: rows.map((s) => ({ ...summary(s), kids: kids.map((c) => { const k = childRow(s, c.id); return { name: c.name, quiz: summary(k).quiz, discussion: summary(k).discussion }; }) })) });
 });
+
+// 👪 Step 5: the row as this child sees it (their own quiz and answers on it)
+const childRow = (s, child) => {
+  if (!child) return s;
+  const k = SL.readSlot(s, child);
+  const row = s.toObject ? s.toObject() : s;
+  return { ...row, tries: k.tries, bestScore: k.bestScore, answers: k.answers, answeredAt: k.answeredAt, discussedAt: k.discussedAt, comment: k.comment };
+};
+// Which child is asking? → { kids, child } (child '' = one student; undefined = the name is not chosen yet)
+const whoIs = async (req, asked) => {
+  const kids = await SL.kidsOf(req.user);
+  if (!kids.length) return { kids, child: '' };
+  return { kids, child: kids.length === 1 ? kids[0].id : kids.find((c) => c.id === String(asked || ''))?.id };
+};
+const NAME_FIRST = 'Please choose your name first.';
 
 const loadMine = async (req) => {
   if (!validId(req.params.id)) return null;
@@ -64,8 +81,12 @@ const myLesson = asyncHandler(async (req, res) => {
   const l = await Lesson.findOne({ lessonId: s.lessonId }).lean();
   const page = l ? SL.buildPage(l.data, s.level, s.lang) : null;
   if (!page) return res.status(404).json({ message: 'This lesson is not available any more. Please ask your teacher.' });
+  const { kids, child } = await whoIs(req, req.query.child);
+  if (kids.length && !child) return res.json({ children: kids, title: s.title }); // 👪 "Who is it?" first
   if (!s.openedAt) { s.openedAt = new Date(); await s.save(); }
-  res.json({ work: workOf(s, l.data), page });
+  // 📥 Step 5: the homework of this lesson, to hand it in under the quiz (null = the new system is not on)
+  const homework = await require('./homeworkController').ofLesson(req.user, s, child);
+  return res.json({ work: workOf(childRow(s, child), l.data), page, ...(kids.length ? { children: kids, child } : {}), ...(homework ? { homework } : {}) });
 });
 
 // POST /api/lessons/mine/:id/quiz { answers } → { score, total, results, best, tries } (student; every try is kept)
@@ -77,26 +98,32 @@ const quizTry = asyncHandler(async (req, res) => {
   const m = SL.markQuiz(l.data, s.level, s.lang, req.body?.answers);
   if (!m.total) return res.status(400).json({ message: 'This lesson has no quiz.' });
   if (m.results.some((r) => r.picked === null)) return res.status(400).json({ message: 'Please answer every question first.' });
-  s.tries.push({ answers: m.results.map((r) => r.picked), score: m.score, total: m.total, at: new Date() });
-  s.bestScore = Math.max(s.bestScore == null ? 0 : s.bestScore, m.score);
+  const { child } = await whoIs(req, req.body?.child);
+  if (child === undefined) return res.status(400).json({ message: NAME_FIRST });
+  const mine = SL.slotOf(s, child);
+  mine.tries.push({ answers: m.results.map((r) => r.picked), score: m.score, total: m.total, at: new Date() });
+  mine.bestScore = Math.max(mine.bestScore == null ? 0 : mine.bestScore, m.score);
   s.quizTotal = m.total;
   await s.save();
-  res.json({ ...m, best: s.bestScore, tries: s.tries.length });
+  res.json({ ...m, best: mine.bestScore, tries: mine.tries.length });
 });
 
 // PUT /api/lessons/mine/:id/answers { answers: [text] } → { work } (student; can be changed until Discussed in class)
 const saveAnswers = asyncHandler(async (req, res) => {
   const s = await loadMine(req);
   if (!s) return res.status(404).json({ message: 'Lesson not found.' });
-  if (s.discussedAt) return res.status(400).json({ message: 'Your teacher has already gone over these answers with you.' });
+  const { child } = await whoIs(req, req.body?.child);
+  if (child === undefined) return res.status(400).json({ message: NAME_FIRST });
+  const mine = SL.slotOf(s, child);
+  if (mine.discussedAt) return res.status(400).json({ message: 'Your teacher has already gone over these answers with you.' });
   const l = await Lesson.findOne({ lessonId: s.lessonId }).lean();
   const n = l ? (SL.buildPage(l.data, s.level, s.lang)?.discuss || []).length : 0;
   const list = (Array.isArray(req.body?.answers) ? req.body.answers : []).slice(0, n).map((a) => String(a == null ? '' : a).slice(0, MAX_ANSWER));
   if (!list.some((a) => a.trim())) return res.status(400).json({ message: 'Please write at least one answer.' });
-  s.answers = list;
-  s.answeredAt = new Date();
+  mine.answers = list;
+  mine.answeredAt = new Date();
   await s.save();
-  res.json({ work: workOf(s, l?.data) });
+  res.json({ work: workOf(childRow(s, child), l?.data) });
 });
 
 // The teacher may see a sent lesson at the time of their class, and only for a student they teach
@@ -116,6 +143,14 @@ const teacherMayOpen = async (user, s, classId) => {
   return { ok: false, message: 'This is not one of your students.' };
 };
 
+// 👪 Step 5: the child of a shared account the teacher opened, from the class card → { row, name } (null = not found)
+const cardChild = async (s, child) => {
+  if (!child) return { row: s, name: s.studentName };
+  const u = await require('../models/User').findById(s.student, 'children').lean();
+  const c = (u?.children || []).find((x) => String(x._id) === String(child));
+  return c ? { row: childRow(s, String(c._id)), name: c.name } : null;
+};
+
 // GET /api/lessons/sent/:id?class=<calendar class id> → { work: { studentName, title, questions, answers, modelAnswers, … } }
 const sentOne = asyncHandler(async (req, res) => {
   if (!validId(req.params.id)) return res.status(404).json({ message: 'Not found.' });
@@ -123,10 +158,13 @@ const sentOne = asyncHandler(async (req, res) => {
   if (!s) return res.status(404).json({ message: 'Not found.' });
   const ok = await teacherMayOpen(req.user, s, typeof req.query.class === 'string' ? req.query.class : '');
   if (!ok.ok) return res.status(403).json({ message: ok.message, locked: true });
+  const who = await cardChild(s, typeof req.query.child === 'string' ? req.query.child : '');
+  if (!who) return res.status(404).json({ message: 'Not found.' });
+  const { row } = who;
   const l = await Lesson.findOne({ lessonId: s.lessonId }).lean();
   const page = l ? SL.buildPage(l.data, s.level, s.lang) : null;
-  res.json({ work: { ...summary(s), studentName: s.studentName, questions: page?.discuss || [], answers: s.answers || [],
-    modelAnswers: l ? SL.modelAnswers(l.data, s.level, s.lang) : [], answeredAt: s.answeredAt, discussedAt: s.discussedAt, comment: s.comment || '' } });
+  res.json({ work: { ...summary(row), studentName: who.name, questions: page?.discuss || [], answers: row.answers || [],
+    modelAnswers: l ? SL.modelAnswers(l.data, s.level, s.lang) : [], answeredAt: row.answeredAt, discussedAt: row.discussedAt, comment: row.comment || '' } });
 });
 
 // PUT /api/lessons/sent/:id/discussed { class, comment } → { ok } (the teacher, in class; the comment is optional)
@@ -136,10 +174,12 @@ const markDiscussed = asyncHandler(async (req, res) => {
   if (!s) return res.status(404).json({ message: 'Not found.' });
   const ok = await teacherMayOpen(req.user, s, typeof req.body?.class === 'string' ? req.body.class : '');
   if (!ok.ok) return res.status(403).json({ message: ok.message, locked: true });
-  if (!s.answeredAt) return res.status(400).json({ message: 'The student has not sent answers yet.' });
-  s.discussedAt = new Date();
-  s.discussedBy = req.user._id;
-  s.comment = String(req.body?.comment || '').slice(0, 1000).trim();
+  const child = typeof req.body?.child === 'string' ? req.body.child : '';
+  const mine = child ? (s.kids || []).find((k) => String(k.child) === child) : s;
+  if (!mine?.answeredAt) return res.status(400).json({ message: 'The student has not sent answers yet.' });
+  mine.discussedAt = new Date();
+  mine.discussedBy = req.user._id;
+  mine.comment = String(req.body?.comment || '').slice(0, 1000).trim();
   await s.save();
   res.json({ ok: true });
 });

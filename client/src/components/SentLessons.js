@@ -79,26 +79,28 @@ export const SentWork = ({ cls }) => {
   const [open, setOpen] = useState(null); // { id, work } | { id, error }
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const list = (cls?.sentWork || []).filter((w) => !done[w.id]);
+  const keyOf = (w) => `${w.id}-${w.child || ''}`; // 👪 Item 47 step 5: in a shared account, one line per child
+  const list = (cls?.sentWork || []).filter((w) => !done[keyOf(w)]);
   if (!list.length) return null;
   const quizLate = {};
   list.filter((w) => !w.quizDone).forEach((w) => { (quizLate[w.title] = quizLate[w.title] || []).push(w.studentName); });
   const waiting = list.filter((w) => w.answersWaiting);
   const show = async (w) => {
     setComment('');
-    setOpen({ id: w.id, loading: true });
+    const who = { id: w.id, child: w.child };
+    setOpen({ ...who, loading: true });
     try {
-      const res = await axios.get(`${API_URL}/api/lessons/sent/${w.id}`, { ...authConfig(), params: { class: cls.id || '' } });
-      setOpen({ id: w.id, work: res.data.work });
+      const res = await axios.get(`${API_URL}/api/lessons/sent/${w.id}`, { ...authConfig(), params: { class: cls.id || '', child: w.child } });
+      setOpen({ ...who, work: res.data.work });
     } catch (err) {
-      setOpen({ id: w.id, error: errText(err) });
+      setOpen({ ...who, error: errText(err) });
     }
   };
   const discussed = async () => {
     setBusy(true);
     try {
-      await axios.put(`${API_URL}/api/lessons/sent/${open.id}/discussed`, { class: cls.id || '', comment }, authConfig());
-      setDone((d) => ({ ...d, [open.id]: true }));
+      await axios.put(`${API_URL}/api/lessons/sent/${open.id}/discussed`, { class: cls.id || '', comment, child: open.child }, authConfig());
+      setDone((d) => ({ ...d, [keyOf(open)]: true }));
       setOpen(null);
     } catch (err) {
       alert(errText(err));
@@ -115,7 +117,7 @@ export const SentWork = ({ cls }) => {
         </div>
       ))}
       {waiting.map((w) => (
-        <div key={w.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '6px', color: '#16a085' }}>
+        <div key={keyOf(w)} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '6px', color: '#16a085' }}>
           💬 <strong>Answers to go over</strong> · {w.title} · {w.studentName}
           <button type="button" onClick={() => show(w)} style={btn('#16a085')}>Open</button>
         </div>
@@ -176,6 +178,7 @@ export const MyLessons = () => {
       <strong style={{ fontSize: '16px' }}>📚 My lessons</strong>
       <div style={{ fontSize: '13px', color: '#636e72', margin: '2px 0 10px' }}>Read the lesson, take the quiz, answer the discussion questions and do the homework.</div>
       {rows.map((r) => {
+        const kids = r.kids; // 👪 Item 47 step 5: a shared account: each child's own quiz and answers
         const quizLate = r.quiz.total && !r.quiz.tries;
         return (
           <div key={r.id} onClick={() => navigate(`/my-lessons/${r.id}`)} style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '9px 10px', borderTop: '1px solid #f1f2f6', cursor: 'pointer' }}>
@@ -184,8 +187,9 @@ export const MyLessons = () => {
               <div style={{ fontSize: '12px', color: '#636e72' }}>{r.levelLabel} · sent {new Date(r.sentAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}{r.teacherName ? ` by ${r.teacherName}` : ''}</div>
             </div>
             <div style={{ fontSize: '12px', textAlign: 'right' }}>
-              {quizText(r.quiz) && <div style={{ color: quizLate ? '#d35400' : '#00b894', fontWeight: 'bold' }}>{quizText(r.quiz)}</div>}
-              <div style={{ color: r.discussion === 'none' ? '#d35400' : '#636e72' }}>{discText[r.discussion]}</div>
+              {kids && kids.map((k) => <div key={k.name} style={{ color: k.quiz.total && !k.quiz.tries ? '#d35400' : '#00b894' }}><b>{k.name}</b>: {[quizText(k.quiz), discText[k.discussion]].filter(Boolean).join(' · ')}</div>)}
+              {(!kids || r.quiz.tries > 0) && quizText(r.quiz) && <div style={{ color: quizLate ? '#d35400' : '#00b894', fontWeight: 'bold' }}>{kids ? 'Together, before: ' : ''}{quizText(r.quiz)}</div>}
+              {!kids && <div style={{ color: r.discussion === 'none' ? '#d35400' : '#636e72' }}>{discText[r.discussion]}</div>}
             </div>
             <span style={{ ...btn('#1A4D2E'), padding: '6px 12px' }}>Open</span>
           </div>

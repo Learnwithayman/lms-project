@@ -30,15 +30,15 @@ const googleFailed = (res, err, message) => {
   refuse(res, 503, Store.isFull(err) ? 'The academy\'s Google Drive is full. Please tell the academy.' : message);
 };
 
-// GET /api/files → my files (the admin: the last 50 of everyone)
+// GET /api/files → my try files (the admin: the last 50 of everyone). Homework files are on their homework, not here
 const list = asyncHandler(async (req, res) => {
-  const mine = isAdmin(req.user) ? {} : { account: req.user._id };
+  const mine = isAdmin(req.user) ? {} : { account: req.user._id, purpose: 'test' };
   const files = await StoredFile.find({ ...mine, deletedAt: null }).sort({ createdAt: -1 }).limit(50).populate('account', 'name').lean();
   res.json({ isAdmin: isAdmin(req.user), files: files.map(forPage) });
 });
 
-// POST /api/files (the file itself is the body)
-const upload = asyncHandler(async (req, res) => {
+// The file in the body → Google Drive + our list. more = { purpose, homework, child, part } (step 5: the homework hand-in)
+const saveUpload = async (req, res, more = { purpose: 'test' }) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) refuse(res, 400, 'Choose a photo or a PDF.');
   const type = Store.realType(req.body);
   if (!type) refuse(res, 400, 'Only photos (JPG, PNG, WebP) and PDF files.');
@@ -55,12 +55,27 @@ const upload = asyncHandler(async (req, res) => {
   }
   let file;
   try {
-    file = await StoredFile.create({ _id, account: req.user._id, purpose: 'test', driveId, name, type, size: req.body.length });
+    file = await StoredFile.create({ ...more, _id, account: req.user._id, driveId, name, type, size: req.body.length });
   } catch (err) { // never a file in Drive that the LMS does not know
     await Store.bin(driveId).catch((e) => console.error(`📎 Files: ${driveId} is in Drive but not in the list:`, e.message));
     throw err;
   }
-  res.status(201).json({ file: forPage({ ...file.toObject(), account: req.user }) });
+  return { ...file.toObject(), account: req.user };
+};
+
+const binFile = async (res, file) => {
+  try {
+    await Store.bin(file.driveId);
+  } catch (err) {
+    googleFailed(res, err, 'Google Drive did not answer. The file is NOT deleted. Please try again.');
+  }
+  file.deletedAt = new Date();
+  await file.save();
+};
+
+// POST /api/files (the file itself is the body)
+const upload = asyncHandler(async (req, res) => {
+  res.status(201).json({ file: forPage(await saveUpload(req, res)) });
 });
 
 // GET /api/files/:id/open?t=... (no login: the link itself is the key, for a short time)
@@ -87,16 +102,10 @@ const open = asyncHandler(async (req, res) => {
 
 // DELETE /api/files/:id (its own account, or the admin) → the Drive bin
 const remove = asyncHandler(async (req, res) => {
-  const mine = isAdmin(req.user) ? {} : { account: req.user._id };
+  const mine = isAdmin(req.user) ? {} : { account: req.user._id, purpose: 'test' };
   const file = mongoose.Types.ObjectId.isValid(req.params.id) ? await StoredFile.findOne({ _id: req.params.id, ...mine, deletedAt: null }) : null;
   if (!file) refuse(res, 404, 'File not found.');
-  try {
-    await Store.bin(file.driveId);
-  } catch (err) {
-    googleFailed(res, err, 'Google Drive did not answer. The file is NOT deleted. Please try again.');
-  }
-  file.deletedAt = new Date();
-  await file.save();
+  await binFile(res, file);
   res.json({ deleted: true });
 });
 
@@ -107,4 +116,4 @@ const status = asyncHandler(async (req, res) => {
   res.json({ connected, files: total?.files || 0, bytes: total?.bytes || 0 });
 });
 
-module.exports = { MAX_MB, filesOnly, list, upload, open, remove, status };
+module.exports = { MAX_MB, saveUpload, binFile, forPage, filesOnly, list, upload, open, remove, status };

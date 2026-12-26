@@ -7,6 +7,7 @@ const storedFileSchema = new mongoose.Schema({
   child: { type: mongoose.Schema.Types.ObjectId, default: null }, // which child, in an account shared by brothers and sisters
   part: { type: String, default: '' }, // which subject (utils/studyParts.js)
   purpose: { type: String, enum: ['test', 'homework'], default: 'test' },
+  homework: { type: mongoose.Schema.Types.ObjectId, ref: 'Homework', default: null }, // step 5: handed in for this homework
   driveId: { type: String, required: true, unique: true },
   name: { type: String, required: true }, // made by the LMS, never the name on the phone
   type: { type: String, enum: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], required: true },
