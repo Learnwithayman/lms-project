@@ -25,6 +25,10 @@ export default function TeacherHours() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // 🔗 Row 51 (26 Dec): each teacher's "free spots" links (view only), "teacherId|minutes" → url
+  const [links, setLinks] = useState({});
+  const [copied, setCopied] = useState('');
+  const [linkBusy, setLinkBusy] = useState('');
 
   const load = async (w) => {
     setBusy(true);
@@ -39,7 +43,46 @@ export default function TeacherHours() {
     }
     setBusy(false);
   };
-  useEffect(() => { load(''); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(''); loadLinks(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 🔗 Row 51: the links already made, so a click can copy at once
+  const authHeader = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+  const loadLinks = async () => {
+    try {
+      const res = await axios.get(`${API_URL}/api/free-times/links`, authHeader());
+      const map = {};
+      (res.data.links || []).forEach((l) => { map[`${l.teacherId}|${l.minutes}`] = l.url; });
+      setLinks(map);
+    } catch (e) { /* the buttons make the link on the first click */ }
+  };
+  const copyText = async (text) => {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; }
+  };
+  const copyLink = async (t, minutes, renew) => {
+    const id = `${t.id}|${minutes}`;
+    const length = minutes === 60 ? '1-hour' : '30-minute';
+    if (renew && !window.confirm(`Make a NEW ${length} link for ${t.name}?\n\nThe old link stops working: families who have it will see "no longer in use".`)) return;
+    let url = renew ? '' : links[id];
+    if (!url) {
+      setLinkBusy(id);
+      try {
+        const res = await axios.post(`${API_URL}/api/free-times/links`, { teacherId: t.id, minutes, renew: Boolean(renew) }, authHeader());
+        url = res.data.url;
+        setLinks((m) => ({ ...m, [id]: url }));
+      } catch (e) {
+        setLinkBusy('');
+        alert(`❌ ${(e.response && e.response.data && e.response.data.message) || 'The link could not be made. Please try again.'}`);
+        return;
+      }
+      setLinkBusy('');
+    }
+    if (await copyText(url)) {
+      setCopied(id);
+      setTimeout(() => setCopied((c) => (c === id ? '' : c)), 2500);
+    } else {
+      window.prompt(`The ${length} spots link for ${t.name} (copy it):`, url);
+    }
+  };
 
   // the hour range shown: from the earliest free hour / class of the week to the latest (at least 8 AM to midnight)
   let lo = 8 * 60;
@@ -127,6 +170,35 @@ export default function TeacherHours() {
               ))}
             </div>
             {data.noHours.length > 0 && <div style={{ fontSize: '12px', color: '#636e72', marginTop: '8px' }}>No hours set and no classes this week: {data.noHours.join(', ')}</div>}
+          </div>
+
+          {/* 🔗 Row 51 (26 Dec): a link that shows a teacher's free spots (view only, never expires), to send to families */}
+          <div style={box}>
+            <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>🔗 Free spots links</div>
+            <div style={{ fontSize: '13px', color: '#636e72', marginBottom: '8px' }}>
+              A click copies the link: it shows that teacher's free times for the next 2 weeks, in the family's own time zone (with Cairo time).
+              View only: nothing is booked. The link never expires; <b>New link</b> stops the old one.
+            </div>
+            <div style={{ display: 'grid', gap: '6px' }}>
+              {data.teachers.map((t) => (
+                <div key={t.id} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '13px', fontWeight: 'bold', minWidth: '130px' }}>{t.name}</span>
+                  {[30, 60].map((m) => {
+                    const id = `${t.id}|${m}`;
+                    return (
+                      <React.Fragment key={m}>
+                        <button onClick={() => copyLink(t, m, false)} disabled={linkBusy === id} style={{ ...btn(copied === id ? '#00b894' : '#0984e3'), padding: '6px 10px', fontSize: '13px' }}>
+                          {copied === id ? '✅ Copied' : linkBusy === id ? '...' : `📋 ${m === 60 ? '1-hour' : '30-minute'} spots for ${t.name}`}
+                        </button>
+                        {links[id] && <a href={links[id]} target="_blank" rel="noopener noreferrer" style={{ fontSize: '12px', color: '#0984e3' }}>open</a>}
+                        {links[id] && <button onClick={() => copyLink(t, m, true)} disabled={linkBusy === id} title="Make a new link; the old one stops working" style={{ ...btn('transparent', '#636e72'), padding: '2px 6px', fontSize: '12px', textDecoration: 'underline' }}>New link</button>}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+            {!data.teachers.length && <div style={{ color: '#636e72', fontSize: '13px' }}>No teacher has hours set.</div>}
           </div>
 
           {data.days.map((day, i) => (

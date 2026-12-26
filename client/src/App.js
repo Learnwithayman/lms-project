@@ -14,6 +14,7 @@ import AdminEnrollments from './pages/AdminEnrollments'; // 📝 the website for
 import ChooseTimes from './pages/ChooseTimes'; // 📅 Item 21: "choose your weekly times" (the family's sign-in link)
 import TeacherHours from './pages/TeacherHours'; // 🗓️ Item 16: teacher hours week view
 import BookTrial from './pages/BookTrial'; // 🎁 Item 23: the parent's page of a free-trial link
+import FreeTimes from './pages/FreeTimes'; // 🔗 Row 51: a teacher's free spots (view only link)
 import Recite from './pages/Recite'; // 🎙️ Item 19 A: the Qur'an recitation counter
 import Lessons from './pages/Lessons'; // 📚 Item 19 B: the lesson library (slides + teacher guide)
 import MyLesson from './pages/MyLesson'; // 📤 Item 19 C: the student's lesson page
@@ -48,6 +49,7 @@ function App() {
         <Route path="/choose-times" element={<ChooseTimes />} /> {/* 📅 Item 21 */}
         <Route path="/teacher-hours" element={<TeacherHours />} /> {/* 🗓️ Item 16 */}
         <Route path="/book-trial" element={<BookTrial />} /> {/* 🎁 Item 23 */}
+        <Route path="/free-times" element={<FreeTimes />} /> {/* 🔗 Row 51 */}
         <Route path="/recite" element={<Recite />} /> {/* 🎙️ Item 19 A */}
         <Route path="/lessons" element={<Lessons />} /> {/* 📚 Item 19 B */}
         <Route path="/lessons/:lessonId" element={<Lessons />} /> {/* 📚 Item 19 B */}

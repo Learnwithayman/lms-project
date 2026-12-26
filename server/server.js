@@ -79,6 +79,7 @@ app.use('/api/student', require('./routes/studentRoutes'));
 app.use('/api/groups', require('./routes/groupRoutes')); // 👥 Step 13: group courses
 app.use('/api/schedule-links', require('./routes/scheduleLinkRoutes')); // 📅 Item 21: "choose your weekly times" links
 app.use('/api/trial-links', require('./routes/trialLinkRoutes')); // 🎁 Item 23: free trial links
+app.use('/api/free-times', require('./routes/freeTimesRoutes')); // 🔗 Row 51: a teacher's free spots link (view only)
 app.use('/api/study-parts', require('./routes/studyPartRoutes')); // 📘 Item 19 A0: study parts (Hadith, Tajweed...) of students and groups
 app.use('/api/recitations', require('./routes/recitationRoutes')); // 🎙️ Item 19 A: the Qur'an recitation counter
 app.use('/api/lessons', require('./routes/lessonRoutes')); // 📚 Item 19 B: the lesson library (slides + teacher guide)
