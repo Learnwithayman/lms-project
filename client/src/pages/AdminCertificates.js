@@ -80,6 +80,12 @@ const ConnectBox = ({ onChange }) => {
     } catch (e) { setMsg(errText(e)); setBusy(false); }
   };
   if (!st) return null;
+  // the server could not be reached (e.g. Render restarting): say so, not "not connected"
+  if (st.error) return (
+    <div style={{ background: '#f1f2f6', border: '1px solid #b2bec3', borderRadius: '10px', padding: '12px 15px', marginBottom: '14px' }}>
+      Could not check the Facebook + Instagram connection just now. Please refresh the page in a minute.
+    </div>
+  );
   const said = back.get('meta');
   return (
     <div style={{ background: st.connected ? '#e8f8f0' : '#fff8e6', border: `1px solid ${st.connected ? '#00b894' : '#fdcb6e'}`, borderRadius: '10px', padding: '12px 15px', marginBottom: '14px' }}>
