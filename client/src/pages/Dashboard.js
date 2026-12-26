@@ -124,6 +124,7 @@ function Dashboard() {
 
   const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
   const [planStudentIdentifier, setPlanStudentIdentifier] = useState('');
+  const [planClass, setPlanClass] = useState(null); // 📚 Item 20: the class card the plan form was opened from (for its Classroom link)
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
   const [planForm, setPlanForm] = useState({
     monthYear: new Date().toLocaleString('default', { month: 'long', year: 'numeric' }),
@@ -323,6 +324,7 @@ function Dashboard() {
   // Clicking a "Plan required" / "Report required" card opens the form on the right month and phase
   const openDutyCard = (cls, card) => {
     openAsReportRef.current = card.kind === 'report';
+    setPlanClass(cls); // 📚 Item 20
     setPlanStudentIdentifier(card.studentName || cls.studentGroupName || cls.title || cls.studentGroupId); // 27 Nov: the student the card names (a makeup class title is '🎒 Makeup: …')
     setPlanForm(prev => ({ ...prev, monthYear: monthTextOf(card.monthKey), isFinalized: card.kind === 'report' }));
     setIsPlanModalOpen(true);
@@ -916,9 +918,23 @@ function Dashboard() {
     );
   };
 
+  // 📚 Item 20 (26 Dec): the Classroom of the student in the plan form: the SAME link End Class opens (the group's
+  // Classroom, else the class's own link from the calendar). From the card the form was opened from, else from this
+  // student's classes on the dashboard. '' = none saved (the button then opens Google Classroom's main page).
+  const classroomOfClass = (c) => (c && (c.group?.classroomLink || c.classroomLink)) || '';
+  const planClassroomLink = (() => {
+    if (classroomOfClass(planClass)) return classroomOfClass(planClass);
+    const who = String(planStudentIdentifier || '').toLowerCase().trim();
+    if (!who) return '';
+    const hit = (classes || []).find((c) => classroomOfClass(c) && [c.studentGroupName, c.studyParts?.studentName, c.title, c.studentGroupId]
+      .some((v) => { const s = String(v || '').toLowerCase().trim(); return s && (s === who || s.includes(who) || who.includes(s)); }));
+    return hit ? classroomOfClass(hit) : '';
+  })();
+
   // 📋 26 Nov: "Open" on the red panel / missing list → that student's plan or report form, on the right month
   const openDutyFor = (studentName, kind, monthKey, monthLabel) => {
     openAsReportRef.current = kind === 'report';
+    setPlanClass(null); // 📚 Item 20: no card here; the Classroom link is looked up from this student's classes
     setPlanStudentIdentifier((studentName || '').trim());
     setPlanForm(prev => ({ ...prev, monthYear: monthKey ? monthTextOf(monthKey) : monthLabel, isFinalized: kind === 'report' }));
     setIsPlanModalOpen(true);
@@ -1537,6 +1553,7 @@ function Dashboard() {
                       <button 
                         onClick={() => {
                           openAsReportRef.current = false;
+                          setPlanClass(cls); // 📚 Item 20
                           setPlanStudentIdentifier(cls.studentGroupName || cls.title || cls.studentGroupId);
                           setIsPlanModalOpen(true);
                         }} 
@@ -1717,6 +1734,11 @@ function Dashboard() {
                 {isLoadingPlan ? 'Loading...' : '🔄 Refresh Plan'}
               </button>
             </div>
+            {/* 📚 Item 20 (26 Dec): check in Classroom where the student stopped (new tab: the form stays open) */}
+            <button type="button" onClick={() => window.open(planClassroomLink || 'https://classroom.google.com', '_blank', 'noopener,noreferrer')}
+              style={{ width: '100%', backgroundColor: '#fdcb6e', color: '#2d3436', border: 'none', padding: '10px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', marginBottom: '16px' }}>
+              📚 Open Google Classroom{planClassroomLink ? '' : ' (no link saved for this student)'}
+            </button>
             
             <form onSubmit={handleSavePlan} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
               
