@@ -294,6 +294,9 @@ const endClass = async (req, res) => {
       }
     }
 
+    // 🏠 Item 47 step 4 (25 Dec): the homework (null = the new system is not on for this student: nothing changes)
+    const homework = await require('../utils/homework').saveFromEndClass({ session, teacher, body: req.body.homework, isTrial });
+
     if (session && session.student) {
       const studentDoc = await User.findById(session.student._id || session.student);
       if (studentDoc && studentDoc.subscription && studentDoc.subscription.status === 'active') {
@@ -303,7 +306,7 @@ const endClass = async (req, res) => {
       }
     }
 
-    res.status(200).json({ message: 'Class ended successfully!', updatedClass: session });
+    res.status(200).json({ message: 'Class ended successfully!', updatedClass: session, ...homework });
   } catch (error) {
     console.error('🚨 Error ending class:', error);
     res.status(500).json({ message: 'Server error while ending class.' });

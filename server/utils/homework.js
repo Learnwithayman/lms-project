@@ -1,0 +1,196 @@
+// 🏠 Item 47 step 4 (25 Dec 2026): the homework given at End Class: checked, saved as fields, one copy per child / group member.
+// Only for students the new system is on for (utils/freshStart.js): for everyone else every function here does nothing.
+// End Class never fails because of homework: the class is ended first, then the page says "NOT saved" and offers "Save again".
+const mongoose = require('mongoose');
+const Homework = require('../models/Homework');
+const F = require('./freshStart');
+const { surahInfo } = require('./surahs');
+
+const FIX_HOURS = 24; // the teacher can correct their own homework for a day
+const MAX_ITEMS = 3; // per subject (and child)
+const VERBS = { memorize: 'Memorize', revise: 'Revise', read: 'Read', copy: 'Copy', write: 'Write', answer: 'Answer', practice: 'Practice' };
+const VERSE_KINDS = ['memorize', 'revise', 'read'];
+const KINDS = { verses: VERSE_KINDS, arabic: ['read', 'copy', 'write'], topic: ['read', 'answer', 'practice'] };
+
+// Which form a subject gets: verses (recitation), arabic, or page / topic (tajweed, meanings, Islamic Studies, General)
+const formOf = (part) => {
+  if (!part) return 'topic';
+  if (part.subject === 'arabic') return 'arabic';
+  return part.subject === 'quran' && !['quran_tajweed', 'quran_meanings'].includes(part.key) ? 'verses' : 'topic';
+};
+
+const say = (message) => Object.assign(new Error(message), { forPage: true });
+const text = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const isId = (v) => typeof v === 'string' && /^[a-f0-9]{24}$/i.test(v);
+const activeChildren = (u) => (u?.children || []).filter((c) => c.active !== false).map((c) => ({ id: String(c._id), name: c.name }));
+const pointOf = (p) => {
+  const s = surahInfo(Number(p?.surah));
+  const ayah = Number(p?.ayah);
+  return s && Number.isInteger(ayah) && ayah >= 1 && ayah <= s.ayahs ? { surah: s.number, ayah } : null;
+};
+const dayOf = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+
+// "Memorize Al-Mulk 11-15" · "Copy page 14 (My book)" · the typed text
+const whatText = (h) => {
+  if (h.kind === 'lesson' || h.kind === 'other') return h.text;
+  if (h.from?.surah && h.to?.surah) {
+    const a = surahInfo(h.from.surah).name;
+    return `${VERBS[h.kind]} ${h.from.surah === h.to.surah ? `${a} ${h.from.ayah}-${h.to.ayah}` : `${a} ${h.from.ayah} to ${surahInfo(h.to.surah).name} ${h.to.ayah}`}`;
+  }
+  const page = /^\d+(\s*-\s*\d+)?$/.test(h.page) ? `page ${h.page}` : h.page;
+  return `${VERBS[h.kind]} ${page}${h.book ? ` (${h.book})` : ''}`;
+};
+
+// One homework from the page → the fields to save (a clear reason when something is missing or wrong)
+const cleanItem = (raw, part, children) => {
+  const form = formOf(part);
+  const where = part ? part.label : 'General';
+  const kind = String(raw?.kind || '');
+  if (kind !== 'other' && !KINDS[form].includes(kind)) throw say(`Choose the homework for ${where}, or tap "No homework today".`);
+  const out = { part: part ? part.key : '', kind, from: undefined, to: undefined, book: '', page: '', text: '', note: text(raw.note, 500) };
+  if (kind === 'other') {
+    out.text = text(raw.text, 300);
+    if (!out.text) throw say(`Type the homework for ${where}.`);
+  } else if (form === 'verses') {
+    out.from = pointOf(raw.from);
+    out.to = pointOf(raw.to);
+    if (!out.from || !out.to || (out.from.surah === out.to.surah && out.to.ayah < out.from.ayah)) throw say(`Choose the surah and the verses for ${where} (from and to).`);
+  } else {
+    out.page = text(raw.page, 100);
+    out.book = text(raw.book, 80);
+    if (!out.page) throw say(`Type the page or ${form === 'arabic' ? 'lesson' : 'topic'} for ${where}.`);
+  }
+  if (!['class', 'file', 'writing'].includes(raw.handIn)) throw say(`Choose how to hand in the homework for ${where}.`);
+  out.handIn = raw.handIn;
+  out.due = '';
+  if (raw.due) {
+    const due = String(raw.due);
+    const at = new Date(`${due}T12:00:00Z`);
+    const real = !isNaN(at) && at.toISOString().slice(0, 10) === due;
+    if (!real || due < dayOf(Date.now() - 86400000) || due > dayOf(Date.now() + 366 * 86400000)) throw say(`Choose a coming date for the homework for ${where}.`);
+    out.due = due;
+  }
+  const wanted = Array.isArray(raw.children) ? raw.children.map(String) : [];
+  if (wanted.some((id) => !children.some((c) => c.id === id))) throw say('The names of the children have changed. Please open the page again.');
+  return { item: isId(raw.item) ? raw.item : null, children: wanted, fields: out };
+};
+
+// Who gets a copy: [{ student, child }]
+const recipientsOf = async (session) => {
+  const User = require('../models/User');
+  let ids = [];
+  if (session.group) {
+    const Group = require('../models/Group');
+    ids = require('./sentLessons').groupMembers(await Group.findById(session.group, 'members').lean()).map((m) => m.id);
+  } else if (session.student) ids = [session.student._id || session.student];
+  const users = await User.find({ _id: { $in: ids }, role: 'student' }, 'name children').lean();
+  return users.flatMap((u) => {
+    const kids = activeChildren(u);
+    return (kids.length ? kids.map((c) => c.id) : [null]).map((child) => ({ student: u._id, child }));
+  });
+};
+
+// Is the new system on for this class? (a group class: only after the launch)
+const isOnForSession = async (session, settings) => {
+  const s = settings || await F.readSafe();
+  if (session.group) return s.launched;
+  const id = session.student && String(session.student._id || session.student);
+  return !!id && (s.launched || s.testStudents.includes(id));
+};
+
+// Saves the whole homework of one class. Sent again (corrected, or "Save again") it REPLACES what was there, so nothing
+// is ever doubled. body = { items: [{ item?, part, children?, kind, ... }], none: [{ part, child? }] }
+const saveForSession = async ({ session, teacher, body }) => {
+  const SP = require('./studyParts');
+  const SentLesson = require('../models/SentLesson');
+  const byKey = Object.fromEntries((await SP.listParts()).map((p) => [p.key, p]));
+  const recipients = await recipientsOf(session);
+  if (!recipients.length) throw say('The student of this class was not found.');
+  const children = session.group ? [] : recipients.filter((r) => r.child).map((r) => ({ id: String(r.child) }));
+
+  const raw = Array.isArray(body?.items) ? body.items.slice(0, 200) : [];
+  const items = raw.map((x) => {
+    const key = String(x?.part || '');
+    if (key && !byKey[key]) throw say('This subject is no longer in the list. Please open the page again.');
+    return cleanItem(x, key ? byKey[key] : null, children);
+  });
+  const none = (Array.isArray(body?.none) ? body.none : []).map((n) => ({ part: String(n?.part || ''), child: n?.child ? String(n.child) : '' }));
+  const lessons = await SentLesson.find({ session: session._id }, 'student part title').lean();
+
+  // Every subject taught (and every child) needs a homework, a lesson, or "No homework today"
+  const taught = (session.studyParts || []).filter((k) => byKey[k]);
+  for (const key of taught.length ? taught : ['']) {
+    for (const child of children.length ? children.map((c) => c.id) : ['']) {
+      const mine = items.filter((i) => i.fields.part === key && (!i.children.length || i.children.includes(child)));
+      const label = key ? byKey[key].label : 'General';
+      if (mine.length > MAX_ITEMS) throw say(`Up to ${MAX_ITEMS} homeworks for ${label}.`);
+      const free = none.some((n) => n.part === key && (!n.child || n.child === child)) || lessons.some((l) => l.part === key);
+      if (!mine.length && !free) throw say(`Choose the homework for ${label}, or tap "No homework today".`);
+    }
+  }
+
+  const known = new Set((await Homework.find({ session: session._id }, 'item').lean()).map((h) => String(h.item)));
+  const base = { group: session.group || null, teacher: teacher._id, teacherName: teacher.name || '' };
+  const kept = [];
+  const put = async (item, who, fields) => {
+    const { from, to, ...rest } = fields;
+    const key = { session: session._id, item, student: who.student, child: who.child };
+    const verses = from ? { $set: { ...base, ...rest, from, to } } : { $set: { ...base, ...rest }, $unset: { from: 1, to: 1 } };
+    const doc = await Homework.findOneAndUpdate(key, verses, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true });
+    kept.push(doc._id);
+  };
+  for (const i of items) {
+    const item = i.item && known.has(i.item) ? i.item : new mongoose.Types.ObjectId();
+    for (const who of recipients) {
+      if (!i.children.length || i.children.includes(String(who.child))) await put(item, who, { ...i.fields, source: 'form' });
+    }
+  }
+  for (const l of lessons) {
+    for (const who of recipients.filter((r) => String(r.student) === String(l.student))) {
+      await put(l._id, who, { source: 'lesson', sentLesson: l._id, part: l.part, kind: 'lesson', text: l.title?.en || 'Lesson', handIn: 'lesson', book: '', page: '', note: '', due: '' });
+    }
+    await Homework.deleteMany({ sentLesson: l._id, session: { $ne: session._id } }); // the same lesson, given again
+  }
+  await Homework.deleteMany({ session: session._id, _id: { $nin: kept } });
+
+  // In words on the class too (for the class history)
+  session.homework = [...new Set([...items.map((i) => whatText(i.fields)), ...lessons.map((l) => `Lesson: ${l.title?.en || ''}`)])].join('; ') || 'No homework today';
+  await session.save();
+};
+
+// 🛑 End Class → null (not on: nothing changes), { homeworkSaved: true } or { homeworkSaved: false, homeworkMessage }
+const saveFromEndClass = async ({ session, teacher, body, isTrial }) => {
+  if (isTrial || !session) return null;
+  let on = false;
+  try {
+    on = await isOnForSession(session);
+    if (!on) return null;
+    await saveForSession({ session, teacher, body });
+    return { homeworkSaved: true };
+  } catch (err) {
+    if (!err.forPage) console.error('🏠 End class: could not save the homework:', err);
+    return on ? { homeworkSaved: false, homeworkMessage: err.forPage ? err.message : 'Please try again.' } : null;
+  }
+};
+
+// The last homework of each kind, per subject: the form starts from it
+const lastOf = async (studentId) => {
+  const rows = await Homework.find({ student: studentId, source: 'form', kind: { $ne: 'other' } }, 'part kind from to book page handIn').sort({ createdAt: -1 }).limit(60).lean();
+  const out = {};
+  rows.forEach((h) => {
+    const p = out[h.part] || (out[h.part] = { kind: h.kind, kinds: {} });
+    if (!p.kinds[h.kind]) p.kinds[h.kind] = { from: h.from, to: h.to, book: h.book, page: h.page, handIn: h.handIn };
+  });
+  return out;
+};
+
+// 📘 The teacher's class card: null = the old homework box stays
+const cardInfo = async ({ student, group }, cache = {}) => {
+  if (!student && !group) return null;
+  cache.settings = cache.settings || await F.readSafe();
+  if (group) return cache.settings.launched ? { children: [], last: {} } : null;
+  if (!(await isOnForSession({ student }, cache.settings))) return null;
+  return { children: activeChildren(student), last: await lastOf(student._id) };
+};
+
+module.exports = { FIX_HOURS, formOf, whatText, activeChildren, isOnForSession, saveForSession, saveFromEndClass, lastOf, cardInfo };

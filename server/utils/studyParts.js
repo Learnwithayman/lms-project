@@ -82,6 +82,7 @@ const attachToCards = async (cards, viewer, isTeacher) => {
   const groupCache = {};
   const teacherCache = {};
   const lessonCaches = {}; // 📖 Item 19 B3
+  const homeworkCache = {}; // 🏠 Item 47 step 4
 
   for (const cls of cards) {
     try {
@@ -103,6 +104,15 @@ const attachToCards = async (cards, viewer, isTeacher) => {
       } else {
         student = viewer;
         partEntries = viewer.studyParts || [];
+      }
+      // 🏠 Item 47 step 4: the homework form (only for students the new system is on for; nothing is added for the others)
+      if (isTeacher && (group || student)) {
+        try {
+          const homework = await require('./homework').cardInfo({ student, group }, homeworkCache);
+          if (homework) cls.homework = homework;
+        } catch (homeworkErr) {
+          console.error('🏠 Homework: could not prepare a card:', homeworkErr.message);
+        }
       }
       if (!partEntries.length) continue;
 

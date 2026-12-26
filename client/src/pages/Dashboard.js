@@ -9,6 +9,8 @@ import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2: t
 import { TodayLessons, EndClassLessons, lessonPayload } from '../components/LessonPath'; // 📖 Item 19 B3: the lesson path
 import { IssueCertificateCard, MyCertificates } from '../components/Certificates'; // 🏅 Row 48: certificates of appreciation
 import { SentWork, MyLessons } from '../components/SentLessons'; // 📤 Item 19 C: lessons sent to students
+import { HomeworkForm, RecentHomework, homeworkParts, homeworkProblem, homeworkPayload } from '../components/HomeworkForm'; // 🏠 Item 47 step 4
+import { HomeworkBox } from './MyMaterials'; // 🏠 Item 47 step 4
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
@@ -96,6 +98,8 @@ function Dashboard() {
   const emptyTrial = { level: '', canDo: '', strengths: '', workOn: '', syllabus: '', roadmap: '', howClasses: '', perWeek: '', minutes: '', extra: '' };
   const [trialAns, setTrialAns] = useState(emptyTrial);
   const [classroomChecked, setClassroomChecked] = useState(false);
+  const [homework, setHomework] = useState({}); // 🏠 Item 47 step 4: the homework form in End Class
+  const [unsavedHomework, setUnsavedHomework] = useState(null); // 🏠 the class ended but its homework was not saved
   const [planOthers, setPlanOthers] = useState({}); // 🧩 Step 28: other teachers' parts per subject (read-only)
   const [alsoStudies, setAlsoStudies] = useState({}); // 🧩 Step 28b: subjects studied with ANOTHER teacher (count for the max score only)
   const [groupPresence, setGroupPresence] = useState({}); // 👥 Step 13: group class → studentId: true/false (present)
@@ -565,6 +569,14 @@ function Dashboard() {
     }
   };
 
+  // 🏠 Item 47 step 4: what the homework form needs (null = the new system is not on for this student: the old box and tick)
+  const homeworkArgs = (cls) => {
+    if (!cls?.homework || /^\s*🎁\s*Free trial/i.test(cls.title || '')) return null;
+    const today = todayParts[currentClassId] || cls.studyParts?.guess || [];
+    const sent = lessonPayload(cls, today, lessonPick[currentClassId], lessonResults, groupPresence).filter((l) => l.send?.on).map((l) => l.part);
+    return { info: cls.homework, parts: homeworkParts(cls.studyParts?.options, today), lessonParts: sent, value: homework };
+  };
+
   const handleEndClass = async () => {
     // 🎁 Item 22: a free trial needs the trial questions answered (the last one is optional)
     const trialClass = classes.find(c => (c.id === currentClassId || c._id === currentClassId));
@@ -574,7 +586,10 @@ function Dashboard() {
         .filter(([k]) => !String(trialAns[k] || '').trim()).map(([, label]) => label);
       if (missing.length) return alert(`Please answer the trial questions first:\n• ${missing.join('\n• ')}`);
     }
-    if (!classroomChecked) return alert("Please upload the homework and check the confirmation box first!");
+    const hw = homeworkArgs(trialClass); // 🏠 Item 47 step 4
+    const hwMissing = hw && homeworkProblem(hw);
+    if (hwMissing) return alert(hwMissing);
+    if (!hw && !classroomChecked) return alert("Please upload the homework and check the confirmation box first!");
     setIsSubmitting(true);
 
     try {
@@ -591,7 +606,7 @@ function Dashboard() {
         dynamicDuration = targetClass.durationMinutes; 
       }
 
-      await axios.put(`${API_URL}/api/schedule/end`, {
+      const ended = await axios.put(`${API_URL}/api/schedule/end`, {
         classId: currentClassId,
         notes: notes,
         classroomLink: targetClass?.classroomLink, 
@@ -605,8 +620,12 @@ function Dashboard() {
         recordingLink: targetClass?.group ? recordingLink.trim() : undefined,
         trial: isTrialEnd ? trialAns : undefined, // 🎁 Item 22
         studyParts: targetClass?.studyParts?.options?.length ? (todayParts[currentClassId] || targetClass.studyParts.guess || []) : undefined, // 📘 Item 19 A0
-        lessons: targetClass?.lessons?.length ? lessonPayload(targetClass, todayParts[currentClassId] || targetClass.studyParts?.guess || [], lessonPick[currentClassId], lessonResults, groupPresence) : undefined // 📖 Item 19 B3
+        lessons: targetClass?.lessons?.length ? lessonPayload(targetClass, todayParts[currentClassId] || targetClass.studyParts?.guess || [], lessonPick[currentClassId], lessonResults, groupPresence) : undefined, // 📖 Item 19 B3
+        homework: hw ? homeworkPayload(hw) : undefined // 🏠 Item 47 step 4
       }, config);
+      const notSaved = hw && ended.data?.homeworkSaved === false;
+      setUnsavedHomework(notSaved ? { sessionId: ended.data.updatedClass?._id, value: homework, text: ended.data.homeworkMessage || '' } : null);
+      setHomework({});
 
       setIsModalOpen(false);
       setNotes('');
@@ -620,7 +639,7 @@ function Dashboard() {
       fetchClasses(token);
       fetchEarnings(token);
       fetchHistory(token); 
-      alert('✅ Class ended successfully and hours logged!');
+      alert(notSaved ? '✅ Class ended and hours logged.\n\n⚠️ But the homework was NOT saved. It opens again now: please press "Save the homework".' : '✅ Class ended successfully and hours logged!');
     } catch (error) {
       console.error('Error ending class:', error);
       alert('Failed to end class.');
@@ -1085,6 +1104,10 @@ function Dashboard() {
           )}
         </div>
       )}
+
+      {/* 🏠 ITEM 47 step 4: homework to do (student) / homework of the last classes (teacher); nothing until the new system is on */}
+      {user?.role?.toLowerCase() === 'student' && <HomeworkBox />}
+      {user?.role?.toLowerCase() === 'teacher' && <RecentHomework refresh={history} unsaved={unsavedHomework} onSaved={(id) => { if (unsavedHomework?.sessionId === id) setUnsavedHomework(null); fetchClasses(localStorage.getItem('token')); }} />}
 
       {/* 🏅 ROW 48: certificates of appreciation (teachers issue; students see theirs) */}
       {user?.role?.toLowerCase() === 'teacher' && <IssueCertificateCard />}
@@ -1606,7 +1629,7 @@ function Dashboard() {
                           window.open(`/recite?${p.toString()}`, '_blank');
                         }} style={{ backgroundColor: '#00b894', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🎙️ Recitation counter</button>
                       )}
-                      <button onClick={() => { setCurrentClassId(classIdentifier); setGroupPresence({}); setRecordingLink(''); setLessonResults({}); setIsModalOpen(true); }} style={{ backgroundColor: '#d63031', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🛑 End Class</button>
+                      <button onClick={() => { setCurrentClassId(classIdentifier); setGroupPresence({}); setRecordingLink(''); setLessonResults({}); setHomework({}); setIsModalOpen(true); }} style={{ backgroundColor: '#d63031', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🛑 End Class</button>
                     </>
                   )}
 
@@ -2025,6 +2048,8 @@ function Dashboard() {
               <EndClassLessons cls={selectedClass} todayKeys={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} pick={lessonPick[currentClassId]} value={lessonResults} onChange={setLessonResults} presence={groupPresence} />
             )}
 
+            {/* 🏠 ITEM 47 step 4: the homework form (test student only for now); everyone else keeps the box below */}
+            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} onChange={setHomework} /> : (
             <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontWeight: 'bold', color: '#2d3436' }}>Step 2: Assign Homework</span>
@@ -2035,6 +2060,7 @@ function Dashboard() {
                 <label htmlFor="hwCheck" style={{ cursor: 'pointer', fontSize: '14px', color: '#636e72' }}>☑ I confirm I have checked/uploaded the homework.</label>
               </div>
             </div>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '25px' }}>
               <button onClick={() => setIsModalOpen(false)} disabled={isSubmitting} style={{ padding: '10px 15px', cursor: isSubmitting ? 'not-allowed' : 'pointer', border: '1px solid #b2bec3', borderRadius: '6px', backgroundColor: 'transparent', fontWeight: 'bold', color: '#636e72' }}>Cancel</button>
