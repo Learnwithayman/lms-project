@@ -49,6 +49,7 @@ const getLeads = asyncHandler(async (req, res) => {
       trialStart: l.trialStart || null,
       trialTeacherName: l.trialTeacherName || (l.trialTeacher && l.trialTeacher.name) || '',
       trialBooked: Boolean(l.trialEventId),
+      trialMinutes: l.trialMinutes || 30, // ✏️ 26 Dec: Change the trial (30 or 60)
       timeAgreedInChat: Boolean(l.timeAgreedInChat), // 🗓️ 6 Dec (Item 11): "my time is already agreed in a chat"
       teacherGender: l.teacherGender || '',          // 🗓️ 6 Dec: 'female', 'male' or '' (asked before 6 Dec)
       trialTeacherId: l.trialTeacher ? String(l.trialTeacher._id || l.trialTeacher) : '', // 🎓 7 Dec (Item 17): chosen first in the Enroll box

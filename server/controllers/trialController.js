@@ -416,4 +416,130 @@ const bookAgreedTrial = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { getTrialTimes, bookTrial, TRIAL_MIN, safeTz, askedGender, trialTeachers, listTrialTeachers, bookAgreedTrial };
+// ==========================================
+// ✏️ 26 Dec 2026 (Ayman): CHANGE A BOOKED TRIAL
+// ==========================================
+// Families always book 30 minutes (website, trial links). Only an admin, in Enrollments, can change ONE trial that is
+// already on the calendar: make it 1 hour (or back to 30 minutes) and / or give it to another teacher. The day and the
+// start time stay. The Google Calendar class is changed in place (new end, the new teacher's group in the description),
+// so the reminders, the teacher's schedule, End Class and the pay (End Class counts the calendar minutes) all follow.
+// A class the new teacher already has at that time is shown first; "Change anyway" changes it all the same.
+// Messages: the family (new teacher / length), the new teacher, the old teacher (when it moved away), the admin group.
+const CHANGE_LENGTHS = [30, 60];
+const lengthText = (min) => (min === 60 ? '1 hour' : `${min} minutes`);
+const withTeacher = (description, teacher) => {
+  const text = String(description || '');
+  const line = `TeacherGroupLink: ${teacher.teacherGroupId}`;
+  return /TeacherGroupLink\s*:[^\n<]*/i.test(text) ? text.replace(/TeacherGroupLink\s*:[^\n<]*/i, line) : `${line}\n${text}`;
+};
+const withLength = (description, min) => String(description || '').replace(/\(free trial, (?:\d+ minutes|1 hour)\)/i, `(free trial, ${lengthText(min)})`);
+
+// @desc    Change a booked trial: length and / or teacher
+// @route   POST /api/admin/leads/:id/change-trial  { minutes: 30 | 60, teacherId, changeAnyway }
+// @access  Admin
+const changeTrial = asyncHandler(async (req, res) => {
+  const refuse = (status, message, extra = {}) => res.status(status).json({ message, ...extra });
+  const { minutes, teacherId, changeAnyway } = req.body || {};
+
+  const lead = await Lead.findById(req.params.id).catch(() => null);
+  if (!lead) return refuse(404, 'That submission is not there any more.');
+  if (!lead.trialEventId) return refuse(400, `${lead.fullName} has no trial on the calendar yet. Book it first.`);
+  const length = Number(minutes);
+  if (!CHANGE_LENGTHS.includes(length)) return refuse(400, 'Please choose 30 minutes or 1 hour.');
+
+  let ev;
+  try {
+    ev = await A.getEvent(lead.trialEventId);
+  } catch (e) {
+    return refuse(502, `Google Calendar could not be read (${e.message}). Nothing was changed.`);
+  }
+  if (!ev || ev.status === 'cancelled' || !ev.start || !ev.start.dateTime) {
+    return refuse(409, `${lead.fullName}'s trial is not on the calendar any more. Nothing was changed.`);
+  }
+  const when = A.eventStart(ev);
+  const now = new Date();
+  if (when.getTime() <= now.getTime()) return refuse(400, 'This trial has already started or passed, so it cannot be changed.');
+
+  const teachers = await User.find({ role: 'teacher' });
+  const oldTeacher = A.teacherOfEvent(ev, teachers) || teachers.find((t) => String(t._id) === String(lead.trialTeacher)) || null;
+  const teacher = teacherId ? teachers.find((t) => String(t._id) === String(teacherId)) : oldTeacher;
+  if (!teacher) return refuse(400, 'Please choose the teacher.');
+  if (!String(teacher.teacherGroupId || '').trim()) {
+    return refuse(400, `${teacher.name} has no WhatsApp group link, so they could not be told. Add it in Manage Users first, or choose another teacher.`);
+  }
+  const oldLength = A.eventMinutes(ev);
+  const teacherChanged = !oldTeacher || String(oldTeacher._id) !== String(teacher._id);
+  if (!teacherChanged && oldLength === length) return refuse(400, 'Nothing to change: that is already the teacher and the length.');
+
+  const end = new Date(when.getTime() + length * A.MIN);
+  // A class the (new) teacher already has in that time, other than this trial, is shown first.
+  if (!changeAnyway) {
+    let events;
+    try {
+      events = await A.listEvents(when.getTime() - A.DAY, when.getTime() + A.DAY);
+    } catch (e) {
+      return refuse(502, `Google Calendar could not be read to check ${teacher.name}'s classes (${e.message}). Nothing was changed.`);
+    }
+    const clash = events.find((other) => other.id !== ev.id && A.teacherOfEvent(other, [teacher])
+      && A.eventStart(other).getTime() < end.getTime() && A.eventEnd(other).getTime() > when.getTime());
+    if (clash) {
+      return refuse(409, `${teacher.name} already has a class then: "${clash.summary || 'a class'}" at ${A.fmtTime(A.eventStart(clash), A.CAIRO_TZ)} Cairo. Choose another teacher or length, or press "Change anyway".`, { clash: true });
+    }
+  }
+
+  const tz = safeTz(lead.timezone || (ev.start && ev.start.timeZone));
+  try {
+    await A.patchEvent(ev.id, {
+      description: withLength(withTeacher(ev.description, teacher), length),
+      end: { dateTime: end.toISOString(), timeZone: (ev.end && ev.end.timeZone) || (ev.start && ev.start.timeZone) || tz }
+    });
+  } catch (e) {
+    return refuse(502, `Google Calendar did not accept the change (${e.message}). Nothing was changed and nothing was sent.`);
+  }
+
+  lead.trialTeacher = teacher._id;
+  lead.trialTeacherName = teacher.name;
+  lead.trialMinutes = length;
+  await lead.save();
+
+  const childName = String(lead.fullName || 'New student').trim();
+  const familyTime = A.fmtTime(when, tz);
+  const cairoTime = A.fmtTime(when, A.CAIRO_TZ);
+  const changedBy = req.user && req.user.name ? String(req.user.name) : '';
+  const what = [teacherChanged ? `new teacher ${teacher.name}` : null, oldLength !== length ? `${lengthText(length)} (was ${lengthText(oldLength)})` : null].filter(Boolean).join(', ');
+  const list = [];
+  if (lead.whatsappNumber) {
+    list.push({ to: lead.whatsappNumber, text:
+      `السلام عليكم / Assalamu Alaikum *${childName}* 🌿\n\n✏️ Your *free trial class* has been updated:\n\n` +
+      `👤 *Teacher:* ${teacher.name}\n🗓️ *When:* ${familyTime} (your time)\n⏱️ *Length:* ${lengthText(length)}\n\n` +
+      `We will send you the joining link before the class, Insha'Allah.\nIf this does not suit you, just reply to this message.\n\n` +
+      `*Learn With Ayman Admin Team* 💚` });
+  }
+  list.push({ to: teacher.teacherGroupId, text: teacherChanged
+    ? `السلام عليكم ${teacher.name},\n\n🎁 A *free trial class* has been given to you:\n\n👤 *Student:* ${childName}\n🗓️ *${cairoTime} Cairo*\n⏱️ ${lengthText(length)}\n\nIt is on the calendar now. Please be ready a few minutes early.`
+    : `السلام عليكم ${teacher.name},\n\n✏️ The *free trial class* with *${childName}* (${cairoTime} Cairo) is now *${lengthText(length)}* (was ${lengthText(oldLength)}).\n\nIt is on the calendar now.` });
+  if (teacherChanged && oldTeacher && String(oldTeacher.teacherGroupId || '').trim()) {
+    list.push({ to: oldTeacher.teacherGroupId, text:
+      `السلام عليكم ${oldTeacher.name},\n\nℹ️ The *free trial class* with *${childName}* (${cairoTime} Cairo) has been given to another teacher. It is no longer on your schedule. JazakAllahu khayran.` });
+  }
+  list.push({ to: ADMIN_GROUP_TARGET, text:
+    `✏️ *Free trial CHANGED in Enrollments*\n\n*Student:* ${childName}\n*When:* ${cairoTime} Cairo (${familyTime} family time)\n` +
+    `*Teacher:* ${teacher.name}${teacherChanged && oldTeacher ? ` (was ${oldTeacher.name})` : ''}\n*Length:* ${lengthText(length)}${oldLength !== length ? ` (was ${lengthText(oldLength)})` : ''}\n` +
+    `${changedBy ? `*Changed by:* ${changedBy}\n` : ''}\nThe calendar is updated and everyone has been told.` });
+  let warning = '';
+  try {
+    await queueMessages(list);
+  } catch (e) {
+    warning = ` ⚠️ But the WhatsApp messages could not be queued (${e.message}): please tell the family and the teacher yourself.`;
+  }
+
+  console.log(`✏️ Enrollments: free trial of ${childName} changed: ${what}.`);
+  res.status(200).json({
+    message: `Changed: ${childName}'s trial is now with ${teacher.name}, ${lengthText(length)}, ${familyTime} their time (${cairoTime} Cairo).${warning || ' WhatsApp messages are on their way.'}`,
+    teacherName: teacher.name,
+    durationMinutes: length
+  });
+});
+
+module.exports = { getTrialTimes, bookTrial, TRIAL_MIN, safeTz, askedGender, trialTeachers, listTrialTeachers, bookAgreedTrial, changeTrial };
+

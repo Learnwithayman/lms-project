@@ -111,6 +111,9 @@ function AdminEnrollments() {
   const [teachers, setTeachers] = useState(null);
   const [bookingFor, setBookingFor] = useState('');
   const [bk, setBk] = useState({ day: '', time: '', zone: DEFAULT_FAMILY_TZ, teacherId: '', busy: false, error: '', clash: false });
+  // ✏️ 26 Dec: "Change the trial" (a booked trial: 1 hour and / or another teacher)
+  const [changeFor, setChangeFor] = useState('');
+  const [ch, setCh] = useState({ minutes: 30, teacherId: '', busy: false, error: '', clash: false });
   // 🎓 7 Dec (Item 17): the Enroll box (student account + weekly classes, then Enrolled)
   const [enrollFor, setEnrollFor] = useState('');
   const [en, setEn] = useState(null);
@@ -267,6 +270,41 @@ function AdminEnrollments() {
     }
   };
   const closeBooking = () => setBookingFor('');
+  // ✏️ 26 Dec: open the "Change the trial" box (same day and start time; only the length and the teacher change)
+  const openChange = async (lead) => {
+    setBookingFor('');
+    setChangeFor(lead._id);
+    setCh({ minutes: lead.trialMinutes || 30, teacherId: lead.trialTeacherId || '', busy: false, error: '', clash: false });
+    if (teachers) return;
+    try {
+      const res = await axios.get(`${API_URL}/api/admin/leads/trial-teachers`, auth());
+      setTeachers(res.data.teachers || []);
+    } catch (e) {
+      setCh((c) => ({ ...c, error: `The teacher list could not be read: ${errText(e)}` }));
+    }
+  };
+  const closeChange = () => setChangeFor('');
+  const changeTrial = async (lead, anyway) => {
+    if (!ch.teacherId) { setCh((c) => ({ ...c, error: 'Please choose the teacher.' })); return; }
+    const teacher = (teachers || []).find((t) => t.id === ch.teacherId);
+    const sure = window.confirm(
+      `Change the free trial of ${lead.fullName}?\n\n` +
+      `🧑‍🏫 ${teacher ? teacher.name : 'the teacher'}\n⏱️ ${Number(ch.minutes) === 60 ? '1 hour' : '30 minutes'}\n🗓️ Same day and start time\n\n` +
+      'Google Calendar is changed, and the family, the teacher(s) and the admin group get WhatsApp messages.'
+    );
+    if (!sure) return;
+    setCh((c) => ({ ...c, busy: true, error: '' }));
+    try {
+      const res = await axios.post(`${API_URL}/api/admin/leads/${lead._id}/change-trial`,
+        { minutes: Number(ch.minutes), teacherId: ch.teacherId, changeAnyway: Boolean(anyway) }, auth());
+      alert(`✅ ${res.data.message}`);
+      closeChange();
+      await loadAll();
+    } catch (e) {
+      const clash = Boolean(e && e.response && e.response.data && e.response.data.clash);
+      setCh((c) => ({ ...c, busy: false, error: errText(e), clash }));
+    }
+  };
   const setField = (key) => (e) => {
     const value = e.target.value;
     setBk((b) => ({ ...b, [key]: value, error: '', clash: false })); // a changed choice is checked again
@@ -454,6 +492,7 @@ function AdminEnrollments() {
                 {l.trialStart ? (
                   <>
                     {l.trialTeacherName ? <>🧑‍🏫 {l.trialTeacherName}<br /></> : null}
+                    {l.trialMinutes === 60 && <>⏱️ <b>1 hour</b><br /></>}
                     {familyTime && <>🗓️ {familyTime} <span style={{ color: '#636e72' }}>(their time)</span><br /></>}
                     {cairoTime && <span style={{ color: '#636e72' }}>🗓️ {cairoTime} Cairo</span>}
                     {!l.trialBooked && <div style={{ color: '#e17055' }}>⚠️ No calendar class saved</div>}
@@ -477,6 +516,9 @@ function AdminEnrollments() {
               {!l.trialBooked && bookingFor !== l._id && (
                 <button onClick={() => openBooking(l)} disabled={busyId === l._id} style={btn('#0984e3')}>📅 Book the trial</button>
               )}
+              {l.trialBooked && l.trialStart && new Date(l.trialStart).getTime() > Date.now() && changeFor !== l._id && (
+                <button onClick={() => openChange(l)} disabled={busyId === l._id} style={btn('#fdcb6e', '#2d3436')}>✏️ Change the trial</button>
+              )}
               {trialLinkFor !== l._id && (
                 <button onClick={() => setTrialLinkFor(l._id)} disabled={busyId === l._id} style={btn('#00b894')}>🎁 Trial link</button>
               )}
@@ -487,6 +529,52 @@ function AdminEnrollments() {
             </div>
 
             {trialLinkFor === l._id && <TrialLinkBox lead={l} onClose={() => { setTrialLinkFor(''); loadAll(); }} />}
+
+            {changeFor === l._id && (() => {
+              // ✏️ 26 Dec: change a booked trial: length and / or teacher. The day and start time stay.
+              const list = (teachers || []).slice().sort((a, b) =>
+                (b.gender === l.teacherGender) - (a.gender === l.teacherGender) || a.name.localeCompare(b.name));
+              const setC = (key) => (e) => { const value = e.target.value; setCh((c) => ({ ...c, [key]: value, error: '', clash: false })); };
+              return (
+                <div style={{ marginTop: '12px', padding: '12px', backgroundColor: '#fffbea', borderRadius: '8px', border: '1px solid #f6e0a0' }}>
+                  <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>✏️ Change the free trial of {l.fullName}</div>
+                  <div style={{ fontSize: '13px', color: '#636e72', marginBottom: '10px' }}>
+                    The day and the start time stay the same. Choose the length and the teacher. Google Calendar is changed, and the family,
+                    the teacher (and the old teacher, if it moves) and the admin group get WhatsApp messages. Families still book 30 minutes everywhere else.
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
+                    <div>
+                      <span style={label}>LENGTH</span>
+                      <select style={{ ...input, width: '100%' }} value={String(ch.minutes)} onChange={setC('minutes')} disabled={ch.busy}>
+                        <option value="30">30 minutes</option>
+                        <option value="60">1 hour</option>
+                      </select>
+                    </div>
+                    <div>
+                      <span style={label}>TEACHER</span>
+                      <select style={{ ...input, width: '100%' }} value={ch.teacherId} onChange={setC('teacherId')} disabled={ch.busy || !teachers}>
+                        <option value="">{teachers ? 'Choose the teacher...' : 'Loading the teachers...'}</option>
+                        {list.map((t) => (
+                          <option key={t.id} value={t.id} disabled={!t.hasGroup}>
+                            {t.name}{t.gender ? ` (${t.gender})` : ''}{t.hasGroup ? '' : ' - no WhatsApp group'}{t.id === l.trialTeacherId ? ' - now' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {ch.error && <div style={{ marginTop: '10px', color: '#c0392b', fontSize: '14px' }}>⚠️ {ch.error}</div>}
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
+                    <button onClick={() => changeTrial(l, false)} disabled={ch.busy} style={btn('#00b894')}>
+                      {ch.busy ? 'Changing...' : '✅ Change and send WhatsApp'}
+                    </button>
+                    {ch.clash && (
+                      <button onClick={() => changeTrial(l, true)} disabled={ch.busy} style={btn('#e17055')}>Change anyway</button>
+                    )}
+                    <button onClick={closeChange} disabled={ch.busy} style={btn('#b2bec3', '#2d3436')}>Cancel</button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {bookingFor === l._id && (() => {
               // 🗓️ 6 Dec: the booking box. The Cairo time is shown before anything is booked.

@@ -18,6 +18,7 @@ const leadSchema = mongoose.Schema(
     trialTeacher: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     trialTeacherName: { type: String, default: '' }, // kept as text too, so the admin list reads well
     trialEventId: { type: String, default: '' },     // the Google Calendar class; also means "already booked"
+    trialMinutes: { type: Number, default: 30 },     // ✏️ 26 Dec: 30, or 60 when the admin made this one trial 1 hour (Change the trial)
     timezone: { type: String, default: '' },         // the family's own time zone, from their browser
     // 🗓️ 6 Dec (Item 11): the family ticked "my trial time is already agreed with Learn With Ayman (in a chat)",
     // so the website showed no time list. The admin books that time in Enrollments ("📅 Book the trial").

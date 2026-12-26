@@ -15,7 +15,7 @@ const { previewGroupIds, applyGroupIds, checkGroupIds } = require('../controller
 const { getRecipients, setTeacherActive, sendTeachers, sendStudents } = require('../controllers/broadcastController'); // 📣 Step 9: send updates
 const { getSyncStatus, previewSync, applySync, setDailySync } = require('../controllers/paypalSyncController'); // 💳 Step 17: PayPal cycles
 const { getLeads, setLeadStatus, deleteLead } = require('../controllers/leadAdminController'); // 📝 Enrollments: the website form submissions
-const { listTrialTeachers, bookAgreedTrial } = require('../controllers/trialController'); // 🗓️ 6 Dec (Item 11): book a time agreed in a chat
+const { listTrialTeachers, bookAgreedTrial, changeTrial } = require('../controllers/trialController'); // 🗓️ 6 Dec (Item 11): book a time agreed in a chat
 const { protect, admin } = require('../middleware/authMiddleware');
 
 // All routes here are protected (Must be Logged In + Must be Admin)
@@ -71,6 +71,8 @@ router.delete('/leads/:id', protect, admin, deleteLead);
 // 🗓️ 6 Dec (Item 11): book the trial at a time agreed with the family in a chat (calendar + the usual WhatsApp messages)
 router.get('/leads/trial-teachers', protect, admin, listTrialTeachers);
 router.post('/leads/:id/book-trial', protect, admin, bookAgreedTrial);
+// ✏️ 26 Dec: change a booked trial: make it 1 hour (or back to 30 minutes) and / or give it to another teacher
+router.post('/leads/:id/change-trial', protect, admin, changeTrial);
 // 🎓 7 Dec (Item 17): after the trial, enroll the family: student account + weekly classes, then Enrolled
 router.post('/leads/:id/enroll', protect, admin, require('../controllers/enrollController').enrollLead);
 router.get('/teacher-hours', protect, admin, require('../controllers/teacherHoursController').getTeacherHours); // 🗓️ Item 16: week view (read only)
