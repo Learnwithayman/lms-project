@@ -62,6 +62,7 @@ function App() {
         <Route path="/fresh-start" element={<FreshStart />} /> {/* 🌱 Item 47 step 2 */}
         <Route path="/file-test" element={<FileTest />} /> {/* 📎 Item 47 step 3 */}
         <Route path="/my-materials" element={<MyMaterials />} /> {/* 🏠 Item 47 step 4 */}
+        <Route path="/classroom" element={<MyMaterials />} /> {/* 🏫 LWA Classroom: the same page (?class= = the teacher) */}
         <Route path="/library" element={<Library />} /> {/* 📚 Item 47 step 7 */}
         <Route path="/class-history" element={<ClassHistory />} /> {/* 🕰 Item 47 step 9 */}
         <Route path="/file-cleanup" element={<FileCleanup />} /> {/* 🧹 Item 47 step 11 */}

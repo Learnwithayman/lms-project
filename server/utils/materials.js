@@ -51,7 +51,7 @@ const shown = async (rows) => {
   }).filter(Boolean);
 };
 // The student's page
-const ofStudent = async (studentId) => shown(await GivenMaterial.find({ student: studentId, removedAt: null }).sort({ at: -1 }).limit(500).lean());
+const ofStudent = async (studentId, more = {}) => shown(await GivenMaterial.find({ student: studentId, removedAt: null, ...more }).sort({ at: -1 }).limit(500).lean());
 
 // 📘 IN CLASS. now = utils/homework.js classNow. The subjects this teacher teaches in this class ([''] = General)
 const classParts = async (now, teacher) => {

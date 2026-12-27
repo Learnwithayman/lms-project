@@ -245,6 +245,42 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     assert.equal((await tap(sara, 'group', await id({ student: zed._id }), 'undo')).data.row.checked, null);
   });
 
+  test('🏫 LWA Classroom: the teacher sees the page of the student in class, with the work and the quiz', async () => {
+    await give(zed, [page()]);
+    await write(zed, await id({}), 'My homework');
+    await SentLesson.create({ student: zed._id, part: 'quran_meanings', lessonId: 'QURM-103', title: { en: 'Al-Asr' }, level: 'young', quizTotal: 6, bestScore: 5, tries: [{ answers: [], score: 5, total: 6 }] });
+    const open = (who, cls) => call(who, 'GET', `/api/homework/classroom?class=${cls}`);
+    const { status, data } = await open(sara, 'zed');
+    assert.deepEqual([status, data.group, data.students.map((s) => s.name)], [200, false, ['Zed Tester']]);
+    const p = data.students[0].page;
+    assert.deepEqual([p.todo.length, p.done[0].text], [0, 'My homework']);
+    const lesson = p.boxes.find((b) => b.key === 'quran_meanings').lessons[0];
+    assert.deepEqual([lesson.lessonId, lesson.quiz['']], ['QURM-103', { tries: 1, best: 5, total: 6 }]);
+    const own = await mine(zed); // the student's own page has the quiz too, but not the number of the slides
+    assert.deepEqual([own.boxes.find((b) => b.key === 'quran_meanings').lessons[0].quiz[''].best, 'lessonId' in own.boxes.find((b) => b.key === 'quran_meanings').lessons[0]], [5, false]);
+    // two children: the names, and nothing outside the class, for another teacher, a student or a real student
+    assert.deepEqual((await open(sara, 'twins')).data.students[0].page.children.map((c) => c.name), ['Ali', 'Mona']);
+    event('later', 'Zed Tester', L.zed, 120);
+    for (const [who, cls] of [[sara, 'later'], [omar, 'zed'], [zed, 'zed'], [sara, 'real'], [sara, 'nothing']]) assert.equal((await open(who, cls)).status, 403, cls);
+  });
+
+  test('🏫 LWA Classroom: what was sent to another teacher stays closed; a group class shows only the group', async () => {
+    zed.studyParts = [{ part: 'islamic_fiqh', teacher: omar._id }, { part: 'quran_meanings', teacher: sara._id }];
+    await zed.save();
+    await give(zed, [page()], { by: omar, teacher: omar._id });
+    await write(zed, await id({}), 'For Omar only');
+    const seen = (await call(sara, 'GET', '/api/homework/classroom?class=zed')).data.students[0].page.done[0];
+    assert.deepEqual([seen.what, seen.text, seen.files, seen.toTeacher], ['Read page 14', '', [], '']);
+    await require('../models/Setting').updateOne({ key: F.KEY }, { 'value.launched': true });
+    const group = await Group.create({ name: 'Group A', weekday: 1, time: '18:00', teacher: sara._id, studyParts: ['islamic_fiqh'], members: [{ student: zed._id, name: 'Zed Tester' }, { student: real._id, name: 'Real Student' }] });
+    await give(null, [page({ page: '20' })], { group: group._id });
+    event('group', 'Group A', 'https://chat.whatsapp.com/TESTgroupLinkAAA', -5, T.sara, `\nLMSGroupID: ${group._id}`);
+    const g = (await call(sara, 'GET', '/api/homework/classroom?class=group')).data;
+    assert.deepEqual([g.group, g.students.map((s) => s.name).sort()], [true, ['Real Student', 'Zed Tester']]);
+    const z = g.students.find((s) => s.name === 'Zed Tester').page;
+    assert.deepEqual([z.todo.map((h) => h.what), z.done.length, z.boxes.map((b) => b.key)], [['Read page 20'], 0, ['islamic_fiqh']]);
+  });
+
   test('a real student (the new system is not on): the card is as before and nothing opens', async () => {
     const cards = () => [{ id: 'real', title: 'Real Student', studentGroupId: 'TESTfamilyReal12', startTime: new Date(), teacherCodes: [] }, { id: 'zed', title: 'Zed Tester', studentGroupId: 'TESTfamilyZed123', startTime: new Date(), teacherCodes: [] }];
     await Lesson.create({ lessonId: 'TEST-M-1', part: 'quran_meanings', course: { key: 'c', title: 'C' }, order: 1, title: { en: 'An-Nas' }, status: 'checked', data: {} });

@@ -107,7 +107,7 @@ export default function ClassHistory() {
   const keep = (c, on) => act(async () => { const { data } = await axios.put(`${API_URL}/api/class-history/${c.id}/keep`, { on }, auth()); setPage((p) => ({ ...p, classes: p.classes.map((x) => (x.id === c.id ? { ...x, recording: data.recording } : x)) })); });
 
   const wrap = { maxWidth: '760px', margin: '0 auto', padding: '20px 14px 60px' };
-  const back = <button onClick={() => (cls ? window.close() : navigate(student ? '/fresh-start' : '/my-materials'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : student ? '← Back' : '← My materials'}</button>;
+  const back = <button onClick={() => (cls ? window.close() : navigate(student ? '/fresh-start' : '/classroom'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : student ? '← Back' : '← LWA Classroom'}</button>;
   if (!page) return <div style={wrap}>{error ? <><p style={{ color: '#d63031', fontSize: '17px' }}>🔒 {error}</p>{back}</> : 'Loading...'}</div>;
   return (
     <div style={wrap}>

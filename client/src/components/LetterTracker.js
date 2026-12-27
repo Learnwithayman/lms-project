@@ -111,7 +111,7 @@ export default function LetterTracker({ cls }) {
 }
 
 // letters = { work: [], ok: [] }
-export const MyLetters = ({ letters }) => {
+export const MyLetters = ({ letters, title = 'My letters' }) => {
   if (!letters || (!letters.work.length && !letters.ok.length)) return null;
   const line = (title, list, state) => list.length > 0 && (
     <div style={{ marginTop: '6px' }}>
@@ -121,7 +121,7 @@ export const MyLetters = ({ letters }) => {
   );
   return (
     <div style={{ marginTop: '12px' }}>
-      <b>My letters</b>
+      <b>{title}</b>
       {line('Working on', letters.work, 'work')}
       {line('Correct now', letters.ok, 'ok')}
     </div>

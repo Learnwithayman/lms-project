@@ -39,18 +39,24 @@ const answer = async (res, id) => {
 
 const lastMoved = (h) => (h.status === 'done' ? lastCheck(h).at : h.handedAt);
 
-// GET /api/homework/mine (a student the new system is on for) → the page "My materials"
-const mine = asyncHandler(async (req, res) => {
-  const me = await User.findById(req.user._id, 'name children studyParts lessonPath').populate('studyParts.teacher', 'name').lean();
+// The page LWA Classroom of one student. inClass = { now, teacher }: opened by the teacher in class. A group class shows only what
+// was given in the group; what a student wrote or sent to another teacher stays between them
+const pageOf = async (userId, inClass = null) => {
+  const me = await User.findById(userId, 'name children studyParts lessonPath').populate('studyParts.teacher', 'name').lean();
   const parts = await SP.listParts();
-  const homework = await Homework.find({ student: me._id }).sort({ createdAt: -1 }).limit(200).lean();
+  const group = inClass?.now.group ? await require('../models/Group').findById(inClass.now.group, 'studyParts lessonPath').lean() : null;
+  const only = group ? { group: group._id } : {};
+  const user = inClass?.now.users.find((u) => String(u._id) === String(me._id));
+  const myPart = (part) => { const e = (user?.studyParts || []).find((x) => x.part === part); return !inClass || !e?.teacher || String(e.teacher) === String(inClass.teacher._id); };
+  const homework = (await Homework.find({ student: me._id, ...only }).sort({ createdAt: -1 }).limit(200).lean())
+    .map((h) => (!inClass || HW.isForClass(h, inClass.now, inClass.teacher) ? h : { ...h, work: {} }));
   const Recitation = require('../models/QuranRecitation');
   const LP = require('../utils/lessonPath');
   const { surahInfo } = require('../utils/surahs');
-  const lessons = await SentLesson.find({ student: me._id }, 'part title sentAt levelLabel quizTotal tries kids').sort({ sentAt: -1 }).limit(100).lean();
+  const lessons = await SentLesson.find({ student: me._id, ...only }, 'part lessonId title sentAt levelLabel quizTotal tries bestScore kids').sort({ sentAt: -1 }).limit(100).lean();
   const files = await filesOf(homework);
   const shown = (list) => list.map((h) => { const l = h.sentLesson && lessons.find((x) => String(x._id) === String(h.sentLesson)); return forStudent(h, files, l ? SL.quizDoneBy(l, h.child) : undefined); });
-  const rounds = await Recitation.find({ student: me._id }).sort({ classDate: -1, createdAt: -1 }).limit(5).lean();
+  const rounds = await Recitation.find({ student: me._id, ...only }).sort({ classDate: -1, createdAt: -1 }).limit(5).lean();
   const courses = await LP.coursesByPart();
   const verses = (r) => (r.from.surah === r.to.surah ? `${surahInfo(r.from.surah).name} ${r.from.ayah}-${r.to.ayah}` : `${surahInfo(r.from.surah).name} ${r.from.ayah} to ${surahInfo(r.to.surah).name} ${r.to.ayah}`);
 
@@ -65,21 +71,23 @@ const mine = asyncHandler(async (req, res) => {
   };
 
   // One box per study part; a homework of another part (or General) still gets its box
-  const materials = await require('../utils/materials').ofStudent(me._id); // 📚 step 7
-  const keys = [...new Set([...(me.studyParts || []).map((e) => e.part), ...homework.map((h) => h.part), ...materials.map((m) => m.part)])];
+  const materials = await require('../utils/materials').ofStudent(me._id, only); // 📚 step 7
+  // 🏫 The quiz of a lesson, by child: { tries, best, total }
+  const quizOf = (l) => Object.fromEntries((children.length ? children.map((c) => c.id) : ['']).map((id) => { const s = SL.readSlot(l, id); return [id, { tries: (s.tries || []).length, best: s.bestScore ?? null, total: l.quizTotal || 0 }]; }));
+  const keys = [...new Set([...(group ? group.studyParts || [] : (me.studyParts || []).map((e) => e.part)), ...homework.map((h) => h.part), ...materials.map((m) => m.part)])];
   const boxes = [];
   for (const p of [...parts.filter((x) => keys.includes(x.key)), ...(keys.includes('') ? [{ key: '', label: 'General', subject: '' }] : [])]) {
     let at = '';
     if (courses[p.key]) {
       const list = await LP.courseLessons(courses[p.key].key);
-      const now = LP.lessonAt(list, LP.currentOf(me.lessonPath, p.key, courses[p.key].key));
+      const now = LP.lessonAt(list, LP.currentOf((group || me).lessonPath, p.key, courses[p.key].key));
       at = `Lesson ${now.order}${now.title ? `, ${now.title}` : ''}`;
     } else if (p.key === 'quran_recitation' && rounds.length) at = `${surahInfo(rounds[0].to.surah).name} ${rounds[0].to.ayah}`;
     boxes.push({
       key: p.key, label: p.label, subject: p.subject,
       at: Object.fromEntries((children.length ? children.map((c) => c.id) : ['']).map((id) => [id, at || lastPlace(p.key, id)])), // by child
       teacherName: (me.studyParts || []).find((e) => e.part === p.key)?.teacher?.name || '',
-      lessons: lessons.filter((l) => l.part === p.key).slice(0, 5).map((l) => ({ id: String(l._id), title: l.title?.en || 'Lesson', level: l.levelLabel, at: l.sentAt })),
+      lessons: lessons.filter((l) => l.part === p.key).slice(0, 5).map((l) => ({ id: String(l._id), title: l.title?.en || 'Lesson', level: l.levelLabel, at: l.sentAt, quiz: quizOf(l), ...(inClass ? { lessonId: l.lessonId } : {}) })),
       marks: p.key === 'quran_recitation' ? rounds.map((r) => ({ id: String(r._id), what: verses(r), mark: r.finalMark, at: r.classDate })) : []
     });
   }
@@ -87,9 +95,19 @@ const mine = asyncHandler(async (req, res) => {
   const letterRows = await require('../models/LetterMark').find({ student: me._id, state: { $ne: '' } }, 'child sound state').lean();
   const lettersBox = boxes.find((b) => b.key === 'quran_recitation') || boxes.find((b) => b.subject === 'arabic') || boxes.find((b) => b.subject === 'quran') || boxes[0];
   if (lettersBox && letterRows.length) lettersBox.letters = Object.fromEntries((children.length ? children.map((c) => c.id) : ['']).map((id) => [id, require('../utils/letters').summary(letterRows, id)]));
-  const samples = await require('../utils/fileCleanup').samplesFor(me._id); // 🖼️ Step 11: "My work, then and now"
+  const samples = group ? [] : (await require('../utils/fileCleanup').samplesFor(me._id)).filter((s) => myPart(s.part)); // 🖼️ Step 11: "My work, then and now"
   boxes.forEach((b) => { b.samples = samples.filter((s) => s.part === b.key); });
-  res.json({ children, materials, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes });
+  return { children, materials, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes };
+};
+
+// GET /api/homework/mine (a student the new system is on for) → the student's page LWA Classroom ("Open class")
+const mine = asyncHandler(async (req, res) => res.json(await pageOf(req.user._id)));
+
+// 🏫 GET /api/homework/classroom?class= (the teacher, at class time) → the same page of each student of this class, only to look
+const classroom = asyncHandler(async (req, res) => {
+  const students = [];
+  for (const u of req.now.users) students.push({ id: String(u._id), name: u.name, page: await pageOf(u._id, { now: req.now, teacher: req.user }) });
+  res.json({ group: !!req.now.group, students });
 });
 
 // One class for the correction form
@@ -311,4 +329,4 @@ const checkAll = asyncHandler(async (req, res) => {
   res.json({ rows: await cardRows(await HW.toCheck(req.now, req.user), req.now, req.user) });
 });
 
-module.exports = { mine, recent, fix, ownHomework, stillOpen, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson, inClass, checkList, classHomework, seeWork, keepWork, check, checkAll };
+module.exports = { mine, classroom, recent, fix, ownHomework, stillOpen, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson, inClass, checkList, classHomework, seeWork, keepWork, check, checkAll };

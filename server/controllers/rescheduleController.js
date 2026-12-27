@@ -873,7 +873,7 @@ ${zoom ? `
 🎥 *Join on Zoom:*
 ${zoom}${await zoomLines(zoom)}` : ''}${launched ? `
 
-📚 *Homework and materials:* in your LMS account, under *My materials*.` : student.classroomLink ? `
+📚 *Homework and materials:* in your LMS account, press *Open class*.` : student.classroomLink ? `
 
 📚 *Google Classroom* (homework and materials):
 ${student.classroomLink}` : ''}

@@ -18,6 +18,7 @@ router.put('/:id/practiced', own, C.practiced);
 // ✅ Step 6 (27 Dec): the teacher goes over it, at class time only
 const teacher = [protect, allowRoles('teacher'), C.inClass];
 router.get('/check', teacher, C.checkList);
+router.get('/classroom', teacher, C.classroom); // 🏫 LWA Classroom: the same page, for the teacher
 router.put('/check-all', teacher, C.checkAll);
 router.get('/:id/work', teacher, C.classHomework, C.seeWork);
 router.put('/:id/check', teacher, C.classHomework, C.check);
