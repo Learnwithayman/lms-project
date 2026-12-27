@@ -29,8 +29,8 @@ const pointOf = (p) => {
   const ayah = Number(p?.ayah);
   return s && Number.isInteger(ayah) && ayah >= 1 && ayah <= s.ayahs ? { surah: s.number, ayah } : null;
 };
-// 📥 Step 5: the student has already sent something for this homework
-const hasWork = (h) => h.status === 'handedIn' || !!h.work?.files?.length || !!h.work?.text;
+// 📥 Step 5: the student has already sent something for this homework (✅ step 6: or the teacher went over it)
+const hasWork = (h) => h.status !== 'todo' || !!h.work?.files?.length || !!h.work?.text || !!h.checks?.length;
 const dayOf = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
 // "Memorize Al-Mulk 11-15" · "Copy page 14 (My book)" · the typed text
@@ -137,7 +137,7 @@ const saveForSession = async ({ session, teacher, body }) => {
   // 📥 Step 5: work that is handed in is never lost by a correction: its words can change, but it cannot be taken off
   const worked = saved.filter(hasWork);
   const lost = worked.find((h) => h.source === 'form' && !items.some((i) => i.item === String(h.item) && (!i.children.length || i.children.includes(String(h.child)))));
-  if (lost) throw say(`The student has already handed in "${whatText(lost)}", so it cannot be taken off. You can still correct it.`);
+  if (lost) throw say(`${lost.checks?.length ? 'You have already gone over' : 'The student has already handed in'} "${whatText(lost)}", so it cannot be taken off. You can still correct it.`);
   const base = { group: session.group || null, teacher: teacher._id, teacherName: teacher.name || '' };
   const kept = [];
   const put = async (item, who, fields) => {
@@ -158,9 +158,19 @@ const saveForSession = async ({ session, teacher, body }) => {
     for (const who of recipients.filter((r) => String(r.student) === String(l.student))) {
       await put(l._id, who, { source: 'lesson', sentLesson: l._id, part: l.part, kind: 'lesson', text: l.title?.en || 'Lesson', handIn: 'lesson', book: '', page: '', note: '', due: '' });
     }
-    // the same lesson, given again: the older one goes, unless it is handed in
-    const older = (await Homework.find({ sentLesson: l._id, session: { $ne: session._id } }, 'status work').lean()).filter((h) => !hasWork(h));
-    await Homework.deleteMany({ _id: { $in: older.map((h) => h._id) } });
+    // the same lesson, given again: the older one goes, unless it is handed in or gone over. What was already on it
+    // (photos not handed in yet, "Do again" and its comment) moves to the new one, so the student never sees it twice
+    const older = await Homework.find({ sentLesson: l._id, session: { $ne: session._id }, status: 'todo' }).sort({ createdAt: -1 }).lean();
+    const gone = older.filter((h) => !hasWork(h)).map((h) => h._id);
+    for (const h of older.filter(hasWork)) {
+      const now = await Homework.findOne({ sentLesson: l._id, session: session._id, student: h.student, child: h.child, status: 'todo', 'work.files.0': { $exists: false }, 'checks.0': { $exists: false } });
+      if (now) {
+        await Homework.updateOne({ _id: now._id }, { work: h.work, checks: h.checks });
+        await require('../models/StoredFile').updateMany({ homework: h._id }, { homework: now._id });
+        gone.push(h._id);
+      }
+    }
+    await Homework.deleteMany({ _id: { $in: gone } });
   }
   await Homework.deleteMany({ session: session._id, _id: { $nin: [...kept, ...worked.map((h) => h._id)] } });
 
@@ -204,4 +214,54 @@ const cardInfo = async ({ student, group }, cache = {}) => {
   return { children: activeChildren(student), last: await lastOf(student._id) };
 };
 
-module.exports = { FIX_HOURS, MAX_FILES, formOf, whatText, activeChildren, isOnForSession, saveForSession, saveFromEndClass, lastOf, cardInfo };
+// ✅ STEP 6 (27 Dec): THE TEACHER GOES OVER IT IN CLASS
+const LATE_MINUTES = 30; // after the end of the class: End Class is often pressed a little late
+
+// The class the teacher is in now, read from the Calendar → { ok, from, group, student, users: [{ _id, name, children, studyParts }] }
+const classNow = async (teacher, eventId) => {
+  const LA = require('./lessonAccess');
+  const { eventStudentCodes, parseEventStudent } = require('./classMatch');
+  const no = { ok: false, message: 'Homework opens at class time, from your class card: from 10 minutes before the class until it ends.' };
+  const c = await LA.teacherClassNow(teacher, eventId, new Date(), LATE_MINUTES);
+  if (!c.ok) return no;
+  const from = new Date(c.start.getTime() - LA.BEFORE_MINUTES * 60000);
+  const User = require('../models/User');
+  const groupId = (String(c.event.description || '').match(/LMSGroupID[\s*:-]*([a-f0-9]{24})/i) || [])[1];
+  if (groupId) {
+    const group = await require('../models/Group').findById(groupId, 'members').lean();
+    if (!group || !(await isOnForSession({ group: groupId }))) return no;
+    const ids = require('./sentLessons').groupMembers(group).map((m) => m.id);
+    return { ok: true, from, group: groupId, users: await User.find({ _id: { $in: ids } }, 'name children studyParts').lean() };
+  }
+  const students = await User.find({ role: 'student' }, 'name children studyParts studentGroupId whatsappGroupId legacyGroupIds').lean();
+  const student = await require('./classStudent').findClassStudent({ students, studentGroupId: eventStudentCodes(c.event)[0], studentGroupName: parseEventStudent(c.event).name, title: c.event.summary });
+  if (!student || !(await isOnForSession({ student }))) return no;
+  return { ok: true, from, group: null, users: [student] };
+};
+
+// May this teacher go over it in this class? Their own homework, or a subject that is not another teacher's
+const isForClass = (h, now, teacher) => {
+  const user = now.users.find((u) => String(u._id) === String(h.student));
+  if (!user || String(h.group || '') !== String(now.group || '')) return false;
+  if (now.group || String(h.teacher) === String(teacher._id)) return true;
+  const entry = (user.studyParts || []).find((e) => e.part === h.part);
+  return !entry?.teacher || String(entry.teacher) === String(teacher._id);
+};
+// Gone over by this teacher in this class (can still be undone)
+const checkedNow = (h, now, teacher) => {
+  const last = (h.checks || [])[(h.checks || []).length - 1];
+  return last && last.at >= now.from && String(last.teacher) === String(teacher._id) ? last : null;
+};
+// What this class should show: not gone over yet (homework for a later day only when it is handed in) + gone over just now
+const toCheck = async (now, teacher) => {
+  const rows = await Homework.find({ student: { $in: now.users.map((u) => u._id) }, $or: [{ status: { $in: ['todo', 'handedIn'] } }, { 'checks.at': { $gte: now.from } }] }).sort({ createdAt: 1 }).limit(300).lean();
+  return rows.filter((h) => isForClass(h, now, teacher) && (checkedNow(h, now, teacher) || h.status === 'handedIn' || (h.status === 'todo' && (!h.due || h.due <= dayOf(Date.now())))));
+};
+
+// 📤 The class card: a sent lesson whose homework is still to do is in "Homework to check" (its quiz too), not twice
+const markListed = async (work) => {
+  const rows = await Homework.find({ sentLesson: { $in: work.map((w) => w.id) }, status: 'todo' }, 'sentLesson child').lean();
+  work.forEach((w) => { if (rows.some((h) => String(h.sentLesson) === w.id && String(h.child || '') === (w.child || ''))) w.inHomework = true; });
+};
+
+module.exports = { classNow, isForClass, checkedNow, toCheck, markListed, FIX_HOURS, MAX_FILES, formOf, whatText, activeChildren, isOnForSession, saveForSession, saveFromEndClass, lastOf, cardInfo };

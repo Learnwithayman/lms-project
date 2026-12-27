@@ -37,6 +37,18 @@ const draftKey = (id) => `homework-draft-${id}`;
 const readDraft = (id) => { try { return JSON.parse(localStorage.getItem(draftKey(id))) || null; } catch (e) { return null; } };
 const keepDraft = (id, d) => { try { if (d) localStorage.setItem(draftKey(id), JSON.stringify(d)); else localStorage.removeItem(draftKey(id)); } catch (e) { /* not kept */ } };
 
+// ✅ Step 6: what the teacher said after going over it: "Done" or "Do again", and the comment
+export const Checked = ({ h, ar = false }) => {
+  if (!h.checked) return null;
+  const again = h.checked.result === 'again';
+  return (
+    <div dir={ar ? 'rtl' : 'ltr'} style={{ background: again ? '#fff3e6' : '#eafaf1', borderRadius: '8px', padding: '7px 10px', fontSize: '14px', margin: '6px 0' }}>
+      <b style={{ color: again ? '#d35400' : '#1e8449' }}>{again ? (ar ? '↺ أعد الواجب' : '↺ Do again') : (ar ? 'تم ✓' : 'Done ✓')}</b>
+      {h.checked.comment && <div dir="auto" style={{ overflowWrap: 'anywhere' }}>💬 {h.checked.comment}</div>}
+    </div>
+  );
+};
+
 export default function HandIn({ h, onChange, open: always = false, quizDone, ar = false }) {
   const S = ar ? AR : EN;
   const url = `${API_URL}/api/homework/${h.id}`;
@@ -128,6 +140,7 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
   };
   const practiced = (on) => act(() => axios.put(`${url}/practiced`, { on }, auth()));
 
+  if (h.checked?.result === 'done') return always ? <Checked h={h} ar={ar} /> : null; // gone over: nothing to change any more
   const wrong = problem && <p role="alert" style={{ color: '#c0392b', margin: '8px 0 0', fontSize: '14px' }}>{problem}</p>;
   if (h.handIn === 'class') {
     return (
@@ -161,6 +174,7 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
   const empty = (h.handIn === 'file' && !h.files.length) || (h.handIn === 'writing' && !text.trim()) || notYet;
   return (
     <div dir={ar ? 'rtl' : 'ltr'} style={{ border: '2px solid #00b894', borderRadius: '10px', padding: '12px 14px', background: '#fff', width: '100%', boxSizing: 'border-box' }}>
+      {always && <Checked h={h} ar={ar} />}
       {handed && <div style={{ marginBottom: '8px' }}>{handed}</div>}
       {lesson && <p style={{ ...small, margin: '0 0 8px' }}>{notYet ? S.quiz : S.more}</p>}
       {files && (

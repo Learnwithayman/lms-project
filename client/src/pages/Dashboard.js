@@ -10,6 +10,7 @@ import { TodayLessons, EndClassLessons, lessonPayload } from '../components/Less
 import { IssueCertificateCard, MyCertificates } from '../components/Certificates'; // 🏅 Row 48: certificates of appreciation
 import { SentWork, MyLessons } from '../components/SentLessons'; // 📤 Item 19 C: lessons sent to students
 import { HomeworkForm, RecentHomework, homeworkParts, homeworkProblem, homeworkPayload } from '../components/HomeworkForm'; // 🏠 Item 47 step 4
+import HomeworkCheck from '../components/HomeworkCheck'; // ✅ Item 47 step 6
 import { HomeworkBox } from './MyMaterials'; // 🏠 Item 47 step 4
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
@@ -1540,6 +1541,8 @@ function Dashboard() {
                     )}
                     {/* 📤 ITEM 19 C: sent lessons that need this class (Quiz not done / Answers to go over), done in class */}
                     {user?.role?.toLowerCase() === 'teacher' && cls.sentWork?.length > 0 && <SentWork cls={cls} />}
+                    {/* ✅ ITEM 47 step 6: the homework to go over in this class (test student only for now) */}
+                    {user?.role?.toLowerCase() === 'teacher' && cls.homework && <HomeworkCheck cls={cls} />}
                     
                     {/* ✨ LIVE COUNTDOWN TIMER (Only for the immediate next class) */}
                     {/* ⏸️ STUDENT AWAY BADGE (Step 3) */}
@@ -2047,6 +2050,9 @@ function Dashboard() {
             {selectedClass?.lessons?.length > 0 && (
               <EndClassLessons cls={selectedClass} todayKeys={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} pick={lessonPick[currentClassId]} value={lessonResults} onChange={setLessonResults} presence={groupPresence} />
             )}
+
+            {/* ✅ ITEM 47 step 6: homework not checked yet, once more (never required) */}
+            {homeworkArgs(selectedClass) && <HomeworkCheck cls={selectedClass} inEndClass />}
 
             {/* 🏠 ITEM 47 step 4: the homework form (test student only for now); everyone else keeps the box below */}
             {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} onChange={setHomework} /> : (

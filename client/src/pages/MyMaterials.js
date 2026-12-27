@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import HandIn from '../components/HandIn'; // 📥 step 5
+import HandIn, { Checked } from '../components/HandIn'; // 📥 step 5
 
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the student's page MY MATERIALS (/my-materials): the homework to do, then one box per
 // subject. HomeworkBox is the small box at the top of the dashboard. Both show nothing to students the new system is not
@@ -20,8 +20,9 @@ const Line = ({ h, label, navigate, onChange }) => (
   <div style={{ borderTop: '1px solid #f1f2f6', padding: '9px 0', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
     <div style={{ flex: '1 1 200px' }}>
       <div style={{ fontWeight: 'bold' }}>{h.lesson ? `Lesson: ${h.what}` : h.what}</div>
-      <div style={small}>{[label, forWhen(h), h.lesson ? `Read it, do its homework, take the quiz, then tap "I finished the homework"` : HOW[h.handIn]].filter(Boolean).join(' · ')}</div>
+      <div style={small}>{[label, h.checked?.result === 'done' ? '' : forWhen(h), h.checked?.result === 'done' ? '' : h.lesson ? `Read it, do its homework, take the quiz, then tap "I finished the homework"` : HOW[h.handIn]].filter(Boolean).join(' · ')}</div>
       {h.note && <div style={{ fontSize: '14px', marginTop: '2px' }}>💬 {h.note}</div>}
+      <Checked h={h} />
     </div>
     {h.lesson
       ? <span>{h.handedAt && <b style={{ color: '#1e8449', fontSize: '14px' }}>Handed in ✓ {date(h.handedAt)} </b>}<button onClick={() => navigate(`/my-lessons/${h.lesson}${h.child ? `?child=${h.child}` : ''}`)} style={btn('#1A4D2E')}>Open the lesson</button></span>
@@ -32,7 +33,7 @@ const Line = ({ h, label, navigate, onChange }) => (
 // To do on top, then "Handed in". ONE list, so a homework that moves keeps its open form (e.g. a photo is being replaced)
 const Lines = ({ todo, done, page, navigate, change }) => [
   ...todo.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} onChange={change} />),
-  done.length > 0 && <div key="handed-in" style={{ margin: '14px 0 6px', fontWeight: 'bold', color: '#1e8449' }}>Handed in</div>,
+  done.length > 0 && <div key="handed-in" style={{ margin: '14px 0 6px', fontWeight: 'bold', color: '#1e8449' }}>Handed in and done</div>,
   ...done.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} onChange={change} />)
 ];
 
@@ -42,7 +43,7 @@ const put = (page, h) => {
   const out = (list) => (list || []).filter((x) => x.id !== h.id);
   const same = (list) => (list || []).map((x) => (x.id === h.id ? h : x));
   const isDone = (page.done || []).some((x) => x.id === h.id);
-  if (h.handedAt) return isDone ? { ...page, done: same(page.done) } : { ...page, todo: out(page.todo), done: [h, ...(page.done || [])] };
+  if (h.handedAt || h.checked?.result === 'done') return isDone ? { ...page, done: same(page.done) } : { ...page, todo: out(page.todo), done: [h, ...(page.done || [])] };
   return isDone ? { ...page, done: out(page.done), todo: [h, ...page.todo] } : { ...page, todo: same(page.todo) };
 };
 const partLabel = (page, h) => page.boxes.find((b) => b.key === h.part)?.label || '';
@@ -57,7 +58,7 @@ export const HomeworkBox = () => {
     return () => { alive = false; };
   }, []);
   if (!page) return null;
-  const fresh = (page.done || []).filter((h) => Date.now() - new Date(h.handedAt) < 86400000); // handed in today: still shown here
+  const fresh = (page.done || []).filter((h) => Date.now() - new Date(h.handedAt || h.checked?.at) < (h.handedAt ? 1 : 3) * 86400000); // handed in today or checked in the last 3 days: still shown here
   const groups = page.children.length ? page.children.map((c) => ({ ...c, todo: page.todo.filter((h) => !h.child || h.child === c.id) })) : [{ id: '', name: '', todo: page.todo }];
   return (
     <div style={{ ...box, border: '2px solid #0984e3' }}>

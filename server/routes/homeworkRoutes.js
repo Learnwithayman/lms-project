@@ -9,11 +9,18 @@ const { allowRoles } = require('../middleware/roleMiddleware');
 
 router.get('/mine', protect, freshOnly, C.mine);
 // 📥 Step 5 (26 Dec): the student hands in their own homework
-const own = [protect, freshOnly, C.ownHomework];
+const own = [protect, freshOnly, C.ownHomework, C.stillOpen];
 router.post('/:id/files', own, C.mayAddFile, express.raw({ type: () => true, limit: `${MAX_MB}mb` }), C.addFile); // after the checks, so a stranger's file is never read
 router.delete('/:id/files/:fileId', own, C.removeFile);
 router.put('/:id/hand-in', own, C.handIn);
 router.put('/:id/practiced', own, C.practiced);
+
+// ✅ Step 6 (27 Dec): the teacher goes over it, at class time only
+const teacher = [protect, allowRoles('teacher'), C.inClass];
+router.get('/check', teacher, C.checkList);
+router.put('/check-all', teacher, C.checkAll);
+router.get('/:id/work', teacher, C.classHomework, C.seeWork);
+router.put('/:id/check', teacher, C.classHomework, C.check);
 
 router.get('/recent', protect, allowRoles('teacher'), C.recent);
 router.put('/session/:id', protect, allowRoles('teacher'), C.fix);

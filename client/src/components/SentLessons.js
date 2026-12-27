@@ -83,8 +83,9 @@ export const SentWork = ({ cls }) => {
   const list = (cls?.sentWork || []).filter((w) => !done[keyOf(w)]);
   if (!list.length) return null;
   const quizLate = {};
-  list.filter((w) => !w.quizDone).forEach((w) => { (quizLate[w.title] = quizLate[w.title] || []).push(w.studentName); });
+  list.filter((w) => !w.quizDone && !w.inHomework).forEach((w) => { (quizLate[w.title] = quizLate[w.title] || []).push(w.studentName); });
   const waiting = list.filter((w) => w.answersWaiting);
+  if (!waiting.length && !Object.keys(quizLate).length) return null; // ✅ Item 47 step 6: inHomework = it is in "Homework to check"
   const show = async (w) => {
     setComment('');
     const who = { id: w.id, child: w.child };

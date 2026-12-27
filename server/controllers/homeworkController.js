@@ -1,5 +1,6 @@
 // 🏠 Item 47 step 4 (25 Dec 2026): the student's page "My materials" and the teacher's correction of a homework (24 hours).
 // 📥 Step 5 (26 Dec 2026): the student hands it in: photos / a PDF, writing, or "I finished" for a ready lesson.
+// ✅ Step 6 (27 Dec 2026): the teacher goes over it in class: Done / Do again / Close it, an optional comment, Undo.
 const asyncHandler = require('express-async-handler');
 const mongoose = require('mongoose');
 const Homework = require('../models/Homework');
@@ -17,10 +18,12 @@ const refuse = (res, code, message) => { res.status(code); throw Object.assign(n
 const day = () => new Date(Date.now() - HW.FIX_HOURS * 3600000);
 const MAX_TEXT = 3000;
 const MAX_NOTE = 500;
+const lastCheck = (h) => (h.checks || [])[(h.checks || []).length - 1] || null;
 // files = the saved files of these homeworks; quizDone = for a ready lesson
 const forStudent = (h, files = [], quizDone = undefined) => ({
   id: String(h._id), child: h.child ? String(h.child) : '', part: h.part, what: HW.whatText(h), note: h.note, handIn: h.handIn, due: h.due,
   teacherName: h.teacherName, at: h.createdAt, lesson: h.sentLesson ? String(h.sentLesson) : '',
+  checked: lastCheck(h) && h.status !== 'handedIn' ? { result: lastCheck(h).result, comment: lastCheck(h).comment, at: lastCheck(h).at } : null, // ✅ step 6
   handedAt: h.status === 'handedIn' ? h.handedAt : null, practicedAt: h.practicedAt || null, quizDone,
   text: h.work?.text || '', toTeacher: h.work?.note || '',
   files: (h.work?.files || []).map((id) => files.find((f) => String(f._id) === String(id))).filter(Boolean).map((f) => { const p = Files.forPage(f); return { id: p.id, type: p.type, size: p.size, open: p.open }; })
@@ -32,6 +35,8 @@ const answer = async (res, id) => {
   const lesson = h.sentLesson ? await SentLesson.findById(h.sentLesson, 'quizTotal tries kids').lean() : null;
   res.json({ homework: forStudent(h, await filesOf([h]), lesson ? SL.quizDoneBy(lesson, h.child) : undefined) });
 };
+
+const lastMoved = (h) => (h.status === 'done' ? lastCheck(h).at : h.handedAt);
 
 // GET /api/homework/mine (a student the new system is on for) → the page "My materials"
 const mine = asyncHandler(async (req, res) => {
@@ -75,7 +80,7 @@ const mine = asyncHandler(async (req, res) => {
       marks: p.key === 'quran_recitation' ? rounds.map((r) => ({ id: String(r._id), what: verses(r), mark: r.finalMark, at: r.classDate })) : []
     });
   }
-  res.json({ children, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => h.status === 'handedIn').sort((a, b) => b.handedAt - a.handedAt).slice(0, 20)), boxes });
+  res.json({ children, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes });
 });
 
 // One class for the correction form
@@ -129,6 +134,12 @@ const ownHomework = async (req, res, next) => {
   if (!req.homework) refuse(res, 404, 'Homework not found.');
   next();
 };
+// ✅ Step 6: after "Done" (or closed) the work stays as it is
+const OPEN = ['todo', 'handedIn'];
+const stillOpen = async (req, res, next) => {
+  if (!OPEN.includes(req.homework.status)) refuse(res, 400, 'Your teacher has already gone over this homework.');
+  next();
+};
 const takesFiles = (h) => ['file', 'lesson'].includes(h.handIn);
 
 // Before the file itself is read: may this homework get one more?
@@ -142,10 +153,10 @@ const mayAddFile = async (req, res, next) => {
 const addFile = asyncHandler(async (req, res) => {
   const h = req.homework;
   const file = await Files.saveUpload(req, res, { purpose: 'homework', homework: h._id, child: h.child, part: h.part });
-  const put = await Homework.updateOne({ _id: h._id, [`work.files.${HW.MAX_FILES - 1}`]: { $exists: false } }, { $push: { 'work.files': file._id } });
+  const put = await Homework.updateOne({ _id: h._id, status: { $in: OPEN }, [`work.files.${HW.MAX_FILES - 1}`]: { $exists: false } }, { $push: { 'work.files': file._id } });
   if (!put.modifiedCount) { // two sent at the same moment, or the homework was taken off meanwhile
     await Files.binFile(res, await StoredFile.findById(file._id));
-    refuse(res, 400, `This file is not added: up to ${HW.MAX_FILES} for one homework.`);
+    refuse(res, 400, `This file is not added: up to ${HW.MAX_FILES} for one homework, before your teacher goes over it.`);
   }
   await answer(res, h._id);
 });
@@ -174,11 +185,8 @@ const handIn = asyncHandler(async (req, res) => {
     const lesson = await SentLesson.findById(h.sentLesson, 'quizTotal tries kids').lean();
     if (lesson && !SL.quizDoneBy(lesson, h.child)) refuse(res, 400, 'Please do the quiz of this lesson first.');
   }
-  h.work.text = text;
-  h.work.note = words(req.body?.note, MAX_NOTE);
-  h.status = 'handedIn';
-  h.handedAt = new Date();
-  await h.save();
+  const put = await Homework.updateOne({ _id: h._id, status: { $in: OPEN } }, { 'work.text': text, 'work.note': words(req.body?.note, MAX_NOTE), status: 'handedIn', handedAt: new Date() });
+  if (!put.matchedCount) refuse(res, 400, 'Your teacher has already gone over this homework.'); // in this very moment
   await answer(res, h._id);
 });
 
@@ -194,8 +202,92 @@ const practiced = asyncHandler(async (req, res) => {
 // The homework of a ready lesson, for the lesson page (null = the new system is not on, or the lesson is older than it)
 const ofLesson = async (user, lesson, child) => {
   if (!(await F.isOnFor(user))) return null;
-  const h = await Homework.findOne({ student: user._id, sentLesson: lesson._id, child: child || null }).sort({ createdAt: -1 }).lean();
+  const all = await Homework.find({ student: user._id, sentLesson: lesson._id, child: child || null }).sort({ createdAt: -1 }).lean();
+  const h = all.find((x) => x.status === 'todo') || all[0]; // given in two classes: the one still to do
   return h && forStudent(h, await filesOf([h]), SL.quizDoneBy(lesson, child));
 };
 
-module.exports = { mine, recent, fix, ownHomework, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson };
+// ✅ STEP 6: THE TEACHER, IN CLASS. ?class= / body.class = the Calendar class of the card; the server reads it again each time
+const inClass = asyncHandler(async (req, res, next) => {
+  const id = req.method === 'GET' ? req.query.class : req.body?.class;
+  req.now = await HW.classNow(req.user, typeof id === 'string' ? id : '');
+  if (!req.now.ok) refuse(res, 403, req.now.message);
+  next();
+});
+const childName = (h, now) => {
+  const u = now.users.find((x) => String(x._id) === String(h.student));
+  const c = h.child && (u.children || []).find((x) => String(x._id) === String(h.child));
+  return c ? `${c.name}${now.group ? ` (${u.name})` : ''}` : now.group ? u.name : '';
+};
+const cardRows = async (rows, now, teacher) => {
+  const label = Object.fromEntries((await SP.listParts()).map((p) => [p.key, p.label]));
+  const lessons = await SentLesson.find({ _id: { $in: rows.map((h) => h.sentLesson).filter(Boolean) } }, 'quizTotal tries kids').lean();
+  return rows.map((h) => {
+    const l = h.sentLesson && lessons.find((x) => String(x._id) === String(h.sentLesson));
+    const mineNow = HW.checkedNow(h, now, teacher);
+    return {
+      id: String(h._id), item: String(h.item), who: childName(h, now), what: HW.whatText(h), partLabel: label[h.part] || '', handIn: h.handIn, given: h.createdAt,
+      handedAt: h.status === 'handedIn' ? h.handedAt : null, practicedAt: h.practicedAt || null, quizDone: l ? SL.quizDoneBy(l, h.child) : undefined,
+      hasWork: !!(h.work?.files?.length || h.work?.text || h.work?.note), checked: mineNow ? { result: mineNow.result, comment: mineNow.comment } : null
+    };
+  });
+};
+
+// GET /api/homework/check?class= → { rows } (no photos or writing here: those open one by one)
+const checkList = asyncHandler(async (req, res) => {
+  res.json({ rows: await cardRows(await HW.toCheck(req.now, req.user), req.now, req.user) });
+});
+
+const classHomework = asyncHandler(async (req, res, next) => {
+  const h = mongoose.Types.ObjectId.isValid(req.params.id) ? await Homework.findById(req.params.id) : null;
+  if (!h || !HW.isForClass(h, req.now, req.user)) refuse(res, 404, 'Homework not found.');
+  req.homework = h;
+  next();
+});
+
+// GET /api/homework/:id/work?class= → { work: { who, what, text, toTeacher, files } }
+const seeWork = asyncHandler(async (req, res) => {
+  const h = req.homework.toObject();
+  const s = forStudent(h, await filesOf([h]));
+  res.json({ work: { id: s.id, who: childName(h, req.now), what: s.what, note: s.note, handedAt: s.handedAt, text: s.text, toTeacher: s.toTeacher, files: s.files } });
+});
+
+// PUT /api/homework/:id/check { class, result: done | again | closed | undo | comment, comment }
+const check = asyncHandler(async (req, res) => {
+  const h = req.homework;
+  const { result } = req.body;
+  const comment = typeof req.body.comment === 'string' ? req.body.comment.trim().slice(0, MAX_NOTE) : '';
+  const now = HW.checkedNow(h, req.now, req.user);
+  if (result === 'undo' || result === 'comment') {
+    if (!now) refuse(res, 400, 'This can be changed only in the class where you tapped it.');
+    if (result === 'comment') now.comment = comment;
+    else {
+      // handed in again since "Do again": the new work stays handed in
+      if (!(now.result === 'again' && h.status === 'handedIn')) Object.assign(h, { status: now.before.status, handedAt: now.before.handedAt || null, practicedAt: now.before.practicedAt || null, due: now.before.due || '' });
+      h.checks.pop();
+    }
+  } else {
+    if (!OPEN.includes(h.status)) refuse(res, 400, 'This homework is already gone over. Please refresh the list.');
+    const ready = h.status === 'handedIn' || h.handIn === 'class';
+    if (['done', 'again'].includes(result) && !ready) refuse(res, 400, 'This homework is not handed in yet.');
+    if (result === 'closed' && h.status === 'handedIn') refuse(res, 400, 'The student has handed it in. Please choose Done or Do again.');
+    if (!['done', 'again', 'closed'].includes(result)) refuse(res, 400, 'Please choose Done or Do again.');
+    h.checks.push({ result, comment, teacher: req.user._id, teacherName: req.user.name || '', before: { status: h.status, handedAt: h.handedAt, practicedAt: h.practicedAt, due: h.due } });
+    if (result === 'again') Object.assign(h, { status: 'todo', handedAt: null, practicedAt: null, due: '' }); // for the next class; the work stays, to change it
+    else h.status = result;
+  }
+  await h.save();
+  res.json({ row: (await cardRows([h.toObject()], req.now, req.user))[0] });
+});
+
+// PUT /api/homework/check-all { class, item } → a group class: Done for everyone who handed this homework in
+const checkAll = asyncHandler(async (req, res) => {
+  const rows = (await HW.toCheck(req.now, req.user)).filter((h) => String(h.item) === String(req.body.item) && h.status === 'handedIn');
+  if (!req.now.group || !rows.length) refuse(res, 400, 'Nobody has handed in this homework yet.');
+  for (const h of rows) {
+    await Homework.updateOne({ _id: h._id, status: 'handedIn' }, { status: 'done', $push: { checks: { result: 'done', comment: '', at: new Date(), teacher: req.user._id, teacherName: req.user.name || '', before: { status: 'handedIn', handedAt: h.handedAt, practicedAt: h.practicedAt, due: h.due } } } });
+  }
+  res.json({ rows: await cardRows(await HW.toCheck(req.now, req.user), req.now, req.user) });
+});
+
+module.exports = { mine, recent, fix, ownHomework, stillOpen, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson, inClass, checkList, classHomework, seeWork, check, checkAll };

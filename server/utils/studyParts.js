@@ -149,6 +149,7 @@ const attachToCards = async (cards, viewer, isTeacher) => {
         // 📤 Item 19 C (17 Dec): sent lessons that need the class: "Quiz not done" / "Answers to go over"
         try {
           const work = await require('./sentLessons').cardWork({ partKeys: options.map((p) => p.key), student, group });
+          if (work.length && cls.homework) await require('./homework').markListed(work); // ✅ Item 47 step 6
           if (work.length) cls.sentWork = work;
         } catch (workErr) {
           console.error('📤 Sent lessons: could not prepare a card:', workErr.message);

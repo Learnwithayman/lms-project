@@ -28,8 +28,9 @@ const _setFetchEvent = (fn) => { fetchEvent = fn; };
 
 const fmt = (d) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-// → { ok: true, start, end, title } or { ok: false, message }
-const teacherClassNow = async (teacher, eventId, now = new Date()) => {
+// → { ok: true, start, end, title, event } or { ok: false, message }
+// lateMinutes: how long after its end the class still counts (only the homework check gives it some: End Class is often pressed late)
+const teacherClassNow = async (teacher, eventId, now = new Date(), lateMinutes = 0) => {
   if (!eventId || typeof eventId !== 'string' || eventId.length > 300) {
     return { ok: false, message: 'Open the lesson from your class card (Open slides), at class time.' };
   }
@@ -47,8 +48,8 @@ const teacherClassNow = async (teacher, eventId, now = new Date()) => {
   if (now < new Date(start.getTime() - BEFORE_MINUTES * 60000)) {
     return { ok: false, message: `This lesson opens ${BEFORE_MINUTES} minutes before your class (${fmt(start)} New York time).` };
   }
-  if (now > end) return { ok: false, message: 'This class has ended. The lesson opens again at your next class.' };
-  return { ok: true, start, end, title: ev.summary || '' };
+  if (now > new Date(end.getTime() + lateMinutes * 60000)) return { ok: false, message: 'This class has ended. The lesson opens again at your next class.' };
+  return { ok: true, start, end, title: ev.summary || '', event: ev };
 };
 
 // Picture links

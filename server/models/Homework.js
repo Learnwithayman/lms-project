@@ -24,7 +24,7 @@ const homeworkSchema = new mongoose.Schema({
   note: { type: String, default: '' },
   handIn: { type: String, enum: ['class', 'file', 'writing', 'lesson'], required: true },
   due: { type: String, default: '' }, // 'YYYY-MM-DD', '' = the next class
-  status: { type: String, enum: ['todo', 'handedIn'], default: 'todo' }, // step 6 adds the rest
+  status: { type: String, enum: ['todo', 'handedIn', 'done', 'closed'], default: 'todo' }, // done / closed: by the teacher (step 6)
   // 📥 Step 5 (26 Dec): what the student handed in. A photo is kept here the moment it is saved; it counts only after "Hand in"
   handedAt: { type: Date, default: null },
   practicedAt: { type: Date, default: null }, // "say it in class": "I practiced it" (not required)
@@ -32,7 +32,17 @@ const homeworkSchema = new mongoose.Schema({
     text: { type: String, default: '' },
     note: { type: String, default: '' }, // a few words to the teacher
     files: [{ type: mongoose.Schema.Types.ObjectId, ref: 'StoredFile' }]
-  }
+  },
+  // ✅ Step 6 (27 Dec): every time the teacher went over it in class. again = back to "to do"; before = to undo a wrong tap
+  checks: [{
+    result: { type: String, enum: ['done', 'again', 'closed'], required: true },
+    comment: { type: String, default: '' },
+    at: { type: Date, default: Date.now },
+    teacher: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    teacherName: { type: String, default: '' },
+    before: { status: String, handedAt: Date, practicedAt: Date, due: String },
+    _id: false
+  }]
 }, { timestamps: true });
 
 homeworkSchema.index({ session: 1, item: 1, student: 1, child: 1 }, { unique: true });
