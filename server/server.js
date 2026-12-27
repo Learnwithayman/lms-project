@@ -89,6 +89,7 @@ app.use('/api/fresh-start', require('./routes/freshStartRoutes')); // 🌱 Item 
 app.use('/api/files', require('./routes/fileRoutes')); // 📎 Item 47 step 3: files in Google Drive (admin and test student only for now)
 app.use('/api/homework', require('./routes/homeworkRoutes')); // 🏠 Item 47 step 4: homework + "My materials" (test student only for now)
 app.use('/api/library', require('./routes/libraryRoutes')); // 📚 Item 47 step 7: the library + the teacher's extras (test student only for now)
+app.use('/api/letters', require('./routes/letterRoutes')); // 🔤 Item 47 step 8: the pronunciation tracker (test student only for now)
 app.use('/api/certificates', require('./routes/certificateRoutes')); // 🏅 Row 48: certificates of appreciation
 app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)
 

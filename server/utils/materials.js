@@ -58,8 +58,8 @@ const classParts = async (now, teacher) => {
   let keys;
   if (now.group) keys = (await require('../models/Group').findById(now.group, 'studyParts').lean())?.studyParts || [];
   else keys = (now.users[0].studyParts || []).filter((e) => !e.teacher || String(e.teacher) === String(teacher._id)).map((e) => e.part);
-  const list = (await require('./studyParts').listParts()).filter((p) => keys.includes(p.key)).map((p) => ({ key: p.key, label: p.label }));
-  return list.length ? list : [{ key: '', label: 'General' }];
+  const list = (await require('./studyParts').listParts()).filter((p) => keys.includes(p.key)).map((p) => ({ key: p.key, label: p.label, subject: p.subject }));
+  return list.length ? list : [{ key: '', label: 'General', subject: '' }];
 };
 const childrenOf = (now) => (now.group ? [] : require('./homework').activeChildren(now.users[0]));
 // Who gets it: [{ student, child }]. children = the ids the teacher chose ([] = all)

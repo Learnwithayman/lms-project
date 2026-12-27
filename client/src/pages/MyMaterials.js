@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import HandIn, { Checked } from '../components/HandIn'; // 📥 step 5
 import OpenMaterial, { kindText } from '../components/OpenMaterial'; // 📎 step 7
+import { MyLetters } from '../components/LetterTracker'; // 🔤 step 8
 
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the student's page MY MATERIALS (/my-materials): the homework to do, then one box per
 // subject. HomeworkBox is the small box at the top of the dashboard. Both show nothing to students the new system is not
@@ -146,6 +147,7 @@ export default function MyMaterials() {
             <h2 style={{ margin: 0, fontSize: '18px' }}>{ICONS[b.subject] || '📘'} {b.label}</h2>
             <div style={small}>{[b.teacherName, mine ? `${mine} homework to do` : ''].filter(Boolean).join(' · ')}</div>
             {b.at[child] && <p style={{ margin: '10px 0 0' }}><b>You are at:</b> {b.at[child]}</p>}
+            <MyLetters letters={b.letters?.[child]} />
             <Materials title="Materials" list={materials.filter((m) => m.source === 'library')} />
             <Materials title="Extras" list={materials.filter((m) => m.source === 'extra')} extra />
             {b.lessons.length > 0 && (
@@ -165,7 +167,7 @@ export default function MyMaterials() {
                 {b.marks.map((m) => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', padding: '6px 0', borderTop: '1px solid #f1f2f6' }}><span>{m.what} <span style={small}>· {date(m.at)}</span></span><b>{m.mark}/10</b></div>)}
               </div>
             )}
-            {!b.at[child] && !materials.length && !b.lessons.length && !b.marks.length && <p style={{ ...small, margin: '8px 0 0' }}>Nothing here yet. It fills in after your classes.</p>}
+            {!b.at[child] && !b.letters?.[child]?.work.length && !b.letters?.[child]?.ok.length && !materials.length && !b.lessons.length && !b.marks.length && <p style={{ ...small, margin: '8px 0 0' }}>Nothing here yet. It fills in after your classes.</p>}
           </div>
         );
       })}

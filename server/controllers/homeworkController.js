@@ -83,6 +83,10 @@ const mine = asyncHandler(async (req, res) => {
       marks: p.key === 'quran_recitation' ? rounds.map((r) => ({ id: String(r._id), what: verses(r), mark: r.finalMark, at: r.classDate })) : []
     });
   }
+  // 🔤 Step 8: "My letters", in the box of the recitation (or of the Arabic, for a student who has no recitation)
+  const letterRows = await require('../models/LetterMark').find({ student: me._id, state: { $ne: '' } }, 'child sound state').lean();
+  const lettersBox = boxes.find((b) => b.key === 'quran_recitation') || boxes.find((b) => b.subject === 'arabic') || boxes.find((b) => b.subject === 'quran') || boxes[0];
+  if (lettersBox && letterRows.length) lettersBox.letters = Object.fromEntries((children.length ? children.map((c) => c.id) : ['']).map((id) => [id, require('../utils/letters').summary(letterRows, id)]));
   res.json({ children, materials, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes });
 });
 
