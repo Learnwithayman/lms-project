@@ -72,6 +72,12 @@ router.get('/makeup-info', protect, studentOnly, R.getMakeupInfo);
 router.get('/free-slots', protect, studentOnly, R.getStudentFreeSlots);
 router.post('/postpone', protect, studentOnly, R.studentPostpone);
 router.post('/book-makeup', protect, studentOnly, R.bookMakeup);
+// 🕒 Item 54: the family changes one class time / a weekly time themselves (at once, 5+ hours before)
+router.get('/change-time/options', protect, studentOnly, R.getChangeTimeOptions);
+router.post('/change-time', protect, studentOnly, R.studentChangeTime);
+router.get('/weekly-change/options', protect, studentOnly, R.getWeeklyChangeOptions);
+router.get('/weekly-change/free', protect, studentOnly, R.getWeeklyChangeFree);
+router.post('/weekly-change', protect, studentOnly, R.studentWeeklyChange);
 
 // ==========================================
 // 📡 ADMIN COMMAND CENTER & SUBSCRIPTIONS
@@ -93,6 +99,9 @@ router.get('/admin/actions', protect, adminOnly, R.getAdminActions); // ↩️ S
 router.post('/admin/actions/:id/undo', protect, adminOnly, R.undoAdminAction); // ↩️ Step 31: undo one
 router.post('/admin/student/:id/weekly-classes', protect, adminOnly, R.adminSetupWeekly); // 📅 Step 33: set up weekly classes + welcome
 router.post('/admin/student/:id/welcome', protect, adminOnly, R.adminResendWelcome); // 💌 13 Dec: send the welcome again
+router.get('/admin/weekly-change/options', protect, adminOnly, R.getAdminWeeklyChangeOptions); // 🕒 Item 54: change ONE weekly time
+router.get('/admin/weekly-change/free', protect, adminOnly, R.getAdminWeeklyChangeFree);
+router.post('/admin/weekly-change', protect, adminOnly, R.adminWeeklyChange);
 router.get('/message-logs', protect, adminOnly, getMessageLogs); 
 
 // ✨ NEW: Route for Timezone Sync

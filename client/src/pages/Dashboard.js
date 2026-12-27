@@ -19,6 +19,7 @@ import { HomeworkBox } from './MyMaterials'; // 🏠 Item 47 step 4
 import { useFreshStart } from '../utils/freshStart'; // 🌱 Item 47 step 12
 import ChoosePassword from '../components/ChoosePassword'; // 🔐 Item 47 step 12a
 import ClassRecordings from '../components/ClassRecordings'; // 🎥 Item 47 step 12e
+import { ChangeClassTime, ChangeWeeklyTimes } from '../components/ChangeTimes'; // 🕒 Item 54: the family changes a class time
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
@@ -88,6 +89,8 @@ function Dashboard() {
   const [lateBusy, setLateBusy] = useState(null);
   const [latePick, setLatePick] = useState(null); // 👥 Item 42: group class: who is late? { cls, kind: 'late' | 'break', step, again, names, none }
   const [nowTick, setNowTick] = useState(Date.now());
+  const [changeCls, setChangeCls] = useState(null); // 🕒 Item 54: "Change this class time" (one class)
+  const [weeklyOpen, setWeeklyOpen] = useState(false); // 🕒 Item 54: "Change my weekly times (every week)"
 
   // ⏸️ STUDENT PAUSE (Step 3): students who are away / paused
   const [awayStudents, setAwayStudents] = useState([]);
@@ -1495,6 +1498,10 @@ function Dashboard() {
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <h2 style={{ margin: 0 }}>🗓️ Your Schedule</h2>
+        {/* 🕒 Item 54: the weekly times, for good (one class: the button on that class) */}
+        {user?.role?.toLowerCase() === 'student' && (
+          <button onClick={() => setWeeklyOpen(true)} style={{ backgroundColor: '#0984e3', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🔁 Change my weekly times (every week)</button>
+        )}
       </div>
       
       <div style={{ display: 'grid', gap: '20px', marginBottom: '40px' }}>
@@ -1540,6 +1547,7 @@ function Dashboard() {
             const lastLateSent = lp?.reminders?.find(r => r.step === lastLateStep)?.sentAt;
             const studentJoined = !!lp?.joinedAt;
             const lateUnlockMs = startMs + LATE_STEP_MIN[1] * 60000;
+            const absentUnlockMs = startMs + 16 * 60000; // ⏳ Item 55 (28 Dec): Absent only after 16 minutes (the 15-minute rule), with a timer like Late
             const nextLateStep = lastLateStep < 3 ? lastLateStep + 1 : null;
             const nextLateUnlockMs = nextLateStep ? startMs + LATE_STEP_MIN[nextLateStep] * 60000 : null;
             const showLateBanner = lastLateStep > 0 || studentJoined;
@@ -1669,7 +1677,13 @@ function Dashboard() {
                         )
                       )}
                       {!cls.groupId && ( // 👥 Step 13: in a group class, absent students are ticked in End class
-                        <button onClick={() => handleAttendance(cls, 'Absent')} style={{ backgroundColor: '#636e72', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>❌ Absent</button>
+                        nowTick < absentUnlockMs ? (
+                          <button disabled title="A student is absent only after 15 minutes. The button opens 16 minutes after the class starts." style={{ backgroundColor: '#dfe6e9', color: '#636e72', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'not-allowed', fontWeight: 'bold' }}>
+                            {isLive ? `⏳ Absent available in ${fmtCountdown(absentUnlockMs - nowTick)}` : '❌ Absent'}
+                          </button>
+                        ) : (
+                          <button onClick={() => handleAttendance(cls, 'Absent')} style={{ backgroundColor: '#636e72', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>❌ Absent</button>
+                        )
                       )}
                       {/* 🎙️ ITEM 19 A: the recitation counter (only when today's part is Recitation & memorization) */}
                       {(todayParts[classIdentifier] || cls.studyParts?.guess || []).includes('quran_recitation') && (cls.studyParts?.studentId || cls.group?.members?.length > 0) && (
@@ -1691,11 +1705,15 @@ function Dashboard() {
                   {/* 🔁 STEP 7: student postpone (5+ hours before the class) */}
                   {user?.role?.toLowerCase() === 'student' && cls.id && (
                     startDateObj.getTime() - nowTick >= 5 * 60 * 60 * 1000 ? (
+                      <>
+                      {/* 🕒 Item 54: move only this class to a free time (a group class: the admin moves it) */}
+                      {!cls.groupId && <button onClick={() => setChangeCls(cls)} style={{ backgroundColor: '#0984e3', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🕒 Change this class time</button>}
                       <button onClick={() => handlePostpone(cls)} disabled={postponingId === cls.id} style={{ backgroundColor: '#6c5ce7', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: postponingId === cls.id ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                        {postponingId === cls.id ? 'Postponing...' : '🔁 Postpone'}
+                        {postponingId === cls.id ? 'Postponing...' : '⏸ Postpone (book later)'}
                       </button>
+                      </>
                     ) : (
-                      <span title="Classes can be postponed online up to 5 hours before they start. For an emergency, please contact the admin." style={{ color: '#b2bec3', fontSize: '13px', fontWeight: 'bold' }}>🔒 Postpone closed (under 5 hours)</span>
+                      <span title="Classes can be changed or postponed online up to 5 hours before they start. For an emergency, please contact the admin." style={{ color: '#b2bec3', fontSize: '13px', fontWeight: 'bold' }}>🔒 Change / Postpone closed (under 5 hours)</span>
                     )
                   )}
                 </div>
@@ -2144,6 +2162,16 @@ function Dashboard() {
       )}
 
       {/* 📅 STEP 7: BOOK A MAKEUP CLASS (students) */}
+      {/* 🕒 Item 54: change a class time (one class / every week) */}
+      {changeCls && (
+        <ChangeClassTime cls={changeCls} onClose={() => setChangeCls(null)}
+          onDone={() => { setChangeCls(null); const token = localStorage.getItem('token'); fetchClasses(token); }}
+          onPostpone={() => { const c = changeCls; setChangeCls(null); handlePostpone(c); }} />
+      )}
+      {weeklyOpen && (
+        <ChangeWeeklyTimes onClose={() => setWeeklyOpen(false)} onDone={() => { const token = localStorage.getItem('token'); fetchClasses(token); }} />
+      )}
+
       {isMakeupModalOpen && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
           <div style={{ backgroundColor: 'white', padding: '25px', borderRadius: '15px', width: '520px', maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', color: '#2d3436' }}>

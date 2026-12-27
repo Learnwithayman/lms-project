@@ -1087,6 +1087,241 @@ const getClassChanges = handle(async (req, res) => {
   res.status(200).json(changes);
 });
 
+// ==========================================
+// 🕒 ITEM 54 (28 Dec 2026): THE FAMILY CHANGES A CLASS TIME THEMSELVES
+// ==========================================
+// Ayman's decisions: (1) "🕒 Change this class time" moves ONE class to a free time of the same teacher, earlier or
+// later, within 7 days of its usual day (Q3 A); (2) "🔁 Change my weekly times (every week)" moves one weekly class
+// for good, from a week the family chooses; (3) both change AT ONCE (no admin approval, Q1 B), up to 5 hours before
+// the class (Q2 A); the teacher group is told (Cairo time) and the family gets a confirmation (their own time only,
+// no Cairo time). Postpone stays as it is (Q4). The admin can change a weekly time from the Manage window too.
+const MOVE_WINDOW_DAYS = 7;
+const arg = (req, k) => ((req.body && req.body[k] != null) ? req.body[k] : (req.query && req.query[k] != null ? req.query[k] : undefined));
+const WEEKS_CHECKED = 4; // a new weekly time must be free in each of the first 4 weeks
+const isGroupClass = (ev) => /LMSGroupID\s*:/i.test((ev && ev.description) || ''); // 👥 a group class is moved by the admin only
+
+// the time of day and weekday of a date in a zone: { weekday: 0-6, time: 'HH:MM' }
+const localParts = (date, tz) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date).map((x) => [x.type, x.value]));
+  return { weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), time: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` };
+};
+const weeklyLabel = (weekday, time) => `${WEEKDAYS[weekday]} ${hm12(time)}`;
+const familyTime = (date, tz) => `${A.fmtTime(date, tz)} (${zoneName(tz)} time)`;
+
+// The class a family wants to move, with its child and teacher (404 / 403 / 409 like Postpone)
+const loadOwnClass = async (req) => {
+  const ev = await loadEvent(arg(req, 'eventId'));
+  if (isGroupClass(ev)) throw new HttpError(400, 'This is a group class, so its time can only be changed by the admin. Please message us on WhatsApp.');
+  if (!classBelongsToStudent(parseEventStudent(ev), req.user)) throw new HttpError(403, 'This class is not yours.');
+  const start = A.eventStart(ev);
+  if (start.getTime() - Date.now() < A.NOTICE_HOURS * A.HOUR) {
+    throw new HttpError(400, `It is too late to change this class online (less than ${A.NOTICE_HOURS} hours before). For an emergency, please contact the admin.`);
+  }
+  const { teachers, students } = await A.loadPeople();
+  const me = students.find((s) => String(s._id) === String(req.user._id)) || req.user;
+  const who = A.resolveStudentOfEvent(ev, A.familyOf(me, students), arg(req, 'studentId'));
+  if (!who.student && who.choices.length > 1) {
+    throw new HttpError(409, 'Which child is this class for?', { choices: who.choices.map((s) => ({ id: String(s._id), name: s.name })) });
+  }
+  const student = await User.findById((who.student || me)._id);
+  const teacher = A.teacherOfEvent(ev, teachers);
+  if (!teacher || !A.hasHours(teacher)) throw new HttpError(400, "Your teacher's free times are not in the LMS yet. Please use Postpone, or message us on WhatsApp.");
+  return { ev, start, student, teacher };
+};
+
+// Free times for ONE class: the same length, within 7 days of it, 5+ hours from now; the class itself does not count as busy
+const oneClassSlots = async ({ ev, start, student, teacher }) => {
+  const from = new Date(Math.max(Date.now() + A.NOTICE_HOURS * A.HOUR, start.getTime() - MOVE_WINDOW_DAYS * A.DAY));
+  const to = new Date(start.getTime() + MOVE_WINDOW_DAYS * A.DAY);
+  const events = (await A.listEvents(from.getTime() - A.DAY, to.getTime() + A.DAY)).filter((x) => x.id !== ev.id);
+  return A.freeSlots({ teacher, student, durationMin: A.eventMinutes(ev), from, to, events }).filter((d) => d.getTime() !== start.getTime());
+};
+
+// @route GET /api/schedule/change-time/options?eventId=&studentId= (Student)
+const getChangeTimeOptions = handle(async (req, res) => {
+  const c = await loadOwnClass(req);
+  const tz = msgTz(c.ev, c.student);
+  const slots = await oneClassSlots(c);
+  res.status(200).json({ title: c.ev.summary || '', start: c.start, minutes: A.eventMinutes(c.ev), teacherName: c.teacher.name, timeZone: tz, slots });
+});
+
+// @route POST /api/schedule/change-time { eventId, start, studentId? } (Student) — moves this one class at once
+const studentChangeTime = handle(async (req, res) => {
+  const c = await loadOwnClass(req);
+  const newStart = new Date(arg(req, 'start'));
+  const slots = await oneClassSlots(c);
+  if (Number.isNaN(newStart.getTime()) || !slots.some((s) => s.getTime() === newStart.getTime())) {
+    throw new HttpError(409, 'This time is no longer free. Please choose another time.');
+  }
+  const { ev, start, student, teacher } = c;
+  const evTz = (ev.start && ev.start.timeZone) || A.STUDENT_TZ;
+  await A.patchEvent(ev.id, {
+    start: { dateTime: newStart.toISOString(), timeZone: evTz },
+    end: { dateTime: new Date(newStart.getTime() + A.eventMinutes(ev) * A.MIN).toISOString(), timeZone: evTz }
+  });
+  logChange({ action: 'move', by: 'student', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: ev.id, title: ev.summary, oldStart: start, newStart, reason: 'Class time changed by the family (this class only)' });
+  const tz = msgTz(ev, student);
+  await toStudent(student, M.studentMoved(student, familyTime(start, tz), familyTime(newStart, tz), null), ev);
+  await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(start), `moved by the family to *${cairo(newStart)} Cairo* (this class only)`), ev);
+  res.status(200).json({ message: `Done! Your class is now on ${A.fmtTime(newStart, tz)}. Your teacher has been told.`, start: newStart });
+});
+
+// ---------- 🔁 every week ----------
+// The weekly classes of these students (one line per weekly series) with their next classes (5+ hours away)
+const weeklySeriesOf = async (kids, minNoticeHours) => {
+  const { teachers, students } = await A.loadPeople();
+  const now = Date.now();
+  const events = await A.listEvents(now, now + 5 * 7 * A.DAY);
+  const out = [];
+  for (const kid of kids) {
+    const mine = events.filter((ev) => ev.recurringEventId && !isGroupClass(ev) && classIsStudents(ev, kid, students))
+      .sort((a, b) => A.eventStart(a) - A.eventStart(b));
+    const ids = [...new Set(mine.map((ev) => ev.recurringEventId))];
+    for (const id of ids) {
+      const list = mine.filter((ev) => ev.recurringEventId === id);
+      const first = list[0];
+      const teacher = A.teacherOfEvent(first, teachers);
+      const tz = msgTz(first, kid);
+      const p = localParts(A.eventStart(first), tz);
+      out.push({
+        seriesId: id, studentId: String(kid._id), studentName: kid.name, teacher, teacherName: teacher ? teacher.name : '',
+        timeZone: tz, weekday: p.weekday, time: p.time, minutes: A.eventMinutes(first), label: weeklyLabel(p.weekday, p.time),
+        next: list.map((ev) => A.eventStart(ev)).filter((d) => d.getTime() - now >= minNoticeHours * A.HOUR).slice(0, 4)
+      });
+    }
+  }
+  return out.sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
+};
+const seriesView = (s) => ({ seriesId: s.seriesId, studentId: s.studentId, studentName: s.studentName, teacherName: s.teacherName, timeZone: s.timeZone, weekday: s.weekday, time: s.time, minutes: s.minutes, label: s.label, next: s.next, canChange: !!s.teacher && A.hasHours(s.teacher) && s.next.length > 0 });
+
+// Weekly times free for this teacher and child in each of the first 4 weeks, starting in the week of `from`
+// (the first class that changes). The old weekly class does not count as busy; the teacher's days off do not hide a
+// weekly time (they are single days, not the weekly hours).
+const weeklyFreeTimes = async (series, student, from, minNoticeHours) => {
+  const tz = series.timeZone;
+  const W = Math.max(Date.now() + minNoticeHours * A.HOUR, new Date(from).getTime() - 3 * A.DAY);
+  const end = W + WEEKS_CHECKED * 7 * A.DAY;
+  const events = (await A.listEvents(W - A.DAY, end + A.DAY)).filter((ev) => ev.recurringEventId !== series.seriesId && ev.id !== series.seriesId);
+  const t = series.teacher.toObject ? series.teacher.toObject() : { ...series.teacher };
+  t.availability = { ...(t.availability || {}), blocked: [] };
+  const free = A.freeSlots({ teacher: t, student, durationMin: series.minutes, from: new Date(W), to: new Date(end), events });
+  const set = new Set(free.map((d) => d.getTime()));
+  const seen = new Set();
+  const times = [];
+  for (const d of free) {
+    if (d.getTime() >= W + 7 * A.DAY) break;
+    const p = localParts(d, tz);
+    const key = `${p.weekday} ${p.time}`;
+    if (seen.has(key) || (p.weekday === series.weekday && p.time === series.time)) continue;
+    seen.add(key);
+    const day = A.dayIn(d, tz);
+    let ok = true;
+    for (let k = 1; k < WEEKS_CHECKED && ok; k++) ok = set.has(A.zonedToUtc(A.addDays(day, 7 * k), p.time, tz).getTime());
+    if (ok) times.push({ weekday: p.weekday, time: p.time, label: weeklyLabel(p.weekday, p.time), firstStart: d });
+  }
+  return times;
+};
+
+const kidsFor = async (req, admin) => {
+  if (admin) {
+    const s = await User.findById(arg(req, 'studentId'));
+    if (!s || s.role !== 'student') throw new HttpError(404, 'Student not found.');
+    return [s];
+  }
+  const { students } = await A.loadPeople();
+  const me = students.find((s) => String(s._id) === String(req.user._id)) || req.user;
+  return A.familyOf(me, students); // 👪 brothers / sisters on the same group link
+};
+const findSeries = async (req, admin) => {
+  const kids = await kidsFor(req, admin);
+  const all = await weeklySeriesOf(kids, admin ? 0 : A.NOTICE_HOURS);
+  const seriesId = arg(req, 'seriesId');
+  const series = all.find((s) => s.seriesId === seriesId && (!arg(req, 'studentId') || s.studentId === String(arg(req, 'studentId'))));
+  if (!series) throw new HttpError(404, 'This weekly class was not found. Please refresh the page.');
+  if (!series.teacher || !A.hasHours(series.teacher)) throw new HttpError(400, "The teacher's free times are not in the LMS yet. Please message us on WhatsApp.");
+  const from = new Date(arg(req, 'from'));
+  const fromOk = series.next.find((d) => Math.abs(d.getTime() - from.getTime()) < A.MIN);
+  if (!fromOk) throw new HttpError(400, 'Please choose the first class that changes.');
+  const student = kids.find((k) => String(k._id) === series.studentId);
+  return { series, student: await User.findById(student._id), from: fromOk };
+};
+
+// @route GET /api/schedule/weekly-change/options (Student) · /admin/weekly-change/options?studentId= (Admin)
+const weeklyOptions = (admin) => handle(async (req, res) => {
+  const kids = await kidsFor(req, admin);
+  const series = await weeklySeriesOf(kids, admin ? 0 : A.NOTICE_HOURS);
+  res.status(200).json({ weekly: series.map(seriesView), noticeHours: admin ? 0 : A.NOTICE_HOURS });
+});
+
+// @route GET /api/schedule/weekly-change/free?seriesId=&from=&studentId= (Student) · /admin/weekly-change/free (Admin)
+const weeklyFree = (admin) => handle(async (req, res) => {
+  const { series, student, from } = await findSeries(req, admin);
+  const times = await weeklyFreeTimes(series, student, from, admin ? 0 : A.NOTICE_HOURS);
+  res.status(200).json({ timeZone: series.timeZone, minutes: series.minutes, times });
+});
+
+// @route POST /api/schedule/weekly-change { seriesId, from, weekday, time, studentId? } (Student) · /admin/weekly-change (Admin)
+// The old weekly class stops just before `from`; a new weekly class starts in that week at the new time.
+const weeklyChange = (admin) => handle(async (req, res) => {
+  const { series, student, from } = await findSeries(req, admin);
+  const times = await weeklyFreeTimes(series, student, from, admin ? 0 : A.NOTICE_HOURS);
+  const pick = times.find((x) => x.weekday === Number(arg(req, 'weekday')) && x.time === String(arg(req, 'time')));
+  if (!pick) throw new HttpError(409, 'This time is no longer free every week. Please choose another time.');
+  const { endSeriesNow } = require('./pauseController');
+  const master = await A.getEvent(series.seriesId);
+  const tz = series.timeZone;
+  const day = A.dayIn(pick.firstStart, tz);
+  let created;
+  try {
+    created = await A.insertEvent({
+      summary: master.summary || student.name,
+      description: master.description || '',
+      start: { dateTime: `${day}T${pick.time}:00`, timeZone: tz },
+      end: { dateTime: localEnd(day, pick.time, series.minutes), timeZone: tz },
+      recurrence: ['RRULE:FREQ=WEEKLY'],
+      ...(master.location ? { location: master.location } : {}),
+      ...(master.colorId ? { colorId: master.colorId } : {})
+    });
+  } catch (error) {
+    throw new HttpError(500, `Google Calendar refused the change (${error.message}). Nothing was changed.`);
+  }
+  let ended;
+  try {
+    ended = await endSeriesNow(series.seriesId, from);
+  } catch (error) {
+    try { await A.deleteEvent(created.id); } catch (e) { /* nothing half done */ }
+    throw new HttpError(500, `The old weekly class could not be stopped (${error.message}). Nothing was changed.`);
+  }
+  const teacher = series.teacher;
+  const firstStart = pick.firstStart;
+  const before = series.label;
+  const cairoP = localParts(firstStart, A.CAIRO_TZ);
+  const oldCairo = localParts(from, A.CAIRO_TZ);
+  logChange({ action: 'move', by: admin ? 'admin' : 'student', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: created.id, title: master.summary, oldStart: from, newStart: firstStart, reason: `Weekly time changed (every week) by the ${admin ? 'admin' : 'family'}: ${before} → ${pick.label}` });
+
+  const familyText = `السلام عليكم / Assalamu Alaikum 🌙\n\n📅 *Your weekly class time has changed*\n👩‍🏫 *Teacher:* ${teacher.name}\n\n❌ *Before:* every ${before}\n✅ *From now on:* every *${pick.label}* (${zoneName(tz)} time)\n⏭️ *First class at the new time:* ${A.fmtTime(firstStart, tz)}\n\nYour other classes stay the same. Your dashboard shows the new time already.\n\n*Learn With Ayman Team*`;
+  const teacherText = `السلام عليكم ${teacher.name} 🌿\n\n📅 *Weekly class time changed*\n👤 *Student:* ${student.name}\n\n❌ *Before:* every ${weeklyLabel(oldCairo.weekday, oldCairo.time)} Cairo\n✅ *From now on:* every *${weeklyLabel(cairoP.weekday, cairoP.time)} Cairo*\n⏭️ *First class:* ${cairo(firstStart)} Cairo\n\nIt is on your dashboard now.\n\n*Learn With Ayman Admin Team*`;
+  let undoMsg = '';
+  if (admin) { // ↩️ like Set up weekly classes: the admin can undo it for 10 minutes; messages wait 1 minute
+    const ctx = U.newAction(req, 'setup', { student });
+    ctx.undo = { studentId: student._id, teacherId: teacher._id, createdSeries: [created.id], assignedAdded: false, endedSeries: ended ? [ended] : [], title: `${student.name}'s weekly class`, correction: 'Your weekly class time was NOT changed: it stays as it was.' };
+    ctx.label = `Changed ${student.name}'s weekly class: ${before} → ${pick.label} (${zoneName(tz)} time)`;
+    await U.heldSend(ctx, (eventGroupLinks(master).student) || student.studentGroupId, familyText);
+    await U.heldSend(ctx, (classBelongsToTeacher(eventTeacherCodes(master), teacher) && eventGroupLinks(master).teacher) || teacher.teacherGroupId, teacherText);
+    undoMsg = undoNote(await U.saveAction(ctx));
+  } else {
+    await toStudent(student, familyText, master);
+    await toTeacher(teacher, teacherText, master);
+  }
+  res.status(200).json({ message: `Done! From now on the class is every ${pick.label} (${zoneName(tz)} time). The first one is on ${A.fmtTime(firstStart, tz)}.${admin ? '' : ' Your teacher has been told.'}${undoMsg}`, firstStart });
+});
+const getWeeklyChangeOptions = weeklyOptions(false);
+const getWeeklyChangeFree = weeklyFree(false);
+const studentWeeklyChange = weeklyChange(false);
+const getAdminWeeklyChangeOptions = weeklyOptions(true);
+const getAdminWeeklyChangeFree = weeklyFree(true);
+const adminWeeklyChange = weeklyChange(true);
+
 module.exports = {
   getMyAvailability, saveMyAvailability, confirmMyAvailability,
   getMakeupInfo, getStudentFreeSlots, studentPostpone, bookMakeup,
@@ -1094,5 +1329,7 @@ module.exports = {
   getAdminStudentManage, adminGrantCredit, adminBookClass, // 🛠️ Step 11
   getAdminActions, undoAdminAction, // ↩️ Step 31
   adminSetupWeekly, // 📅 Step 33
+  getChangeTimeOptions, studentChangeTime, getWeeklyChangeOptions, getWeeklyChangeFree, studentWeeklyChange, // 🕒 Item 54
+  getAdminWeeklyChangeOptions, getAdminWeeklyChangeFree, adminWeeklyChange, // 🕒 Item 54
   notifyWaitingStudents
 };

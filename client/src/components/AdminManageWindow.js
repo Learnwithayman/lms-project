@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { postWithClashCheck } from './WeeklyClassesForm'; // 📅 Item 34: clash warning + Book anyway
+import { ChangeWeeklyTimes } from './ChangeTimes'; // 🕒 Item 54: change ONE weekly time for good
 
 // ==========================================
 // 🛠️ STEP 11 (23 Nov): ADMIN "MANAGE" WINDOW
@@ -55,6 +56,7 @@ function SlotPicker({ slots, picked, manual, onPick, onManual }) {
 
 function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, onClose, onChanged }) {
   const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+  const [weeklyOpen, setWeeklyOpen] = useState(false); // 🕒 Item 54
   const [studentId, setStudentId] = useState(initialStudentId || '');
   const [choices, setChoices] = useState([]);          // brothers / sisters to choose from (class opened from the live monitor)
   const [resolveError, setResolveError] = useState('');
@@ -347,6 +349,9 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
           <>
             {!data && !focusEvent && <p>Loading...</p>}
             {hasStudent && classes.length === 0 && <p style={{ fontSize: '13px', color: '#636e72' }}>No classes in the next 30 days.</p>}
+            {/* 🕒 Item 54: one weekly class to a new time, every week (the others stay) */}
+            {hasStudent && <button type="button" onClick={() => setWeeklyOpen(true)} style={{ ...btn('#6c5ce7'), marginBottom: '10px' }}>🔁 Change a weekly time (every week)</button>}
+            {weeklyOpen && hasStudent && <ChangeWeeklyTimes admin studentId={data.student.id} apiUrl={apiUrl} onClose={() => setWeeklyOpen(false)} onDone={() => { loadOverview(data.student.id); onChanged && onChanged(); }} />}
             {classes.map((c) => (
               <div key={c.id} style={{ ...box, borderColor: act && act.cls.id === c.id ? '#0984e3' : '#e9eef2' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
