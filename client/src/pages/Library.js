@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { prepareFile, sizeText } from '../utils/photo';
 import OpenMaterial, { kindText } from '../components/OpenMaterial';
+import { AllPosts } from '../components/ClassroomPosts'; // 📢❓ LWA Classroom
 
 // 📚 ITEM 47 step 7 (27 Dec 2026): THE LIBRARY (/library), admin only: our own files and links, by subject, that teachers pick
 // from in class; and "Extras from teachers": everything the teachers added themselves (open, remove, add to the library).
@@ -172,6 +173,8 @@ export default function Library() {
           </div>
         ))}
       </div>
+
+      <AllPosts style={box} />
     </div>
   );
 }

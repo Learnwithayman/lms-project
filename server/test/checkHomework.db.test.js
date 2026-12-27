@@ -13,6 +13,9 @@ const HW = require('../utils/homework');
 const SL = require('../utils/sentLessons');
 const LA = require('../utils/lessonAccess');
 
+const W = require('../utils/whatsappBot');
+const sent = [];
+W.sendMessage = async (to, text) => { sent.push({ to, text }); return true; };
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2000, 7)]);
 const T = { sara: 'https://chat.whatsapp.com/TESTteacherSara1', omar: 'https://chat.whatsapp.com/TESTteacherOmar1' };
 const L = { zed: 'https://chat.whatsapp.com/TESTfamilyZed123', twins: 'https://chat.whatsapp.com/TESTfamilyTwin12', real: 'https://chat.whatsapp.com/TESTfamilyReal12' };
@@ -50,6 +53,7 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     const app = express();
     app.use(express.json());
     app.use('/api/homework', require('../routes/homeworkRoutes'));
+    app.use('/api/classroom', require('../routes/classroomRoutes'));
     app.use('/api/files', require('../routes/fileRoutes'));
     app.use('/api/class-history', require('../routes/classHistoryRoutes'));
     server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -302,6 +306,107 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     assert.deepEqual([await open(sara, `student=${real._id}`), await open(sara, `group=${group._id}`), await open(omar, `group=${group._id}`), await open(omar, `student=${real._id}`)], [200, 200, 403, 403]);
     const history = async (who, q) => (await call(who, 'GET', `/api/class-history/taught?${q}`)).status;
     assert.deepEqual([await history(sara, `student=${zed._id}`), await history(sara, `group=${group._id}`), await history(omar, `student=${real._id}`), await history(zed, `student=${zed._id}`)], [200, 200, 403, 403]);
+  });
+
+  test('📢 announcements: the teacher posts, the family gets one short message without the text, only the teacher changes it', async () => {
+    sent.length = 0;
+    zed.assignedTeachers = [sara._id]; await zed.save();
+    const url = '/api/classroom/announcements';
+    const posts = async (who) => (await mine(who)).announcements;
+    const post = (who, body) => call(who, 'POST', url, { student: String(zed._id), ...body });
+    const made = await post(sara, { text: ' Bring your Mushaf ', url: 'youtube.com/watch?v=abcdefghijk' });
+    assert.deepEqual([made.status, made.data.messaged, made.data.announcements.length, made.data.announcements[0].mine], [201, true, 1, true]);
+    assert.deepEqual([sent.length, sent[0].to, /New announcement for Zed Tester/.test(sent[0].text), /Mushaf/.test(sent[0].text)], [1, L.zed, true, false]);
+    let seen = await posts(zed);
+    assert.deepEqual([seen.length, seen[0].text, seen[0].teacherName, seen[0].mine, seen[0].attached.youtube], [1, 'Bring your Mushaf', 'Teacher Sara', false, 'abcdefghijk']);
+    assert.equal((await posts(twins)).length, 0);
+    // refused: empty, a bad link, another teacher, a student, a real student before the launch
+    const status = async (p) => (await p).status;
+    assert.deepEqual([await status(post(sara, { text: ' ' })), await status(post(sara, { text: 'a', url: 'http://x.com' })), await status(post(omar, { text: 'a' })), await status(post(zed, { text: 'a' })), await status(post(null, { text: 'a' }))], [400, 400, 403, 403, 401]);
+    real.assignedTeachers = [sara._id]; await real.save();
+    assert.equal(await status(call(sara, 'POST', url, { student: String(real._id), text: 'a' })), 403);
+    // from the class card, another teacher of the class: can post, cannot change what is not theirs
+    const one = made.data.id;
+    assert.equal(await status(call(omar, 'PUT', `${url}/${one}`, { student: String(zed._id), text: 'x' })), 403);
+    zed.studyParts[1].teacher = omar._id; await zed.save();
+    assert.equal(await status(call(omar, 'PUT', `${url}/${one}`, { student: String(zed._id), text: 'x' })), 404);
+    // a photo in place of the link, then changed without it
+    const file = await call(sara, 'PUT', `${url}/${one}/file?student=${zed._id}`, JPG);
+    assert.equal(file.status, 200);
+    seen = await posts(zed);
+    assert.deepEqual([seen[0].url, seen[0].attached.type, (await fetch(`${base}${seen[0].attached.open}`)).status], ['', 'image/jpeg', 200]);
+    await call(sara, 'PUT', `${url}/${one}`, { student: String(zed._id), text: 'New words' });
+    seen = await posts(zed);
+    assert.deepEqual([seen[0].text, seen[0].edited, seen[0].attached.type], ['New words', true, 'image/jpeg']);
+    await call(sara, 'PUT', `${url}/${one}`, { student: String(zed._id), text: 'New words', noFile: true });
+    assert.deepEqual([(await posts(zed))[0].attached, !!(await StoredFile.findOne({})).deletedAt, sent.length], [null, true, 1]);
+    // up to 5 a day, and taken off for the student too
+    for (let i = 0; i < 4; i += 1) assert.equal(await status(post(sara, { text: `n${i}` })), 201);
+    assert.equal(await status(post(sara, { text: 'too many' })), 400);
+    assert.equal(await status(call(sara, 'DELETE', `${url}/${one}?student=${zed._id}`)), 200);
+    assert.equal((await posts(zed)).length, 4);
+    // the admin sees all and can remove
+    const boss = await H.makeUser({ name: 'Boss', email: 'boss@test.local', role: 'admin' });
+    const all = (await call(boss, 'GET', '/api/classroom/all')).data;
+    assert.deepEqual([all.announcements.length, all.announcements[0].to, (await call(sara, 'GET', '/api/classroom/all')).status], [4, 'Zed Tester', 403]);
+    await call(boss, 'DELETE', `/api/classroom/all/${all.announcements[0].id}`);
+    assert.equal((await posts(zed)).length, 3);
+  });
+
+  test('❓ a question about homework: one question, one answer, no message, not a chat', async () => {
+    sent.length = 0;
+    zed.assignedTeachers = [sara._id]; await zed.save();
+    await give(zed, [page()]);
+    const hw = await id({});
+    const ask = (who, text) => call(who, 'POST', `/api/classroom/homework/${hw}/question`, { text });
+    const q = await ask(zed, ' Which page? ');
+    assert.deepEqual([q.status, q.data.question.text, q.data.question.open], [201, 'Which page?', true]);
+    assert.deepEqual([(await ask(zed, 'again')).status, (await ask(twins, 'x')).status, (await ask(real, 'x')).status, (await ask(zed, '')).status], [400, 404, 404, 400]);
+    const one = q.data.question.id;
+    const url = `/api/classroom/questions/${one}`;
+    const card = async (who, c = 'zed') => (await call(who, 'GET', `/api/classroom/questions?class=${c}`));
+    assert.deepEqual((await card(sara)).data.questions.map((x) => [x.text, x.what]), [['Which page?', 'Read page 14']]);
+    assert.equal((await card(omar)).status, 403);
+    assert.equal((await call(sara, 'GET', '/api/homework/classrooms')).data.students[0].questions, 1);
+    assert.equal((await call(omar, 'PUT', url, { class: 'zed', inClass: true })).status, 403);
+    // answered in class, undone, then in writing on any day
+    assert.equal((await call(sara, 'PUT', url, { class: 'zed', answer: ' ' })).status, 400);
+    assert.equal((await call(sara, 'PUT', url, { class: 'zed', inClass: true })).data.question.open, false);
+    assert.equal((await call(sara, 'PUT', url, { class: 'zed', undo: true })).data.question.open, true);
+    assert.equal((await call(sara, 'PUT', url, { student: String(zed._id), answer: 'Page 14, the top half' })).status, 200);
+    let m = await mine(zed);
+    assert.deepEqual([m.questions[0].open, m.questions[0].answer, m.questions[0].answeredName], [false, 'Page 14, the top half', 'Teacher Sara']);
+    assert.equal((await call(zed, 'DELETE', url)).status, 400); // answered: it stays
+    assert.equal((await card(sara)).data.questions.length, 0);
+    // a new one after the answer, taken back
+    const two = await ask(zed, 'And the colors?');
+    assert.equal(two.status, 201);
+    assert.equal((await call(sara, 'PUT', url, { class: 'zed', undo: true })).status, 400); // a newer question waits
+    assert.equal((await call(twins, 'DELETE', `/api/classroom/questions/${two.data.question.id}`)).status, 400);
+    assert.equal((await call(zed, 'DELETE', `/api/classroom/questions/${two.data.question.id}`)).status, 200);
+    m = await mine(zed);
+    assert.deepEqual([m.questions.length, sent.length], [1, 0]);
+    // gone over = no new question
+    await write(zed, hw, 'My homework');
+    await tap(sara, 'zed', hw, 'done');
+    assert.equal((await ask(zed, 'late')).status, 400);
+  });
+
+  test('📢❓ a group class after the launch: the announcement is for everybody, a question only for its student', async () => {
+    sent.length = 0;
+    await require('../models/Setting').updateOne({ key: F.KEY }, { 'value.launched': true });
+    const link = 'https://chat.whatsapp.com/TESTgroupClassA1';
+    const group = await Group.create({ name: 'Group A', weekday: 1, time: '18:00', teacher: sara._id, whatsappLink: link, studyParts: ['islamic_fiqh'], members: [{ student: zed._id, name: 'Zed Tester' }, { student: real._id, name: 'Real Student' }] });
+    assert.equal((await call(sara, 'POST', '/api/classroom/announcements', { group: String(group._id), text: 'Hello all' })).status, 201);
+    assert.deepEqual([sent.length, sent[0].to, / for /.test(sent[0].text)], [1, link, false]);
+    assert.deepEqual([(await mine(zed)).announcements[0].group, (await mine(real)).announcements.length, (await mine(twins)).announcements.length], [true, 1, 0]);
+    await give(null, [page()], { group: group._id, attendance: [{ student: zed._id, name: 'Zed Tester', present: true }, { student: real._id, name: 'Real Student', present: true }] });
+    const hw = await id({ student: zed._id });
+    assert.equal((await call(zed, 'POST', `/api/classroom/homework/${hw}/question`, { text: 'Mine only' })).status, 201);
+    assert.deepEqual([(await mine(zed)).questions.length, (await mine(real)).questions.length], [1, 0]);
+    const waits = (await call(sara, 'GET', `/api/classroom/questions?group=${group._id}`)).data.questions;
+    assert.deepEqual(waits.map((x) => [x.who, x.text]), [['Zed Tester', 'Mine only']]);
+    assert.equal((await call(sara, 'GET', '/api/homework/classrooms')).data.groups[0].questions, 1);
   });
 
   test('a real student (the new system is not on): the card is as before and nothing opens', async () => {

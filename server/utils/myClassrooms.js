@@ -21,8 +21,13 @@ const listOf = async (teacher) => {
   const students = (await User.find(studentsQuery(teacher, await justTaught(teacher)), FIELDS).sort({ name: 1 }).lean())
     .filter((u) => s.testStudents.includes(String(u._id)) || (s.launched && u.subscription?.status === 'active'));
   const groups = s.launched ? await Group.find({ teacher: teacher._id, active: { $ne: false } }, 'name').sort({ name: 1 }).lean() : [];
-  const row = (x) => ({ id: String(x._id), name: x.name });
-  return { students: students.map(row), groups: groups.map(row) };
+  // ❓ how many questions wait for this teacher
+  const asked = await require('../models/HomeworkQuestion').find({ teacher: teacher._id, open: true }, 'student group').lean();
+  const row = (x, mine) => ({ id: String(x._id), name: x.name, questions: asked.filter(mine).length });
+  return {
+    students: students.map((u) => row(u, (q) => !q.group && String(q.student) === String(u._id))),
+    groups: groups.map((g) => row(g, (q) => String(q.group || '') === String(g._id)))
+  };
 };
 
 // One of them → the same shape as utils/homework.js classNow, or { ok: false }

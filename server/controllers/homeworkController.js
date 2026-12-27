@@ -97,7 +97,7 @@ const pageOf = async (userId, inClass = null) => {
   if (lettersBox && letterRows.length) lettersBox.letters = Object.fromEntries((children.length ? children.map((c) => c.id) : ['']).map((id) => [id, require('../utils/letters').summary(letterRows, id)]));
   const samples = group ? [] : (await require('../utils/fileCleanup').samplesFor(me._id)).filter((s) => myPart(s.part)); // 🖼️ Step 11: "My work, then and now"
   boxes.forEach((b) => { b.samples = samples.filter((s) => s.part === b.key); });
-  return { children, materials, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes };
+  return { ...(await require('../utils/classroomPosts').ofPage(me, inClass)), children, materials, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes };
 };
 
 // GET /api/homework/mine (a student the new system is on for) → the student's page LWA Classroom ("Open class")

@@ -12,6 +12,7 @@ import { SentWork, MyLessons } from '../components/SentLessons'; // 📤 Item 19
 import { ClassroomsButton } from './Classrooms'; // 🏫 LWA Classroom
 import { HomeworkForm, RecentHomework, homeworkParts, homeworkProblem, homeworkPayload } from '../components/HomeworkForm'; // 🏠 Item 47 step 4
 import HomeworkCheck from '../components/HomeworkCheck'; // ✅ Item 47 step 6
+import { TeacherQuestions } from '../components/ClassroomPosts'; // ❓ LWA Classroom
 import ClassMaterials from '../components/ClassMaterials'; // 📎 Item 47 step 7
 import LetterTracker from '../components/LetterTracker'; // 🔤 Item 47 step 8
 import { HomeworkBox } from './MyMaterials'; // 🏠 Item 47 step 4
@@ -1584,6 +1585,8 @@ function Dashboard() {
                     {user?.role?.toLowerCase() === 'teacher' && cls.sentWork?.length > 0 && <SentWork cls={cls} />}
                     {/* ✅ ITEM 47 step 6: the homework to go over in this class (test student only for now) */}
                     {user?.role?.toLowerCase() === 'teacher' && cls.homework && <HomeworkCheck cls={cls} />}
+                    {/* ❓ LWA Classroom: the student's questions about the homework (test student only for now) */}
+                    {user?.role?.toLowerCase() === 'teacher' && cls.homework && <TeacherQuestions cls={cls} />}
                     {/* 🔤 ITEM 47 step 8: the pronunciation tracker, Qur'an and Arabic classes (test student only for now) */}
                     {user?.role?.toLowerCase() === 'teacher' && cls.homework && (cls.studyParts?.options || []).some((p) => ['quran', 'arabic'].includes(p.subject)) && <LetterTracker cls={cls} />}
                     {/* 📎 ITEM 47 step 7: materials from the library + the teacher's extras (test student only for now) */}

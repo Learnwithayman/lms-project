@@ -40,7 +40,7 @@ export default function Classrooms() {
           {!shown.length && <p style={{ margin: 0, color: '#636e72' }}>{rows.length ? 'No student with this name.' : 'No students here yet.'}</p>}
           {shown.map((r, i) => (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 0', borderTop: i ? '1px solid #f1f2f6' : 'none' }}>
-              <b style={{ marginRight: 'auto', fontSize: '16px' }}>{r.kind === 'group' ? '👥' : '👤'} {r.name}</b>
+              <b style={{ marginRight: 'auto', fontSize: '16px' }}>{r.kind === 'group' ? '👥' : '👤'} {r.name}{r.questions > 0 && <span style={{ color: '#6c5ce7', fontSize: '14px' }}> · ❓ {r.questions} question{r.questions > 1 ? 's' : ''}</span>}</b>
               <button onClick={() => navigate(`/classroom?${r.kind}=${r.id}`)} style={btn('#1A4D2E')}>🏫 Open class</button>
             </div>
           ))}
