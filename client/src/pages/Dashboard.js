@@ -614,7 +614,7 @@ function Dashboard() {
     const hw = homeworkArgs(trialClass); // 🏠 Item 47 step 4
     const hwMissing = hw && homeworkProblem(hw);
     if (hwMissing) return alert(hwMissing);
-    if (!hw && !classroomChecked && !fresh.launched) return alert("Please upload the homework and check the confirmation box first!");
+    if (!hw && !classroomChecked && !fresh.launched && !isTrialEnd) return alert("Please upload the homework and check the confirmation box first!"); // 🎁 Item 53: a free trial has no Classroom yet
     setIsSubmitting(true);
 
     try {
@@ -2112,7 +2112,8 @@ function Dashboard() {
             {homeworkArgs(selectedClass) && <ClassMaterials cls={selectedClass} today={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} inEndClass />}
 
             {/* 🏠 ITEM 47 step 4: the homework form (test student only for now); everyone else keeps the box below */}
-            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework} /> : !fresh.launched && (
+            {/* 🎁 Item 53 (27 Dec): a free trial has no Google Classroom yet, so no homework box (and no tick) */}
+            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework} /> : !fresh.launched && !/^\s*🎁\s*Free trial/i.test(selectedClass?.title || '') && (
             <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontWeight: 'bold', color: '#2d3436' }}>Step 2: Assign Homework</span>
