@@ -47,7 +47,7 @@ const pageOf = async (userId, inClass = null) => {
   const group = inClass?.now.group ? await require('../models/Group').findById(inClass.now.group, 'studyParts lessonPath').lean() : null;
   const only = group ? { group: group._id } : {};
   const user = inClass?.now.users.find((u) => String(u._id) === String(me._id));
-  const myPart = (part) => { const e = (user?.studyParts || []).find((x) => x.part === part); return !inClass || !e?.teacher || String(e.teacher) === String(inClass.teacher._id); };
+  const myPart = (part) => { const e = (user?.studyParts || []).find((x) => x.part === part); return !inClass || inClass.now.admin || !e?.teacher || String(e.teacher) === String(inClass.teacher._id); };
   const homework = (await Homework.find({ student: me._id, ...only }).sort({ createdAt: -1 }).limit(200).lean())
     .map((h) => (!inClass || HW.isForClass(h, inClass.now, inClass.teacher) ? h : { ...h, work: {} }));
   const Recitation = require('../models/QuranRecitation');
@@ -103,11 +103,11 @@ const pageOf = async (userId, inClass = null) => {
 // GET /api/homework/mine (a student the new system is on for) → the student's page LWA Classroom ("Open class")
 const mine = asyncHandler(async (req, res) => res.json(await pageOf(req.user._id)));
 
-// 🏫 GET /api/homework/classrooms (teacher) → { students, groups }: the ones they can open
-const classrooms = asyncHandler(async (req, res) => res.json(await require('../utils/myClassrooms').listOf(req.user)));
+// 🏫 GET /api/homework/classrooms (teacher; the admin: all of them) → { students, groups }: the ones they can open
+const classrooms = asyncHandler(async (req, res) => res.json(await require('../utils/myClassrooms').listFor(req.user)));
 // From the class card (?class=, at class time) or from the list, any day (?student= / ?group=)
 const whichClassroom = asyncHandler(async (req, res, next) => {
-  req.now = req.query.class ? await HW.classNow(req.user, typeof req.query.class === 'string' ? req.query.class : '') : await require('../utils/myClassrooms').open(req.user, req.query);
+  req.now = req.query.class && req.user.role !== 'admin' ? await HW.classNow(req.user, typeof req.query.class === 'string' ? req.query.class : '') : await require('../utils/myClassrooms').openFor(req.user, req.query);
   if (!req.now.ok) refuse(res, 403, req.now.message);
   next();
 });
@@ -115,7 +115,7 @@ const whichClassroom = asyncHandler(async (req, res, next) => {
 const classroom = asyncHandler(async (req, res) => {
   const students = [];
   for (const u of req.now.users) students.push({ id: String(u._id), name: u.name, page: await pageOf(u._id, { now: req.now, teacher: req.user }) });
-  res.json({ group: !!req.now.group, students });
+  res.json({ group: !!req.now.group, admin: !!req.now.admin, students });
 });
 
 // One class for the correction form

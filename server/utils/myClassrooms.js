@@ -46,4 +46,35 @@ const open = async (teacher, { student, group }) => {
   return u && (s.launched || s.testStudents.includes(String(u._id))) ? { ok: true, group: null, users: [u] } : no;
 };
 
-module.exports = { listOf, open };
+// 🛡️ THE ADMIN (28 Dec 2026, Ayman): every classroom, only to look, without entering anybody's account. After the launch: active
+// students and all active groups; before it: only the test student. teacher = the name(s), for the list
+const listAll = async () => {
+  const s = await F.readSafe();
+  if (!s.launched && !s.testStudents.length) return { admin: true, students: [], groups: [] };
+  const students = await User.find({ role: 'student', ...(s.launched ? { $or: [{ 'subscription.status': 'active' }, { _id: { $in: s.testStudents } }] } : { _id: { $in: s.testStudents } }) }, 'name assignedTeachers studyParts')
+    .sort({ name: 1 }).populate('assignedTeachers', 'name').populate('studyParts.teacher', 'name').lean();
+  const groups = s.launched ? await Group.find({ active: { $ne: false } }, 'name teacher').sort({ name: 1 }).populate('teacher', 'name').lean() : [];
+  const asked = await require('../models/HomeworkQuestion').find({ open: true }, 'student group').lean();
+  const names = (list) => [...new Set(list.map((t) => t?.name).filter(Boolean))].join(', ');
+  return {
+    admin: true,
+    students: students.map((u) => ({ id: String(u._id), name: u.name, teacher: names([...(u.assignedTeachers || []), ...(u.studyParts || []).map((e) => e.teacher)]), questions: asked.filter((q) => !q.group && String(q.student) === String(u._id)).length })),
+    groups: groups.map((g) => ({ id: String(g._id), name: g.name, teacher: g.teacher?.name || '', questions: asked.filter((q) => String(q.group || '') === String(g._id)).length }))
+  };
+};
+const openAny = async ({ student, group }) => {
+  const s = await F.readSafe();
+  if (isId(group)) {
+    const g = s.launched ? await Group.findById(group, 'members').lean() : null;
+    if (!g) return { ok: false, message: 'This group was not found.' };
+    const ids = require('./sentLessons').groupMembers(g).map((m) => m.id);
+    return { ok: true, admin: true, group: String(g._id), users: await User.find({ _id: { $in: ids } }, FIELDS).lean() };
+  }
+  const u = isId(student) && (s.launched || s.testStudents.includes(String(student))) ? await User.findOne({ _id: student, role: 'student' }, FIELDS).lean() : null;
+  return u ? { ok: true, admin: true, group: null, users: [u] } : { ok: false, message: 'This student was not found, or the new system is not on for them yet.' };
+};
+// The same two, by who asks
+const listFor = (user) => (user.role === 'admin' ? listAll() : listOf(user));
+const openFor = (user, query) => (user.role === 'admin' ? openAny(query) : open(user, query));
+
+module.exports = { listOf, open, listFor, openFor };

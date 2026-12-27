@@ -254,6 +254,7 @@ const classNow = async (teacher, eventId) => {
 // May this teacher go over it in this class? Their own homework, or a subject that is not another teacher's
 const isForClass = (h, now, teacher) => {
   const user = now.users.find((u) => String(u._id) === String(h.student));
+  if (now.admin) return !!user && (!now.group || String(h.group || '') === String(now.group)); // 🛡️ the admin looks at the whole classroom
   if (!user || String(h.group || '') !== String(now.group || '')) return false;
   if (now.group || String(h.teacher) === String(teacher._id)) return true;
   const entry = (user.studyParts || []).find((e) => e.part === h.part);

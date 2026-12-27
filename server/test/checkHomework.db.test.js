@@ -409,6 +409,38 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     assert.equal((await call(sara, 'GET', '/api/homework/classrooms')).data.groups[0].questions, 1);
   });
 
+  test('🛡️ the admin opens every classroom, only to look; before the launch only the test student', async () => {
+    const boss = await H.makeUser({ name: 'Boss', email: 'boss@test.local', role: 'admin' });
+    zed.assignedTeachers = [sara._id]; zed.studyParts[1].teacher = omar._id; await zed.save();
+    const all = async () => (await call(boss, 'GET', '/api/homework/classrooms')).data;
+    const open = (who, q) => call(who, 'GET', `/api/homework/classroom?${q}`);
+    await give(zed, [page({ part: 'quran_meanings' })], { by: omar, teacher: omar._id, studyParts: ['quran_meanings'] });
+    const hw = await id({});
+    await write(zed, hw, 'For Omar');
+    await call(zed, 'POST', `/api/classroom/homework/${hw}/question`, { text: 'Is it right?' });
+    await call(sara, 'POST', '/api/classroom/announcements', { student: String(zed._id), text: 'Hello' });
+    let list = await all();
+    assert.deepEqual([list.admin, list.students.map((s) => [s.name, s.teacher, s.questions]), list.groups], [true, [['Twins Tester', '', 0], ['Zed Tester', 'Teacher Sara, Teacher Omar', 1]], []]);
+    assert.deepEqual([(await open(boss, `student=${real._id}`)).status, (await open(boss, 'student=x')).status, (await open(boss, 'class=zed')).status, (await open(boss, `student=${sara._id}`)).status], [403, 403, 403, 403]);
+    // the whole classroom, also what is between the student and one teacher
+    const { data } = await open(boss, `student=${zed._id}`);
+    const p = data.students[0].page;
+    assert.deepEqual([data.admin, p.done[0].text, p.questions[0].text, p.announcements[0].text, p.announcements[0].mine], [true, 'For Omar', 'Is it right?', 'Hello', false]);
+    assert.equal((await open(sara, `student=${zed._id}`)).data.students[0].page.done[0].text, ''); // a teacher: as before
+    assert.equal((await call(boss, 'GET', `/api/class-history/taught?student=${zed._id}`)).status, 200);
+    // only to look
+    const q = p.questions[0].id;
+    assert.deepEqual([(await call(boss, 'POST', '/api/classroom/announcements', { student: String(zed._id), text: 'x' })).status, (await call(boss, 'PUT', `/api/classroom/questions/${q}`, { student: String(zed._id), answer: 'x' })).status, (await tap(boss, 'zed', hw, 'done')).status], [403, 403, 403]);
+    // after the launch: every active student and group
+    await require('../models/Setting').updateOne({ key: F.KEY }, { 'value.launched': true });
+    real.subscription = { status: 'active' }; await real.save();
+    const group = await Group.create({ name: 'Group A', weekday: 1, time: '18:00', teacher: omar._id, studyParts: ['islamic_fiqh'], members: [{ student: zed._id, name: 'Zed Tester' }, { student: real._id, name: 'Real Student' }] });
+    list = await all();
+    assert.deepEqual([list.students.map((s) => s.name), list.groups.map((g) => [g.name, g.teacher])], [['Real Student', 'Twins Tester', 'Zed Tester'], [['Group A', 'Teacher Omar']]]);
+    const g = (await open(boss, `group=${group._id}`)).data;
+    assert.deepEqual([g.group, g.students.length, g.students[0].page.questions.length, g.students[0].page.done.length], [true, 2, 0, 0]); // only what is of the group
+  });
+
   test('a real student (the new system is not on): the card is as before and nothing opens', async () => {
     const cards = () => [{ id: 'real', title: 'Real Student', studentGroupId: 'TESTfamilyReal12', startTime: new Date(), teacherCodes: [] }, { id: 'zed', title: 'Zed Tester', studentGroupId: 'TESTfamilyZed123', startTime: new Date(), teacherCodes: [] }];
     await Lesson.create({ lessonId: 'TEST-M-1', part: 'quran_meanings', course: { key: 'c', title: 'C' }, order: 1, title: { en: 'An-Nas' }, status: 'checked', data: {} });

@@ -8,7 +8,7 @@ const { allowRoles } = require('../middleware/roleMiddleware');
 
 router.get('/mine', protect, freshOnly, C.mine);
 router.get('/class', protect, allowRoles('teacher'), C.inClass);
-router.get('/taught', protect, allowRoles('teacher'), C.taught); // 🏫 from LWA Classroom, any day
+router.get('/taught', protect, allowRoles('teacher', 'admin'), C.taught); // 🏫 from LWA Classroom, any day
 router.get('/student/:id', protect, allowRoles('admin'), C.ofStudent);
 router.put('/:id/keep', protect, allowRoles('admin'), C.keep);
 

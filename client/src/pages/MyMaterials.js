@@ -11,6 +11,7 @@ import ChoosePassword from '../components/ChoosePassword'; // 🔐 step 12a
 // 🏫 27 Dec 2026 (Ayman): the page is called LWA CLASSROOM, the button that opens it "Open class" (/classroom; /my-materials
 // still works). The teacher opens the same page from the class card (/classroom?class=) or, any day, from the list of their
 // students (/classrooms → ?student= / ?group=): only to look, and to correct the homework of the last 24 hours.
+// 🛡️ 28 Dec: the admin opens every classroom the same way, only to look; "Supervised by..." is always there, for everybody.
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the student's page: the homework to do, then one box per
 // subject. HomeworkBox is the small box at the top of the dashboard. Both show nothing to students the new system is not
 // on for (the server answers "Not found").
@@ -38,9 +39,11 @@ export const Banner = ({ name, children }) => (
   </div>
 );
 
+const Supervised = () => <div style={{ backgroundColor: '#eaf4ee', border: '1px solid #b8d8c4', color: '#1A4D2E', borderRadius: '10px', padding: '9px 14px', marginBottom: '16px', fontWeight: 'bold', fontSize: '14px', textAlign: 'center' }}>🛡️ Supervised by the Learn With Ayman team</div>;
+
 // 🏫 One homework as the teacher sees it: where it is, and what the student sent
 const STATE = (h) => (h.checked?.result === 'done' ? ['Done ✓', '#1e8449'] : h.handedAt ? [`Handed in ✓ ${date(h.handedAt)}`, '#0b66b3'] : h.checked?.result === 'again' ? ['Do it again', '#b9770e'] : h.practicedAt ? ['Practiced 👍', '#0b66b3'] : ['Not handed in yet', '#b9770e']);
-const TeacherLine = ({ h, label, material, questions }) => (
+const TeacherLine = ({ h, label, material, questions, admin }) => (
   <div style={{ borderTop: '1px solid #f1f2f6', padding: '9px 0' }}>
     <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 200px' }}>
@@ -55,7 +58,7 @@ const TeacherLine = ({ h, label, material, questions }) => (
     {h.files.length > 0 && <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>{h.files.map((f, i) => <OpenMaterial key={f.id} m={f} label={f.type === 'application/pdf' ? `📄 PDF ${i + 1}` : `📷 Photo ${i + 1}`} />)}</div>}
     {h.toTeacher && <div dir="auto" style={{ ...small, marginTop: '4px' }}>The student says: {h.toTeacher}</div>}
     <Checked h={h} />
-    <AskBox h={h} list={questions.filter((q) => !q.open)} />
+    <AskBox h={h} list={questions.filter((q) => admin || !q.open)} />
   </div>
 );
 const quizText = (q) => (!q || !q.total ? '' : q.tries ? `Quiz: ${q.best ?? 0} of ${q.total}${q.tries > 1 ? ` (${q.tries} tries)` : ''}` : 'Quiz not taken yet');
@@ -117,10 +120,10 @@ const ThenAndNow = ({ list, title = 'My work, then and now' }) => {
 };
 
 // To do on top, then "Handed in". ONE list, so a homework that moves keeps its open form (e.g. a photo is being replaced)
-const Lines = ({ todo, done, page, navigate, change, questions, teacher }) => (teacher ? [
-  ...todo.map((h) => <TeacherLine key={h.id} h={h} questions={page.questions || []} label={partLabel(page, h)} material={materialOf(page, h)} />),
+const Lines = ({ todo, done, page, navigate, change, questions, teacher, admin }) => (teacher ? [
+  ...todo.map((h) => <TeacherLine key={h.id} h={h} admin={admin} questions={page.questions || []} label={partLabel(page, h)} material={materialOf(page, h)} />),
   done.length > 0 && <div key="handed-in" style={{ margin: '14px 0 6px', fontWeight: 'bold', color: '#1e8449' }}>Handed in and done</div>,
-  ...done.map((h) => <TeacherLine key={h.id} h={h} questions={page.questions || []} label={partLabel(page, h)} material={materialOf(page, h)} />)
+  ...done.map((h) => <TeacherLine key={h.id} h={h} admin={admin} questions={page.questions || []} label={partLabel(page, h)} material={materialOf(page, h)} />)
 ] : [
   ...todo.map((h) => <Line key={h.id} h={h} questions={page.questions || []} onQuestions={questions} label={partLabel(page, h)} material={materialOf(page, h)} navigate={navigate} onChange={change} />),
   done.length > 0 && <div key="handed-in" style={{ margin: '14px 0 6px', fontWeight: 'bold', color: '#1e8449' }}>Handed in and done</div>,
@@ -177,6 +180,7 @@ export default function MyMaterials() {
   const teacher = !!(cls || oneStudent || oneGroup);
   const [again, setAgain] = useState(0); // a homework was corrected: read the page again
   const [students, setStudents] = useState([]); // (teacher) the students of this class
+  const [admin, setAdmin] = useState(false); // 🛡️ only to look
   const [who, setWho] = useState('');
   const [page, setPage] = useState(null);
   const [error, setError] = useState('');
@@ -188,7 +192,7 @@ export default function MyMaterials() {
   useEffect(() => {
     if (!localStorage.getItem('token')) { navigate('/'); return; }
     (teacher ? axios.get(`${API_URL}/api/homework/classroom`, { ...auth(), params: cls ? { class: cls } : oneGroup ? { group: oneGroup } : { student: oneStudent } }).then(({ data }) => {
-      setStudents(data.students);
+      setStudents(data.students); setAdmin(!!data.admin);
       const one = data.students.find((s) => s.id === seen.current) || data.students[0];
       if (one) show(one.id, one.page); else setError('There is no student in this class yet.');
     }) : load().then((d) => show('', d)))
@@ -196,7 +200,7 @@ export default function MyMaterials() {
   }, [navigate, teacher, cls, oneStudent, oneGroup, again]);
 
   const wrap = { maxWidth: '760px', margin: '0 auto', padding: '20px 14px 60px' };
-  const back = <button onClick={() => (cls ? window.close() : navigate(teacher ? '/classrooms' : '/dashboard'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : teacher ? '← My students' : '← My dashboard'}</button>;
+  const back = <button onClick={() => (cls ? window.close() : navigate(teacher ? '/classrooms' : '/dashboard'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : teacher ? (admin ? '← All classrooms' : '← My students') : '← My dashboard'}</button>;
   if (error) return <div style={wrap}><p style={{ color: '#d63031', fontSize: '17px' }}>🔒 {error}</p>{back}</div>;
   if (!page) return <div style={wrap}>Loading...</div>;
   const mineOnly = (h) => !page.children.length || !h.child || h.child === child;
@@ -214,13 +218,14 @@ export default function MyMaterials() {
         {back}
         <button onClick={() => (cls ? window.open(`/class-history?class=${encodeURIComponent(cls)}`, '_blank') : navigate(oneGroup ? `/class-history?myGroup=${oneGroup}` : oneStudent ? `/class-history?myStudent=${oneStudent}` : '/class-history'))} style={btn('#6c5ce7')}>🕰 Class history</button>
       </Banner>
+      <Supervised />
       {students.length > 1 && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
           {students.map((s) => <button key={s.id} aria-pressed={who === s.id} onClick={() => show(s.id, s.page)} style={btn(who === s.id ? '#1A4D2E' : '#dfe6e9', who === s.id ? 'white' : '#2d3436')}>{s.name}</button>)}
         </div>
       )}
-      <Announcements list={page.announcements || []} room={teacher ? room : null} onList={setPosts} />
-      {teacher && <TeacherQuestions room={room} onAnswer={() => setAgain((n) => n + 1)} />}
+      <Announcements list={page.announcements || []} room={teacher && !admin ? room : null} admin={admin} onList={setPosts} />
+      {teacher && !admin && <TeacherQuestions room={room} onAnswer={() => setAgain((n) => n + 1)} />}
       {page.children.length > 0 && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
           {page.children.map((c) => <button key={c.id} aria-pressed={child === c.id} onClick={() => setChild(c.id)} style={{ ...btn(child === c.id ? '#0984e3' : '#dfe6e9', child === c.id ? 'white' : '#2d3436'), fontSize: '16px', padding: '10px 18px' }}>{c.name}</button>)}
@@ -229,11 +234,11 @@ export default function MyMaterials() {
 
       <div style={{ ...box, border: '2px solid #0984e3' }}>
         <h2 style={{ margin: '0 0 6px', fontSize: '19px' }}>{teacher ? '🏠 Homework' : '🏠 Homework to do'}</h2>
-        {teacher && <p style={{ ...small, margin: '0 0 6px' }}>Mark homework and give materials on the class card; give new homework in End Class.</p>}
+        {teacher && <p style={{ ...small, margin: '0 0 6px' }}>{admin ? 'You see what the teacher sees, only to look.' : 'Mark homework and give materials on the class card; give new homework in End Class.'}</p>}
         {!todo.length && <p style={{ ...small, margin: 0 }}>{teacher ? 'No homework waiting.' : 'No homework now.'}</p>}
-        <Lines todo={todo} done={done} page={page} navigate={navigate} change={change} questions={setQuestions} teacher={teacher} />
+        <Lines todo={todo} done={done} page={page} navigate={navigate} change={change} questions={setQuestions} teacher={teacher} admin={admin} />
       </div>
-      {teacher && (oneGroup || who) && <RecentHomework key={oneGroup || who} student={oneGroup ? '' : who} group={oneGroup} onSaved={() => setAgain((n) => n + 1)} />}
+      {teacher && !admin && (oneGroup || who) && <RecentHomework key={oneGroup || who} student={oneGroup ? '' : who} group={oneGroup} onSaved={() => setAgain((n) => n + 1)} />}
 
       {page.boxes.map((b) => {
         const mine = todo.filter((h) => h.part === b.key).length;

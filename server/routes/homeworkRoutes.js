@@ -19,8 +19,8 @@ router.put('/:id/practiced', own, C.practiced);
 const teacher = [protect, allowRoles('teacher'), C.inClass];
 router.get('/check', teacher, C.checkList);
 // 🏫 LWA Classroom: the same page, for the teacher: from the class card (?class=), or any day (?student= / ?group=) from the list
-router.get('/classrooms', protect, allowRoles('teacher'), C.classrooms);
-router.get('/classroom', protect, allowRoles('teacher'), C.whichClassroom, C.classroom);
+router.get('/classrooms', protect, allowRoles('teacher', 'admin'), C.classrooms);
+router.get('/classroom', protect, allowRoles('teacher', 'admin'), C.whichClassroom, C.classroom);
 router.put('/check-all', teacher, C.checkAll);
 router.get('/:id/work', teacher, C.classHomework, C.seeWork);
 router.put('/:id/check', teacher, C.classHomework, C.check);

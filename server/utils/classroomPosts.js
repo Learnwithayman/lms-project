@@ -21,7 +21,7 @@ const questionFor = (q) => ({ id: id(q._id), homework: id(q.homework), what: q.w
 const ofPage = async (student, inClass) => {
   let where = { student: student._id };
   if (inClass?.now.group) where = { group: inClass.now.group };
-  else if (!inClass) {
+  else if (!inClass || inClass.now.admin) {
     const groups = await require('../models/Group').find({ members: { $elemMatch: { student: student._id, leftAt: null } } }, '_id').lean();
     if (groups.length) where = { $or: [where, { group: { $in: groups.map((g) => g._id) } }] };
   }

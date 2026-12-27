@@ -21,7 +21,8 @@ const date = (d) => new Date(d).toLocaleDateString('en-GB', { weekday: 'short', 
 const Wrong = ({ children }) => (children ? <p role="alert" style={{ color: '#c0392b', fontSize: '14px', margin: '6px 0' }}>{children}</p> : null);
 
 // room = { class } | { student } | { group } for the teacher (they can post); nothing for the student (only to read)
-export function Announcements({ list, room, onList }) {
+// admin = only to look, and to remove one
+export function Announcements({ list, room, onList, admin }) {
   const [form, setForm] = useState(null); // { id, text, url, file, attached }
   const [asking, setAsking] = useState(''); // "Remove it?"
   const [all, setAll] = useState(false);
@@ -29,7 +30,7 @@ export function Announcements({ list, room, onList }) {
   const [error, setError] = useState('');
   const [told, setTold] = useState('');
   const url = `${API_URL}/api/classroom/announcements`;
-  if (!room && !list.length) return null;
+  if (!room && !admin && !list.length) return null;
 
   const run = async (fn) => { setBusy(true); setError(''); setTold(''); try { await fn(); } catch (e) { setError(errText(e)); } setBusy(false); };
   const pick = async (e) => {
@@ -50,7 +51,10 @@ export function Announcements({ list, room, onList }) {
     }
     setForm(null); setTold(message);
   });
-  const remove = (a) => run(async () => { onList((await axios.delete(`${url}/${a.id}`, { ...auth(), params: room })).data.announcements); setAsking(''); });
+  const remove = (a) => run(async () => {
+    if (admin) { await axios.delete(`${API_URL}/api/classroom/all/${a.id}`, auth()); onList(list.filter((x) => x.id !== a.id)); } else onList((await axios.delete(`${url}/${a.id}`, { ...auth(), params: room })).data.announcements);
+    setAsking('');
+  });
   const open = (a) => { setError(''); setTold(''); setForm(a ? { id: a.id, text: a.text, url: a.url, file: null, attached: a.attached && !a.url ? a.attached : null } : { id: '', text: '', url: '', file: null, attached: null }); };
 
   const editor = form && (
@@ -80,16 +84,16 @@ export function Announcements({ list, room, onList }) {
       {form && !form.id && editor}
       {!form && <Wrong>{error}</Wrong>}
       {told && <p role="status" style={{ color: '#1e8449', fontSize: '14px', margin: '6px 0' }}>{told}</p>}
-      {!list.length && !form && <p style={{ ...small, margin: '6px 0 0' }}>No announcements yet. The student sees them here, and cannot reply.</p>}
+      {!list.length && !form && <p style={{ ...small, margin: '6px 0 0' }}>No announcements yet. {admin ? 'The teacher can write one here.' : 'The student sees them here, and cannot reply.'}</p>}
       {(all ? list : list.slice(0, 3)).map((a) => (form?.id === a.id ? <div key={a.id}>{editor}</div> : (
         <div key={a.id} style={{ borderTop: '1px solid #f1f2f6', padding: '10px 0', marginTop: '8px' }}>
           <div style={small}><b style={{ color: '#2d3436' }}>{a.teacherName}</b> · {date(a.at)}{a.group ? ' · To the whole group' : ''}{a.edited ? ' · Changed' : ''}</div>
           <div dir="auto" style={{ ...words, fontSize: '16px', margin: '4px 0' }}>{a.text}</div>
           <div style={row}>
             {a.attached && <OpenMaterial m={{ title: 'Announcement', ...a.attached }} label={a.attached.type === 'application/pdf' ? '📄 Open the PDF' : a.attached.type !== 'link' ? '🖼️ Open the photo' : undefined} />}
-            {room && a.mine && !form && (asking === a.id
+            {((room && a.mine) || admin) && !form && (asking === a.id
               ? <><span style={small}>Remove it for the student too?</span><button type="button" disabled={busy} onClick={() => remove(a)} style={btn('#d63031')}>Yes, remove</button><button type="button" disabled={busy} onClick={() => setAsking('')} style={plain}>No</button></>
-              : <><button type="button" onClick={() => open(a)} style={plain}>Change</button><button type="button" onClick={() => setAsking(a.id)} style={plain}>Remove</button></>)}
+              : <>{!admin && <button type="button" onClick={() => open(a)} style={plain}>Change</button>}<button type="button" onClick={() => setAsking(a.id)} style={plain}>Remove</button></>)}
           </div>
         </div>
       )))}
@@ -98,7 +102,7 @@ export function Announcements({ list, room, onList }) {
   );
 }
 
-// ❓ Under one homework. list = its questions, newest first; onList = none: only to read (the teacher)
+// ❓ Under one homework. list = its questions, newest first; onList = none: only to read (the teacher, the admin)
 export function AskBox({ h, list, onList }) {
   const [text, setText] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -116,7 +120,7 @@ export function AskBox({ h, list, onList }) {
         <div key={q.id} style={{ background: '#f4f0ff', borderRadius: '8px', padding: '8px 12px', marginTop: '6px', fontSize: '14px' }}>
           <div dir="auto" style={words}>❓ {q.text}</div>
           {q.open
-            ? <div style={{ ...small, marginTop: '4px' }}>{onList ? 'Your teacher will answer by your next class.' : 'Waiting for your answer.'}{onList && <button type="button" disabled={busy} onClick={() => back(q)} style={plain}>Take it back</button>}</div>
+            ? <div style={{ ...small, marginTop: '4px' }}>{onList ? 'Your teacher will answer by your next class.' : 'Waiting for the teacher.'}{onList && <button type="button" disabled={busy} onClick={() => back(q)} style={plain}>Take it back</button>}</div>
             : q.answer
               ? <div dir="auto" style={{ ...words, marginTop: '6px', color: '#1e8449' }}><b>{q.answeredName}:</b> {q.answer}</div>
               : <div style={{ marginTop: '4px', color: '#1e8449' }}><b>Answered in class ✓</b></div>}

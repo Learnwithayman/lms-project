@@ -22,9 +22,9 @@ const inClass = asyncHandler(async (req, res) => {
   if (!now.ok) refuse(res, 403, 'The class history opens at class time, from your class card: from 10 minutes before the class until it ends.');
   return ofNow(req, res, now);
 });
-// 🏫 GET /api/class-history/taught?student= / ?group= (the teacher, any day: only their own students)
+// 🏫 GET /api/class-history/taught?student= / ?group= (the teacher, any day: only their own students; the admin: any)
 const taught = asyncHandler(async (req, res) => {
-  const now = await require('../utils/myClassrooms').open(req.user, req.query);
+  const now = await require('../utils/myClassrooms').openFor(req.user, req.query);
   if (!now.ok) refuse(res, 403, now.message);
   return ofNow(req, res, now);
 });
