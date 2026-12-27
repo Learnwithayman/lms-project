@@ -25,7 +25,9 @@ const { DEFAULT_PARTS } = require('../utils/studyParts');
 // Which course a lesson belongs to, by its study part, and its place in that course
 const COURSES = {
   quran_meanings: { key: 'quran_meanings_juz_amma', title: "Juz 'Amma (surah meanings)", order: (l) => (l.surah ? 115 - l.surah.number : 0) }, // from An-Nas upward
-  arabic_nour_al_bayan: { key: 'arabic_level1', title: 'Arabic Level 1: Letters & short vowels', order: (l) => Number(l.lessonNumber) || 0 }
+  arabic_nour_al_bayan: { key: 'arabic_level1', title: 'Arabic Level 1: Letters & short vowels', order: (l) => Number(l.lessonNumber) || 0 },
+  arabic_language: { key: 'arabic_level2', title: 'Arabic Level 2: Completing reading & writing', order: (l) => Number(l.lessonNumber) || 0 },
+  arabic_level3: { key: 'arabic_level3', title: 'Arabic Level 3: Conversation & grammar', order: (l) => Number(l.lessonNumber) || 0 }
 };
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 

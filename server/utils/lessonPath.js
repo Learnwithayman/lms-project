@@ -6,9 +6,10 @@
 // - Saved on the class too (ClassSession.lessons), for the self-filling report later.
 const Lesson = require('../models/Lesson');
 
-// part → { key, title } of its course (from the lessons in the library)
-const coursesByPart = async () => {
-  const rows = await Lesson.find({}, 'part course').sort({ 'course.key': 1, order: 1 }).lean();
+// part → { key, title } of its course (from the lessons in the library).
+// checkedOnly (the teacher's card): a course shows only after the admin marked at least one of its lessons checked
+const coursesByPart = async ({ checkedOnly = false } = {}) => {
+  const rows = await Lesson.find(checkedOnly ? { status: 'checked' } : {}, 'part course').sort({ 'course.key': 1, order: 1 }).lean();
   const out = {};
   rows.forEach((r) => { if (r.part && r.course?.key && !out[r.part]) out[r.part] = { key: r.course.key, title: r.course.title || r.course.key }; });
   return out;
@@ -42,7 +43,7 @@ const choicesFor = (lessons, current) => {
 
 // 📖 The card: [{ part, partLabel, course, current, choices, catchUps }] for each part with a course
 const cardInfo = async ({ options, student, group }, caches = {}) => {
-  caches.courses = caches.courses || await coursesByPart();
+  caches.courses = caches.courses || await coursesByPart({ checkedOnly: true });
   caches.lessons = caches.lessons || {};
   const pathList = (group || student)?.lessonPath || [];
   const out = [];
