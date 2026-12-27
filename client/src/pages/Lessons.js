@@ -37,6 +37,10 @@ function StatusButton({ lesson, onChange }) {
   );
 }
 
+// 📂 Item 19 (27 Dec 2026): each course opens and closes; the open ones are remembered in this browser tab
+const OPEN_KEY = 'lessonsOpenCourses';
+const readOpen = () => { try { return JSON.parse(sessionStorage.getItem(OPEN_KEY)) || {}; } catch (e) { return {}; } };
+
 export default function Lessons() {
   const navigate = useNavigate();
   const { lessonId } = useParams();
@@ -45,6 +49,7 @@ export default function Lessons() {
   const [error, setError] = useState('');
   const [ended, setEnded] = useState(false); // 🔒 Item 19 B4: the class ended while the lesson was open
   const [opens, setOpens] = useState(null); // 🔒 Item 19 B4: the admin's "Lesson opens" list
+  const [openCourses, setOpenCourses] = useState(readOpen); // 📂 { 'part|course': true/false }
 
   useEffect(() => {
     if (!localStorage.getItem('token')) { navigate('/'); return; }
@@ -128,9 +133,24 @@ export default function Lessons() {
       if (!c) { c = { key: l.course.key, part: l.part, title: l.course.title, lessons: [] }; courses.push(c); }
       c.lessons.push(l);
     });
+    // 📂 Arabic Level 1, 2, 3: in the order of the study parts
+    if (s === 'arabic') courses.sort((x, y) => list.parts.findIndex((p) => p.key === x.part) - list.parts.findIndex((p) => p.key === y.part));
     return { key: s, label: list.subjects[s], courses };
   });
   const updateRow = (nl) => setList({ ...list, lessons: list.lessons.map((x) => (x.lessonId === nl.lessonId ? { ...x, ...nl } : x)) });
+  // 📂 All courses start closed; when there is only one course, it starts open
+  const onlyOne = subjects.reduce((n, s) => n + s.courses.length, 0) === 1;
+  const courseId = (c) => `${c.part}|${c.key}`;
+  const isOpen = (c) => openCourses[courseId(c)] ?? onlyOne;
+  const toggle = (c) => {
+    const next = { ...openCourses, [courseId(c)]: !isOpen(c) };
+    setOpenCourses(next);
+    try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(next)); } catch (e) { /* not remembered */ }
+  };
+  const countText = (c) => {
+    const checked = c.lessons.filter((l) => l.status === 'checked').length;
+    return `${c.lessons.length} ${c.lessons.length === 1 ? 'lesson' : 'lessons'}${isAdmin ? ` · ${checked} checked` : ''}`;
+  };
 
   return (
     <div style={page}>
@@ -154,8 +174,15 @@ export default function Lessons() {
           <h2 style={{ marginTop: 0, fontSize: '21px' }}>{s.label}</h2>
           {s.courses.map((c) => (
             <div key={c.part + c.key} style={{ marginBottom: '14px' }}>
-              <div style={{ fontWeight: 'bold', color: '#1A4D2E', marginBottom: '6px' }}>{c.title} <span style={{ color: '#636e72', fontWeight: 'normal', fontSize: '13px' }}>· {partLabel(c.part)}</span></div>
-              {c.lessons.map((l) => (
+              <button type="button" onClick={() => toggle(c)} aria-expanded={isOpen(c)}
+                style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', padding: '12px 14px', marginBottom: '6px', textAlign: 'left', fontSize: '16px', fontWeight: 'bold', fontFamily: 'inherit', color: '#1A4D2E', backgroundColor: '#f1f8f4', borderRadius: '8px', transform: 'none' }}>
+                <span aria-hidden="true" style={{ flex: '0 0 14px', fontSize: '12px' }}>{isOpen(c) ? '▼' : '▶'}</span>
+                <span style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px' }}>
+                  <span style={{ marginRight: 'auto' }}>{c.title} <span style={{ color: '#636e72', fontWeight: 'normal', fontSize: '13px' }}>· {partLabel(c.part)}</span></span>
+                  <span style={{ color: '#636e72', fontWeight: 'normal', fontSize: '13px' }}>{countText(c)}</span>
+                </span>
+              </button>
+              {isOpen(c) && c.lessons.map((l) => (
                 <div key={l.lessonId} onClick={() => navigate(`/lessons/${encodeURIComponent(l.lessonId)}`)}
                   style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid #eee', marginBottom: '6px', cursor: 'pointer' }}>
                   <span style={{ minWidth: '70px', color: '#636e72', fontSize: '13px' }}>Lesson {l.order}</span>
