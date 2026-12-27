@@ -14,6 +14,9 @@ import HomeworkCheck from '../components/HomeworkCheck'; // ✅ Item 47 step 6
 import ClassMaterials from '../components/ClassMaterials'; // 📎 Item 47 step 7
 import LetterTracker from '../components/LetterTracker'; // 🔤 Item 47 step 8
 import { HomeworkBox } from './MyMaterials'; // 🏠 Item 47 step 4
+import { useFreshStart } from '../utils/freshStart'; // 🌱 Item 47 step 12
+import ChoosePassword from '../components/ChoosePassword'; // 🔐 Item 47 step 12a
+import ClassRecordings from '../components/ClassRecordings'; // 🎥 Item 47 step 12e
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
@@ -94,6 +97,7 @@ function Dashboard() {
 
   const navigate = useNavigate();
   
+  const fresh = useFreshStart(); // 🌱 Item 47 step 12: { launched, on }: no Google Classroom and no old history once it is on
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentClassId, setCurrentClassId] = useState(null);
   const [notes, setNotes] = useState('');
@@ -610,7 +614,7 @@ function Dashboard() {
     const hw = homeworkArgs(trialClass); // 🏠 Item 47 step 4
     const hwMissing = hw && homeworkProblem(hw);
     if (hwMissing) return alert(hwMissing);
-    if (!hw && !classroomChecked) return alert("Please upload the homework and check the confirmation box first!");
+    if (!hw && !classroomChecked && !fresh.launched) return alert("Please upload the homework and check the confirmation box first!");
     setIsSubmitting(true);
 
     try {
@@ -1138,9 +1142,12 @@ function Dashboard() {
         </div>
       )}
 
+      <ChoosePassword />
       {/* 🏠 ITEM 47 step 4: homework to do (student) / homework of the last classes (teacher); nothing until the new system is on */}
       {user?.role?.toLowerCase() === 'student' && <HomeworkBox />}
       {user?.role?.toLowerCase() === 'teacher' && <RecentHomework refresh={history} unsaved={unsavedHomework} onSaved={(id) => { if (unsavedHomework?.sessionId === id) setUnsavedHomework(null); fetchClasses(localStorage.getItem('token')); }} />}
+
+      {user?.role?.toLowerCase() === 'teacher' && fresh.launched && <ClassRecordings refresh={history} />}
 
       {/* 🏅 ROW 48: certificates of appreciation (teachers issue; students see theirs) */}
       {user?.role?.toLowerCase() === 'teacher' && <IssueCertificateCard />}
@@ -1298,13 +1305,13 @@ function Dashboard() {
                   {g.course && <>📚 {g.course} · </>}🧑‍🏫 {g.teacherName} · 📅 {g.when}
                   {g.next && <><br />⏭️ Next class: {new Date(g.next).toLocaleString(undefined, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</>}
                 </p>
-                {g.classroomLink && (
+                {!fresh.on && g.classroomLink && (
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
                     <a href={g.classroomLink} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: '#fdcb6e', color: '#2d3436', padding: '8px 14px', borderRadius: '6px', textDecoration: 'none', fontWeight: 'bold', fontSize: '14px' }}>📚 Go to my Classroom</a>
                     <a href={classworkLink} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: '#74b9ff', color: '#2d3436', padding: '8px 14px', borderRadius: '6px', textDecoration: 'none', fontWeight: 'bold', fontSize: '14px' }}>📝 Check homework</a>
                   </div>
                 )}
-                {g.classes.length > 0 && (
+                {fresh.on ? <button onClick={() => navigate('/class-history')} style={{ backgroundColor: '#dfe6e9', color: '#2d3436', padding: '8px 14px', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer' }}>🕰 Class history and recordings</button> : g.classes.length > 0 && (
                   <div>
                     <b style={{ fontSize: '14px' }}>📜 Recent classes</b>
                     {g.classes.map((c) => (
@@ -1737,6 +1744,9 @@ function Dashboard() {
         )}
       </div>
 
+      {/* 🕰 Item 47 step 12d: where the new system is on, the student has the page "Class history" instead of this table */}
+      {user?.role?.toLowerCase() === 'student' && fresh.on ? <button onClick={() => navigate('/class-history')} style={{ backgroundColor: '#0984e3', color: 'white', padding: '12px 18px', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '15px', cursor: 'pointer', marginBottom: '40px' }}>🕰 Open my class history</button> : (
+      <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '2px solid #f1f2f6', paddingBottom: '10px' }}>
         <h2 style={{ margin: '0' }}>🕰 Class History</h2>
         {user?.role?.toLowerCase() !== 'teacher' && (
@@ -1778,6 +1788,8 @@ function Dashboard() {
           </table>
         )}
       </div>
+      </>
+      )}
 
       {/* TEACHER STUDY PLAN MODAL */}
       {isPlanModalOpen && (
@@ -1799,10 +1811,10 @@ function Dashboard() {
               </button>
             </div>
             {/* 📚 Item 20 (26 Dec): check in Classroom where the student stopped (new tab: the form stays open) */}
-            <button type="button" onClick={() => window.open(planClassroomLink || 'https://classroom.google.com', '_blank', 'noopener,noreferrer')}
+            {!fresh.launched && <button type="button" onClick={() => window.open(planClassroomLink || 'https://classroom.google.com', '_blank', 'noopener,noreferrer')}
               style={{ width: '100%', backgroundColor: '#fdcb6e', color: '#2d3436', border: 'none', padding: '10px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', marginBottom: '16px' }}>
               📚 Open Google Classroom{planClassroomLink ? '' : ' (no link saved for this student)'}
-            </button>
+            </button>}
             
             <form onSubmit={handleSavePlan} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
               
@@ -2046,7 +2058,7 @@ function Dashboard() {
                       {lab('5. Roadmap: goals for the first 3 months *')}
                       {area('roadmap', 'Month 1: ... Month 2: ... Month 3: ...', 3)}
                       {lab('6. How the classes will work *')}
-                      {area('howClasses', 'e.g. each class: review, new lesson, reading practice; homework on Google Classroom', 3)}
+                      {area('howClasses', `e.g. each class: review, new lesson, reading practice; homework ${fresh.launched ? 'in the LMS' : 'on Google Classroom'}`, 3)}
                       {lab('7. Recommended *')}
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <select value={trialAns.perWeek} onChange={(e) => setTrialAns({ ...trialAns, perWeek: e.target.value })} style={fieldStyle}>
@@ -2082,8 +2094,10 @@ function Dashboard() {
                     {m.name} {groupPresence[m.studentId] === false ? <span style={{ color: '#d63031', fontWeight: 'bold' }}>(absent)</span> : <span style={{ color: '#00b894' }}>(present)</span>}
                   </label>
                 ))}
+                {fresh.launched ? <p style={{ fontSize: '13px', margin: '12px 0 0' }}>🎥 The recording: after the class, on your dashboard, in "Recordings of your group classes".</p> : <>
                 <label style={{ display: 'block', fontWeight: 'bold', marginTop: '12px', fontSize: '14px' }}>🎥 Recording link (optional, you can add it later)</label>
                 <input type="text" value={recordingLink} onChange={(e) => setRecordingLink(e.target.value)} placeholder="Google Classroom / Drive link to the recorded class" style={{ width: '100%', marginTop: '6px', padding: '8px', boxSizing: 'border-box', borderRadius: '6px', border: '1px solid #dfe6e9' }} />
+                </>}
               </div>
             )}
 
@@ -2098,7 +2112,7 @@ function Dashboard() {
             {homeworkArgs(selectedClass) && <ClassMaterials cls={selectedClass} today={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} inEndClass />}
 
             {/* 🏠 ITEM 47 step 4: the homework form (test student only for now); everyone else keeps the box below */}
-            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework} /> : (
+            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework} /> : !fresh.launched && (
             <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontWeight: 'bold', color: '#2d3436' }}>Step 2: Assign Homework</span>

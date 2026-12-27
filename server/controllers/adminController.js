@@ -3,7 +3,7 @@ const User = require('../models/User');
 const Subscription = require('../models/Subscription');
 const { sendMessage } = require('../utils/whatsappBot');
 const D = require('../utils/reportDuties'); // 📋 Step 5: who owes which plan / report
-const { STUDENT_PASSWORD } = require('../utils/studentLogin'); // 🔐 shared student password
+const { passwordText } = require('../utils/studentLogin'); // 🔐 shared student password
 const ClassChange = require('../models/ClassChange'); // 📜 Step 7: postpone / cancel counts
 const { google } = require('googleapis');
 const path = require('path');
@@ -202,7 +202,7 @@ const approveReport = asyncHandler(async (req, res) => {
   if (!alreadySent) report[sentField] = new Date();
   await user.save();
 
-  const commonPassword = STUDENT_PASSWORD; // 🔐 shared value (utils/studentLogin.js)
+  const commonPassword = passwordText(user); // 🔐 the shared one, or "the one you chose" (utils/studentLogin.js)
 
   let whatsappMessage = '';
   if (report.isFinalized) {

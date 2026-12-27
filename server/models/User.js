@@ -20,6 +20,7 @@ const userSchema = mongoose.Schema(
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true },
     password: { type: String, required: true },
+    passwordKind: { type: String, enum: ['', 'own', 'temp'], default: '' }, // 🔐 Item 47 step 12a: '' = given by the academy, 'own' = chosen by the person
     role: {
       type: String,
       enum: ['student', 'teacher', 'admin', 'owner'], // 💼 Item 10: 'owner' = the separate owner account (Owner Dashboard only)

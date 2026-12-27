@@ -18,18 +18,41 @@ const activeChildren = (u) => (u.children || []).filter((c) => c.active !== fals
 // GET /api/fresh-start (admin) → the whole page
 const getPage = asyncHandler(async (req, res) => {
   const s = await F.readSafe();
-  const students = await User.find({ role: 'student' }, 'name email studentGroupId children').sort({ name: 1 }).lean();
+  const students = await User.find({ role: 'student' }, 'name email studentGroupId children studyParts passwordKind subscription.status').sort({ name: 1 }).lean();
   const test = students.find((u) => s.testStudents.includes(String(u._id)));
+  const teachers = await User.find({ role: 'teacher' }, 'name passwordKind').sort({ name: 1 }).lean();
+  const real = students.filter((u) => !s.testStudents.includes(String(u._id)));
+  const active = real.filter((u) => u.subscription?.status === 'active');
+  const LibraryItem = require('../models/LibraryItem');
   res.json({
     launched: s.launched,
+    launchedAt: s.launchedAt,
+    ready: { // 🚀 step 12d: what to look at before the launch
+      active: active.length, noSubjects: active.filter((u) => !(u.studyParts || []).length).map((u) => u.name),
+      noNames: active.filter((u) => !activeChildren(u).length && /&|,|\+|\band\b/i.test(u.name)).map((u) => u.name),
+      library: await LibraryItem.countDocuments({}), lessons: await require('../models/Lesson').countDocuments({ status: 'checked' })
+    },
+    notChosen: s.launched ? [...active, ...teachers].filter((u) => u.passwordKind !== 'own').map((u) => u.name) : [], // 🔐 step 12a
     testStudent: test ? { id: String(test._id), name: test.name, email: test.email } : null,
     students: students.map((u) => ({ id: String(u._id), name: u.name, children: activeChildren(u) }))
   });
 });
 
-// POST /api/fresh-start/launch (admin): locked until the last step is built, so nothing can open by mistake
+// 🚀 POST /api/fresh-start/launch { on, word } (admin). The word is typed by hand, so nothing can open or close by mistake
 const launch = asyncHandler(async (req, res) => {
-  refuse(res, 409, 'The launch is locked: the new parts are not finished yet.');
+  const on = req.body?.on === true;
+  const word = on ? 'LAUNCH' : 'UNDO';
+  if (String(req.body?.word || '').trim().toUpperCase() !== word) refuse(res, 400, `Type ${word} in the box first.`);
+  await F.setLaunched(on);
+  console.log(`🚀 Fresh start: ${on ? 'LAUNCHED' : 'launch undone'} by ${req.user.email}`);
+  res.json({ launched: on });
+});
+
+// GET /api/fresh-start/me (everyone who is logged in) → what the pages show
+const me = asyncHandler(async (req, res) => {
+  const s = await F.readSafe();
+  const admin = String(req.user?.role || '').toLowerCase().trim() === 'admin';
+  res.json({ launched: s.launched, on: await F.isOnFor(req.user), choosePassword: require('../utils/ownPassword').mustChoose(req.user, s), ...(admin ? { testStudents: s.testStudents } : {}) });
 });
 
 // POST /api/fresh-start/test-student { name, email, password, group } (admin): one only
@@ -98,4 +121,4 @@ const getMine = asyncHandler(async (req, res) => {
   res.json({ children: activeChildren(req.user) });
 });
 
-module.exports = { getPage, launch, makeTestStudent, saveChildren, getMine };
+module.exports = { me, getPage, launch, makeTestStudent, saveChildren, getMine };

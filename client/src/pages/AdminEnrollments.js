@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
+import { useFreshStart } from '../utils/freshStart'; // 🌱 Item 47 step 12c
 import TrialLinkBox from '../components/TrialLinkBox'; // 🎁 Item 23
 import { postWithClashCheck } from '../components/WeeklyClassesForm'; // 📅 Item 34: clash warning + Book anyway
 
@@ -98,6 +99,7 @@ const Fact = ({ title, children }) => (
 
 function AdminEnrollments() {
   const navigate = useNavigate();
+  const { launched } = useFreshStart();
   const [leads, setLeads] = useState([]);
   const [counts, setCounts] = useState({ total: 0, 'New Request': 0, 'Trial Scheduled': 0, 'Trial Done': 0, Enrolled: 0 });
   const [statuses, setStatuses] = useState(['New Request', 'Trial Scheduled', 'Trial Done', 'Enrolled']);
@@ -683,10 +685,10 @@ function AdminEnrollments() {
                     <span style={label}>WHATSAPP GROUP LINK</span>
                     <input style={{ ...input, width: '100%' }} placeholder="https://chat.whatsapp.com/..." value={en.group} onChange={setEnField('group')} disabled={en.busy} />
                   </div>
-                  <div>
+                  {!launched && <div>
                     <span style={label}>GOOGLE CLASSROOM LINK (OPTIONAL)</span>
                     <input style={{ ...input, width: '100%' }} placeholder="https://classroom.google.com/..." value={en.classroom} onChange={setEnField('classroom')} disabled={en.busy} />
-                  </div>
+                  </div>}
                   <div>
                     <span style={label}>THEIR TIME ZONE</span>
                     <select style={{ ...input, width: '100%' }} value={en.zone} onChange={setEnField('zone')} disabled={en.busy}>

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { sizeText } from '../utils/photo';
+import { askAgain } from '../utils/freshStart';
 
 // 🌱 ITEM 47 step 2 (24 Dec 2026): FRESH START (/fresh-start), admin only: the hidden part of the new materials + homework
 // system. The launch (locked OFF until everything is built), the one made-up test student, and the names of the children
@@ -28,6 +29,7 @@ export default function FreshStart() {
   const [files, setFiles] = useState(null); // 📎 step 3: { connected, files, bytes } or 'error'
   const [error, setError] = useState('');
   const [test, setTest] = useState(emptyTest);
+  const [word, setWord] = useState(''); // 🚀 step 12d: typed by hand: LAUNCH / UNDO
   const [chosen, setChosen] = useState(''); // the shared account being filled in
   const [names, setNames] = useState([]); // [{ id?, name }]
   const [guessed, setGuessed] = useState(false); // the names were filled in from the account's name, not saved yet
@@ -46,6 +48,17 @@ export default function FreshStart() {
     setMessage(null);
     try { setMessage({ ok: true, text: await fn() }); } catch (e) { setMessage({ ok: false, text: errText(e) }); }
     setBusy(false);
+  };
+  // 🚀 Step 12d: the launch, and back
+  const launch = (on) => {
+    if (!window.confirm(on ? 'Launch now? Every family and every teacher sees the new system from this moment, and Google Classroom disappears from the LMS.' : 'Undo the launch? Families and teachers go back to Google Classroom and the old pages. Homework already given is kept, but they do not see it.')) return;
+    act(async () => {
+      await axios.post(`${API_URL}/api/fresh-start/launch`, { on, word }, auth());
+      setWord('');
+      askAgain();
+      await load();
+      return on ? 'Launched. Everyone has the new system now.' : 'The launch is undone. Everything is as before.';
+    });
   };
   const makeTest = (e) => {
     e.preventDefault();
@@ -102,8 +115,25 @@ export default function FreshStart() {
       {/* 🚀 The launch */}
       <div style={{ ...box, borderLeft: `6px solid ${page.launched ? '#00b894' : '#b2bec3'}` }}>
         <h2 style={title}>🚀 Launch: {page.launched ? 'ON' : 'OFF'}</h2>
-        <p style={{ margin: '0 0 12px', fontSize: '14px' }}>Families and teachers see nothing new. Only the test student gets the new parts.</p>
-        <button disabled style={{ ...btn('#dfe6e9', '#7f8c8d'), cursor: 'not-allowed' }}>🔒 Turn on (locked until everything is ready)</button>
+        <p style={{ margin: '0 0 12px', fontSize: '14px' }}>{page.launched ? `Everyone has the new system${page.launchedAt ? ` since ${new Date(page.launchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}. Google Classroom is no longer shown.` : 'Families and teachers see nothing new. Only the test student gets the new parts.'}</p>
+        {!page.launched && (
+          <div style={{ fontSize: '14px', marginBottom: '12px' }}>
+            <b>Look at this first:</b>
+            {[
+              [page.ready.noSubjects.length === 0, page.ready.noSubjects.length ? `${page.ready.noSubjects.length} of ${page.ready.active} active students have no subjects yet: ${page.ready.noSubjects.join(', ')}` : `All ${page.ready.active} active students have their subjects`],
+              [page.ready.noNames.length === 0, page.ready.noNames.length ? `Shared accounts without the children's names: ${page.ready.noNames.join(', ')}` : 'Shared accounts have the children\'s names'],
+              [page.ready.lessons > 0, page.ready.lessons ? `${page.ready.lessons} checked lessons are open to teachers` : 'No lesson is checked yet: teachers have no lessons to open'],
+              [page.ready.library > 0, page.ready.library ? `${page.ready.library} materials in the library` : 'The library is empty'],
+              [files?.connected === true, files?.connected ? 'Google Drive is connected' : 'Google Drive does not answer']
+            ].map(([ok, say]) => <div key={say} style={{ padding: '4px 0' }}>{ok ? '✅' : '⚠️'} {say}</div>)}
+            <div style={{ ...small, marginTop: '4px' }}>Only you can check: a full try on a real phone, the videos, the announcement, the privacy policy.</div>
+          </div>
+        )}
+        <label style={{ ...small, display: 'block' }}>Type {page.launched ? 'UNDO' : 'LAUNCH'} to open the button
+          <input value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" style={{ ...input, maxWidth: '220px', display: 'block', margin: '4px 0 10px' }} />
+        </label>
+        <button disabled={busy || word.trim().toUpperCase() !== (page.launched ? 'UNDO' : 'LAUNCH')} onClick={() => launch(!page.launched)} style={{ ...btn(page.launched ? '#d63031' : '#00b894'), opacity: word.trim().toUpperCase() === (page.launched ? 'UNDO' : 'LAUNCH') ? 1 : 0.4 }}>{page.launched ? 'Undo the launch' : '🚀 Launch for everyone'}</button>
+        {page.notChosen.length > 0 && <p style={{ ...small, margin: '12px 0 0' }}>🔐 Not chosen their own password yet ({page.notChosen.length}): {page.notChosen.join(', ')}</p>}
       </div>
 
       {/* 🧪 The test student */}
@@ -112,7 +142,7 @@ export default function FreshStart() {
         {page.testStudent ? (
           <>
             <p style={{ margin: '0 0 6px' }}><b>{page.testStudent.name}</b> · {page.testStudent.email}</p>
-            <p style={{ ...small, margin: 0 }}>Classes with this student are never paid, and are left out of the plan / report reminders and "Send updates". Give it a teacher and subjects in User Management, as for any student. In the WhatsApp messages the password line shows the usual one, not this student's own.</p>
+            <p style={{ ...small, margin: 0 }}>Classes with this student are never paid, and are left out of the plan / report reminders and "Send updates". Give it a teacher and subjects in User Management, as for any student.</p>
           </>
         ) : (
           <form onSubmit={makeTest}>
@@ -156,7 +186,7 @@ export default function FreshStart() {
       {/* 👪 Children who share one account */}
       <div style={box}>
         <h2 style={title}>👪 Children who share one account</h2>
-        <p style={{ ...small, marginTop: 0 }}>Only for accounts used by two children or more. The subjects, the class and the lesson stay the same for all of them. The family sees nothing yet.</p>
+        <p style={{ ...small, marginTop: 0 }}>Only for accounts used by two children or more. The subjects, the class and the lesson stay the same for all of them.{page.launched ? '' : ' The family sees nothing yet.'}</p>
         {shared.map((s) => (
           <div key={s.id} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', padding: '10px 0', borderTop: '1px solid #eee' }}>
             <span style={{ marginRight: 'auto' }}><b>{s.name}</b>: {s.children.map((c) => c.name).join(', ')}</span>

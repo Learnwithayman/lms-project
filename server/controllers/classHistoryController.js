@@ -34,8 +34,8 @@ const ofStudent = asyncHandler(async (req, res) => {
 
 // PUT /api/class-history/:id/keep { on } (admin) → this recording has no time limit
 const keep = asyncHandler(async (req, res) => {
-  const s = mongoose.Types.ObjectId.isValid(req.params.id) ? await ClassSession.findById(req.params.id, 'recordingLink recordingKeep startTime') : null;
-  if (!s || !s.recordingLink) refuse(res, 404, 'Recording not found.');
+  const s = mongoose.Types.ObjectId.isValid(req.params.id) ? await ClassSession.findById(req.params.id, 'recordingLink recordingFile recordingDeletedAt recordingKeep startTime') : null;
+  if (!s || (!s.recordingLink && !s.recordingFile) || s.recordingDeletedAt) refuse(res, 404, 'Recording not found.');
   s.recordingKeep = req.body?.on === true;
   await s.save();
   res.json({ recording: H.recordingOf(s, true) });

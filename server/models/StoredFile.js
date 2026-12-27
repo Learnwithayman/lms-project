@@ -6,11 +6,11 @@ const storedFileSchema = new mongoose.Schema({
   account: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // whose file
   child: { type: mongoose.Schema.Types.ObjectId, default: null }, // which child, in an account shared by brothers and sisters
   part: { type: String, default: '' }, // which subject (utils/studyParts.js)
-  purpose: { type: String, enum: ['test', 'homework', 'library', 'extra'], default: 'test' }, // 📚 step 7: library, extra (account = who added it)
+  purpose: { type: String, enum: ['test', 'homework', 'library', 'extra', 'recording'], default: 'test' }, // 📚 step 7: library, extra (account = who added it)
   homework: { type: mongoose.Schema.Types.ObjectId, ref: 'Homework', default: null }, // step 5: handed in for this homework
   driveId: { type: String, required: true, unique: true },
   name: { type: String, required: true }, // made by the LMS, never the name on the phone
-  type: { type: String, enum: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], required: true },
+  type: { type: String, enum: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/webm', 'video/quicktime'], required: true },
   size: { type: Number, required: true },
   deleteAfter: { type: Date, default: null }, // step 11: the 90 days (null = not decided yet)
   keep: { type: Boolean, default: false }, // step 11: "Keep" for a special piece of work

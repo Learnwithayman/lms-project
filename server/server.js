@@ -92,6 +92,8 @@ app.use('/api/homework', require('./routes/homeworkRoutes')); // 🏠 Item 47 st
 app.use('/api/library', require('./routes/libraryRoutes')); // 📚 Item 47 step 7: the library + the teacher's extras (test student only for now)
 app.use('/api/letters', require('./routes/letterRoutes')); // 🔤 Item 47 step 8: the pronunciation tracker (test student only for now)
 app.use('/api/class-history', require('./routes/classHistoryRoutes')); // 🕰 Item 47 step 9: class history (test student only for now)
+app.use('/api/passwords', require('./routes/passwordRoutes')); // 🔐 Item 47 step 12a: own passwords (after the launch)
+app.use('/api/recordings', require('./routes/recordingRoutes')); // 🎥 Item 47 step 12e: recordings of group classes (after the launch)
 app.use('/api/file-cleanup', require('./routes/fileCleanupRoutes')); // 🧹 Item 47 step 11: homework photos older than 90 days (admin only)
 app.use('/api/certificates', require('./routes/certificateRoutes')); // 🏅 Row 48: certificates of appreciation
 app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)

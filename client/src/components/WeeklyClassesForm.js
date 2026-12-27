@@ -1,5 +1,6 @@
 import React from 'react';
 import axios from 'axios';
+import { useFreshStart } from '../utils/freshStart'; // 🌱 Item 47 step 12c
 
 // 📅 STEP 33 (30 Nov): the student's weekly classes (teacher + day / time / length rows).
 // Used when creating a student (Manage Users → ➕ Create) and in a student's profile.
@@ -10,6 +11,7 @@ export const emptyWeekly = () => ({ teacherId: '', slots: [{ weekday: 6, time: '
 const field = { padding: '7px', borderRadius: '4px', border: '1px solid #dfe6e9', boxSizing: 'border-box' };
 
 export default function WeeklyClassesForm({ value, onChange, teachers, timeZone }) {
+  const { launched } = useFreshStart();
   const v = value || emptyWeekly();
   const set = (patch) => onChange({ ...v, ...patch });
   const setSlot = (i, patch) => set({ slots: v.slots.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
@@ -37,7 +39,7 @@ export default function WeeklyClassesForm({ value, onChange, teachers, timeZone 
           {v.slots.length < 7 && <button type="button" onClick={() => set({ slots: [...v.slots, { weekday: 0, time: v.slots[v.slots.length - 1].time, minutes: v.slots[v.slots.length - 1].minutes }] })} style={{ ...field, background: 'white', cursor: 'pointer', fontSize: '12px' }}>+ Add another day</button>}
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '13px', cursor: 'pointer' }}>
             <input type="checkbox" checked={v.sendWelcome !== false} onChange={(e) => set({ sendWelcome: e.target.checked })} />
-            Send the welcome message to the student group (teacher, schedule, Zoom, Classroom, LMS login)
+            Send the welcome message to the student group (teacher, schedule, Zoom, {launched ? '' : 'Classroom, '}LMS login)
           </label>
           <div style={{ fontSize: '12px', color: '#636e72', marginTop: '4px' }}>The weekly classes go on Google Calendar with all links filled in; the teacher's group is told too. Messages go out in 1 minute and this can be undone for 10 minutes.</div>
         </>

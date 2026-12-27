@@ -198,6 +198,7 @@ const endClass = async (req, res) => {
     const isTrial = TR.isTrialClass(calendarDescription, subjectToSearch);
     let savedNotes = notes;
     let familyGroup = null; // 📚 Item 45: where Class Completed went (stays empty for a free trial)
+    let fullMessage = false; // 💬 Item 47 step 12b
     if (isTrial) {
       const trialInfo = require('../utils/trialReminder').parseTrial(calendarDescription) || {};
       const answers = TR.cleanAnswers(req.body.trial);
@@ -224,7 +225,9 @@ const endClass = async (req, res) => {
       let targetPhone = codes.student || session?.student?.studentGroupId || session?.student?.whatsappGroupId || studentGroupId || whatsappGroupId || studentGroupName || studentName;
 
       if (targetPhone) {
-        whatsappClient.sendMessage(targetPhone, messageText);
+        // 💬 Item 47 step 12b: where the new system is on, one full message goes out at the end instead (after the homework is saved)
+        fullMessage = await require('../utils/classMessage').isOn({ session, isGroup: /LMSGroupID/i.test(calendarDescription), find: () => findClassStudent({ studentGroupId: studentGroupId || whatsappGroupId, studentGroupName: studentGroupName || studentName || title || 'Student', title: subjectToSearch }) });
+        if (!fullMessage) whatsappClient.sendMessage(targetPhone, messageText);
         familyGroup = targetPhone;
       }
     }
@@ -285,7 +288,7 @@ const endClass = async (req, res) => {
         const SL = require('../utils/sentLessons');
         const ready = await SL.sendFromEndClass({ session, lessons: req.body.lessons, teacher });
         // 📚 Item 45 (23 Dec): a lesson was really saved → one more message to the same group, after Class Completed
-        if (ready.count && familyGroup) {
+        if (ready.count && familyGroup && !fullMessage) {
           const who = ready.names.length === 1 ? ready.names[0] : (studentName || finalStudentGroup);
           whatsappClient.sendMessage(familyGroup, SL.readyMessage({ who, titles: ready.titles }));
         }
@@ -296,6 +299,7 @@ const endClass = async (req, res) => {
 
     // 🏠 Item 47 step 4 (25 Dec): the homework (null = the new system is not on for this student: nothing changes)
     const homework = await require('../utils/homework').saveFromEndClass({ session, teacher, body: req.body.homework, isTrial, classId });
+    if (fullMessage) whatsappClient.sendMessage(familyGroup, await require('../utils/classMessage').text({ session, teacherName: teacher.name, studentName }));
 
     if (session && session.student) {
       const studentDoc = await User.findById(session.student._id || session.student);
@@ -863,6 +867,8 @@ const resendNotes = async (req, res) => {
     let messageText = `🎓 *Class Completed! (Resent)*\n*Teacher:* ${session.teacher?.name || 'Teacher'}\n*Student:* ${displayStudentName}\n\n📝 *Class Notes:*\n${session.notes || 'No notes provided.'}\n\n📚 *Homework:*\nHomework has been assigned! Please check Google Classroom to view the requirements and upload the completed assignment:\n🔗 https://classroom.google.com`;
 
     if (targetPhone && targetPhone !== 'Student') {
+      const CM = require('../utils/classMessage'); // 💬 Item 47 step 12b
+      if (await CM.isOn({ session, isGroup: !!session.group })) messageText = await CM.text({ session, teacherName: session.teacher?.name, studentName: displayStudentName, resent: true });
       whatsappClient.sendMessage(targetPhone, messageText);
     } 
     res.status(200).json({ message: 'Notes queued successfully!' });

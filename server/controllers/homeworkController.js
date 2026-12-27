@@ -119,7 +119,8 @@ const recent = asyncHandler(async (req, res) => {
   const sessions = await ClassSession.find({ teacher: req.user._id, status: 'completed', startTime: { $gte: day() }, subject: { $not: /Free trial/i }, ...who }).sort({ startTime: -1 }).limit(20).populate('student', 'name children').lean();
   const byKey = Object.fromEntries((await SP.listParts()).map((p) => [p.key, p]));
   const classes = [];
-  for (const x of sessions) if (await HW.isOnForSession(x, s)) classes.push(await forFix(x, byKey));
+  const before = (x) => s.launched && s.launchedAt && x.startTime < s.launchedAt && !s.testStudents.includes(String(x.student?._id)); // 🚀 step 12d: ended the old way, before the launch
+  for (const x of sessions) if (!before(x) && await HW.isOnForSession(x, s)) classes.push(await forFix(x, byKey));
   return res.json({ classes });
 });
 
@@ -161,6 +162,8 @@ const mayAddFile = async (req, res, next) => {
 // POST /api/homework/:id/files (the file is the body) → saved at once; it counts only after "Hand in"
 const addFile = asyncHandler(async (req, res) => {
   const h = req.homework;
+  const P = require('../utils/ownPassword'); // 🔐 step 12a: photos of children only behind the family's own password
+  if (P.mustChoose(req.user, await P.settings())) refuse(res, 403, 'Please choose your own password first. Then you can send photos and files. Open the page again to choose it.');
   const file = await Files.saveUpload(req, res, { purpose: 'homework', homework: h._id, child: h.child, part: h.part });
   const put = await Homework.updateOne({ _id: h._id, status: { $in: OPEN }, [`work.files.${HW.MAX_FILES - 1}`]: { $exists: false } }, { $push: { 'work.files': file._id } });
   if (!put.modifiedCount) { // two sent at the same moment, or the homework was taken off meanwhile

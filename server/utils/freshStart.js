@@ -8,7 +8,7 @@ const mongoose = require('mongoose');
 const Setting = require('../models/Setting');
 
 const KEY = 'freshStart';
-const clean = (v) => ({ launched: v?.launched === true, testStudents: Array.isArray(v?.testStudents) ? v.testStudents.map(String) : [] });
+const clean = (v) => ({ launched: v?.launched === true, launchedAt: v?.launchedAt || null, testStudents: Array.isArray(v?.testStudents) ? v.testStudents.map(String) : [] });
 
 const read = async () => clean((await Setting.findOne({ key: KEY }).lean())?.value);
 // The same, but a setting that cannot be read = everything OFF
@@ -39,4 +39,7 @@ const realClassesOnly = async () => {
 
 const addTestStudent = (id) => Setting.findOneAndUpdate({ key: KEY }, { $addToSet: { 'value.testStudents': String(id) } }, { upsert: true });
 
-module.exports = { KEY, readSafe, isOnFor, freshOnly, realClassesOnly, addTestStudent };
+// 🚀 Step 12d: the launch and "undo" are only this one mark: no work is lost either way
+const setLaunched = (on) => Setting.findOneAndUpdate({ key: KEY }, on ? { 'value.launched': true, 'value.launchedAt': new Date() } : { 'value.launched': false }, { upsert: true });
+
+module.exports = { setLaunched, KEY, readSafe, isOnFor, freshOnly, realClassesOnly, addTestStudent };

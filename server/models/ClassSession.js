@@ -54,6 +54,8 @@ const classSessionSchema = mongoose.Schema({
   group: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', default: null },
   attendance: [{ student: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, name: String, status: { type: String, enum: ['present', 'absent'] } }],
   recordingLink: { type: String, default: '' },
+  recordingFile: { type: mongoose.Schema.Types.ObjectId, ref: 'StoredFile', default: null }, // 🎥 Item 47 step 12e: the video in the academy's Google Drive
+  recordingDeletedAt: { type: Date, default: null }, // 🎥 deleted after 30 days
   recordingKeep: { type: Boolean, default: false }, // 🕰 Item 47 step 9 (27 Dec): the admin pressed "Keep" (no 30-day limit)
   calendarId: { type: String, default: '' }, // 🕰 step 9: the Calendar class (the materials given in it are found with this)
   seatBonus: { type: Number, default: 0 }, // $ added to the teacher's pay for paying seats (also saved as a teacher adjustment)

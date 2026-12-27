@@ -6,6 +6,7 @@ const { freshOnly } = require('../utils/freshStart');
 const { protect } = require('../middleware/authMiddleware');
 const { allowRoles } = require('../middleware/roleMiddleware');
 
+router.get('/me', protect, C.me);
 router.get('/mine', protect, freshOnly, C.getMine);
 router.use(protect, allowRoles('admin'));
 router.get('/', C.getPage);

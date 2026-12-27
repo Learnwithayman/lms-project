@@ -64,8 +64,8 @@ const ClassCard = ({ c, kids, child, isAdmin, onKeep, busy, navigate }) => {
       {r && (
         <Row title="🎥 Recording">
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginTop: '3px' }}>
-            {r.url && <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ ...btn('#6c5ce7'), padding: '6px 12px', fontSize: '13px', textDecoration: 'none' }}>Watch</a>}
-            <span style={small}>{r.gone ? (isAdmin ? 'The family can no longer open it' : 'Recording no longer available') : r.until ? `Available until ${short(r.until)}` : isAdmin ? 'Kept: no time limit' : ''}</span>
+            {r.url && <a href={r.url.startsWith('/api/') ? `${API_URL}${r.url}` : r.url} target="_blank" rel="noopener noreferrer" style={{ ...btn('#6c5ce7'), padding: '6px 12px', fontSize: '13px', textDecoration: 'none' }}>Watch</a>}
+            <span style={small}>{r.deleted ? 'Recording no longer available (deleted after 30 days)' : r.gone ? (isAdmin ? 'The family can no longer open it' : 'Recording no longer available') : r.until ? `Available until ${short(r.until)}` : isAdmin ? 'Kept: no time limit' : ''}</span>
             {isAdmin && <button disabled={busy} onClick={() => onKeep(c, !r.keep)} style={{ ...btn('#dfe6e9', '#2d3436'), padding: '6px 12px', fontSize: '13px' }}>{r.keep ? 'Back to 30 days' : 'Keep'}</button>}
           </div>
         </Row>

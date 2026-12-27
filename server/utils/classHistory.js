@@ -8,16 +8,18 @@ const SentLesson = require('../models/SentLesson');
 const HW = require('./homework');
 const M = require('./materials');
 
-const RECORDING_DAYS = 30; // Ayman, 24 Dec. The video itself is on the teacher's side: here only the link goes
+const RECORDING_DAYS = 30; // Ayman, 24 Dec. A pasted link: the video is on the teacher's side, here only the link goes
 const PAGE = 20;
 const id = (v) => (v ? String(v) : '');
 
 // The family sees the link until `until`; the admin always sees it, and can press "Keep"
 const recordingOf = (s, isAdmin) => {
-  if (!/^https?:\/\//i.test(s.recordingLink || '')) return null;
+  if (!s.recordingFile && !/^https?:\/\//i.test(s.recordingLink || '')) return null;
+  if (s.recordingFile && s.recordingDeletedAt) return { url: '', until: null, gone: true, keep: false, deleted: true }; // 🎥 step 12e
+  const url = s.recordingFile ? require('./recordings').watchLink(s._id) : s.recordingLink;
   const until = new Date(new Date(s.startTime).getTime() + RECORDING_DAYS * 86400000);
   const gone = !s.recordingKeep && until < new Date();
-  return { url: gone && !isAdmin ? '' : s.recordingLink, until: s.recordingKeep ? null : until, gone, keep: s.recordingKeep === true };
+  return { url: gone && !isAdmin ? '' : url, until: s.recordingKeep ? null : until, gone, keep: s.recordingKeep === true };
 };
 
 const statusOf = (s, student) => {

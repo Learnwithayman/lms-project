@@ -68,9 +68,9 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     sara = await H.makeUser({ name: 'Teacher Sara', email: 'sara@test.local', role: 'teacher', teacherGroupId: T.sara });
     omar = await H.makeUser({ name: 'Teacher Omar', email: 'omar@test.local', role: 'teacher', teacherGroupId: T.omar });
     const studyParts = [{ part: 'islamic_fiqh', teacher: null }, { part: 'quran_meanings', teacher: null }];
-    zed = await H.makeUser({ name: 'Zed Tester', email: 'zed@test.local', role: 'student', studentGroupId: L.zed, studyParts });
-    twins = await H.makeUser({ name: 'Twins Tester', email: 'twins@test.local', role: 'student', studentGroupId: L.twins, studyParts, children: [{ name: 'Ali' }, { name: 'Mona' }] });
-    real = await H.makeUser({ name: 'Real Student', email: 'real@test.local', role: 'student', studentGroupId: L.real, studyParts });
+    zed = await H.makeUser({ name: 'Zed Tester', email: 'zed@test.local', passwordKind: 'own', role: 'student', studentGroupId: L.zed, studyParts });
+    twins = await H.makeUser({ name: 'Twins Tester', email: 'twins@test.local', passwordKind: 'own', role: 'student', studentGroupId: L.twins, studyParts, children: [{ name: 'Ali' }, { name: 'Mona' }] });
+    real = await H.makeUser({ name: 'Real Student', email: 'real@test.local', passwordKind: 'own', role: 'student', studentGroupId: L.real, studyParts });
     [ali, mona] = twins.children.map((c) => String(c._id));
     await F.addTestStudent(zed._id); await F.addTestStudent(twins._id);
     event('zed', 'Zed Tester', L.zed); event('twins', 'Twins Tester', L.twins); event('real', 'Real Student', L.real);

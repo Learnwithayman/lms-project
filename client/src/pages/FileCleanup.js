@@ -63,8 +63,8 @@ export default function FileCleanup() {
   const row = (f, on) => (
     <div key={f.id} style={line}>
       <span style={{ marginRight: 'auto' }}><b>{f.who}</b>: {f.what} <span style={small}>· {day(f.at)} · {sizeText(f.size)}</span></span>
-      <a href={`${API_URL}${f.open}`} target="_blank" rel="noopener noreferrer" style={mini('#0984e3')}>Open</a>
-      {f.what !== 'Material taken off' && <button disabled={busy} onClick={() => keep(f, on)} style={mini('#dfe6e9', '#2d3436')}>{on ? '⭐ Keep' : 'Do not keep'}</button>}
+      {f.open && <a href={`${API_URL}${f.open}`} target="_blank" rel="noopener noreferrer" style={mini('#0984e3')}>Open</a>}
+      {!f.video && f.what !== 'Material taken off' && <button disabled={busy} onClick={() => keep(f, on)} style={mini('#dfe6e9', '#2d3436')}>{on ? '⭐ Keep' : 'Do not keep'}</button>}
     </div>
   );
   return (
@@ -77,14 +77,14 @@ export default function FileCleanup() {
 
       <div style={{ ...box, borderLeft: `6px solid ${page.auto ? '#00b894' : '#b2bec3'}` }}>
         <h2 style={title}>By itself, every night: {page.auto ? 'ON' : 'OFF'}</h2>
-        <p style={{ margin: '0 0 10px', fontSize: '14px' }}>Homework photos and PDFs go to the Google Drive bin {page.days} days after the teacher has gone over them. The text, Done / Do again, comments and marks stay for good.</p>
+        <p style={{ margin: '0 0 10px', fontSize: '14px' }}>Homework photos and PDFs go to the Google Drive bin {page.days} days after the teacher has gone over them. The text, Done / Do again, comments and marks stay for good. Recordings of group classes go 30 days after the class.</p>
         <p style={{ ...small, margin: '0 0 12px' }}>Always kept while the student studies here: homework not gone over yet, files with ⭐ Keep, and the first and last picture of every {page.days} days in each subject.</p>
         <button disabled={busy} onClick={turn} style={btn(page.auto ? '#dfe6e9' : '#00b894', page.auto ? '#2d3436' : 'white')}>{page.auto ? 'Turn off' : 'Turn on'}</button>
       </div>
 
       <div style={box}>
         <h2 style={title}>Ready for the bin now: {files(page.due.files)}{page.due.files ? `, ${sizeText(page.due.bytes)}` : ''}</h2>
-        {!page.due.files && <p style={{ ...small, margin: 0 }}>Nothing is older than {page.days} days.</p>}
+        {!page.due.files && <p style={{ ...small, margin: 0 }}>Nothing is old enough.</p>}
         {page.due.list.map((f) => row(f, true))}
         {page.due.files > page.due.list.length && <p style={small}>and {page.due.files - page.due.list.length} more</p>}
         {page.due.files > 0 && <button disabled={busy} onClick={runNow} style={{ ...btn('#d63031'), marginTop: '12px' }}>Move them to the bin now</button>}

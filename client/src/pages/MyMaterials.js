@@ -4,6 +4,7 @@ import axios from 'axios';
 import HandIn, { Checked } from '../components/HandIn'; // 📥 step 5
 import OpenMaterial, { kindText } from '../components/OpenMaterial'; // 📎 step 7
 import { MyLetters } from '../components/LetterTracker'; // 🔤 step 8
+import ChoosePassword from '../components/ChoosePassword'; // 🔐 step 12a
 
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the student's page MY MATERIALS (/my-materials): the homework to do, then one box per
 // subject. HomeworkBox is the small box at the top of the dashboard. Both show nothing to students the new system is not
@@ -143,6 +144,7 @@ export default function MyMaterials() {
 
   return (
     <div style={wrap}>
+      <ChoosePassword />
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
         {back}
         <h1 style={{ margin: 0, fontSize: '25px' }}>📚 My materials</h1>

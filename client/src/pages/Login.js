@@ -11,7 +11,7 @@ function Login() {
     e.preventDefault();
     try {
       // 1. Send data to backend
-      const res = await axios.post('https://lms-backend-02zs.onrender.com/api/users/login', {
+      const res = await axios.post(`${process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com'}/api/users/login`, {
         email,
         password,
       });
@@ -30,7 +30,7 @@ function Login() {
       }
 
     } catch (error) {
-      alert('Invalid Email or Password');
+      alert(error.response?.status === 429 ? error.response.data.message : 'Invalid Email or Password'); // 🔐 Item 47 step 12a: too many wrong tries
       console.error(error);
     }
   };

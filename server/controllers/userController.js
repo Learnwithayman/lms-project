@@ -77,6 +77,13 @@ const registerUser = asyncHandler(async (req, res) => {
 // @desc    Authenticate a user
 const loginUser = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
+  // 🚪 Item 47 step 12a: after the launch, five wrong passwords = wait five minutes
+  const P = require('../utils/ownPassword');
+  const guarded = (await P.settings()).launched;
+  if (guarded && P.mustWait(email)) {
+    res.status(429);
+    return res.json({ message: 'Too many wrong passwords. Please wait 5 minutes and try again, or ask the academy for a new one.' });
+  }
   const user = await User.findOne({ email });
 
   if (user && (await bcrypt.compare(password, user.password))) {
@@ -85,6 +92,7 @@ const loginUser = asyncHandler(async (req, res) => {
       res.status(403);
       throw new Error('This account can only log in on the owner page.');
     }
+    P.wasRight(email);
     res.json({
       _id: user.id,
       name: user.name,
@@ -95,6 +103,7 @@ const loginUser = asyncHandler(async (req, res) => {
       token: generateToken(user._id),
     });
   } else {
+    if (guarded) P.wasWrong(email);
     res.status(400);
     throw new Error('Invalid credentials');
   }
@@ -343,6 +352,7 @@ const updateUserProfile = asyncHandler(async (req, res) => {
   const changes = { ...req.body };
   delete changes._id;
   delete changes.useSharedPassword;
+  delete changes.passwordKind; // 🔐 step 12a: only the lines below change it
   let newPassword = typeof req.body.password === 'string' ? req.body.password.trim() : '';
   if (req.body.useSharedPassword) newPassword = require('../utils/studentLogin').STUDENT_PASSWORD;
   if (newPassword) {
@@ -351,6 +361,8 @@ const updateUserProfile = asyncHandler(async (req, res) => {
       throw new Error('The new password must be at least 6 characters.');
     }
     changes.password = await bcrypt.hash(newPassword, await bcrypt.genSalt(10));
+    if (req.body.useSharedPassword) changes.passwordKind = '';
+    else if (user.passwordKind) changes.passwordKind = 'temp'; // they had chosen their own: the pop-up comes again
   } else {
     delete changes.password;
   }

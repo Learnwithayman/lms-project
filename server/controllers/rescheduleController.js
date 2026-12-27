@@ -857,6 +857,7 @@ const welcomeMessage = async (student, teacher, slots, tz, firstStart, firstLabe
   const { zoomLines } = require('../utils/zoomInfo');
   const { loginBlock } = require('../utils/studentLogin');
   const first = String(student.name || '').trim().split(/\s+/)[0] || 'there';
+  const launched = (await require('../utils/freshStart').readSafe()).launched; // 🌱 Item 47 step 12c: no Google Classroom after the launch
   const zoom = String(teacher.zoomLink || '').trim();
   const lines = slots.map((s) => `• ${WEEKDAYS[s.weekday]} ${hm12(s.time)}${s.minutes !== 60 ? ` (${s.minutes} min)` : ''}`).join('\n');
   return `السلام عليكم / Assalamu Alaikum 🌙
@@ -870,7 +871,9 @@ ${lines}
 ⏭️ *${firstLabel}:* ${A.fmtTime(firstStart, tz)}
 ${zoom ? `
 🎥 *Join on Zoom:*
-${zoom}${await zoomLines(zoom)}` : ''}${student.classroomLink ? `
+${zoom}${await zoomLines(zoom)}` : ''}${launched ? `
+
+📚 *Homework and materials:* in your LMS account, under *My materials*.` : student.classroomLink ? `
 
 📚 *Google Classroom* (homework and materials):
 ${student.classroomLink}` : ''}
@@ -1004,6 +1007,7 @@ const adminSetupWeekly = handle(async (req, res) => {
   const cairoList = created.map((c) => `• ${A.fmtTime(c.start, A.CAIRO_TZ)} Cairo, then every week (${c.minutes} min)`).join('\n');
   let sentStudent;
   let sentTeacher;
+  const launched = (await require('../utils/freshStart').readSafe()).launched; // 🌱 Item 47 step 12c
   if (replaced && replaced.ended.length) {
     const lines = slots.map((s) => `• ${WEEKDAYS[s.weekday]} ${hm12(s.time)}${s.minutes !== 60 ? ` (${s.minutes} min)` : ''}`).join('\n');
     ctx.undo.correction = 'Your weekly classes were NOT changed: they stay as they were.';
@@ -1012,11 +1016,11 @@ const adminSetupWeekly = handle(async (req, res) => {
     sentTeacher = await U.heldSend(ctx, teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n📅 *Weekly classes changed*\n👤 *Student:* ${student.name}\n\n❌ *Before:*\n${replaced.oldCairo}\n\n✅ *From now on:*\n${cairoList}\n\nThey are on your dashboard now.\n\n*Learn With Ayman Admin Team*`);
   } else {
     sentStudent = req.body.sendWelcome !== false ? await U.heldSend(ctx, student.studentGroupId, await welcomeMessage(student, teacher, slots, tz, firstStart)) : null;
-    sentTeacher = await U.heldSend(ctx, teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n📅 *New weekly classes*\n👤 *Student:* ${student.name}\n${cairoList}${student.classroomLink ? `\n📚 *Classroom:* ${student.classroomLink}` : ''}\n\nThey are on your dashboard now.\n\n*Learn With Ayman Admin Team*`);
+    sentTeacher = await U.heldSend(ctx, teacher.teacherGroupId, `السلام عليكم / Assalamu Alaikum 🌿\n\n📅 *New weekly classes*\n👤 *Student:* ${student.name}\n${cairoList}${!launched && student.classroomLink ? `\n📚 *Classroom:* ${student.classroomLink}` : ''}\n\nThey are on your dashboard now.\n\n*Learn With Ayman Admin Team*`);
   }
   const act = await U.saveAction(ctx);
   res.status(200).json({
-    message: `📅 ${created.length} weekly class(es) created for ${student.name} with ${teacher.name}; first class ${A.fmtTime(firstStart, tz)} (${tz}).${replaced && replaced.ended.length ? ` ${replaced.ended.length} old weekly class(es) with ${teacher.name} stop before it; the family gets the old and new times.` : sentStudent === null ? ' No welcome message (unticked).' : sentStudent ? ' Welcome message will go to the student group.' : ' Welcome NOT sent (no group link).'}${sentTeacher ? ' Teacher will be told.' : ''}${!teacher.zoomLink ? ' ⚠️ The teacher has no Zoom room saved: add it in Manage Users, then in the classes.' : ''}${!student.classroomLink ? ' ⚠️ No Classroom link saved for the student.' : ''}${undoNote(act)}`,
+    message: `📅 ${created.length} weekly class(es) created for ${student.name} with ${teacher.name}; first class ${A.fmtTime(firstStart, tz)} (${tz}).${replaced && replaced.ended.length ? ` ${replaced.ended.length} old weekly class(es) with ${teacher.name} stop before it; the family gets the old and new times.` : sentStudent === null ? ' No welcome message (unticked).' : sentStudent ? ' Welcome message will go to the student group.' : ' Welcome NOT sent (no group link).'}${sentTeacher ? ' Teacher will be told.' : ''}${!teacher.zoomLink ? ' ⚠️ The teacher has no Zoom room saved: add it in Manage Users, then in the classes.' : ''}${!launched && !student.classroomLink ? ' ⚠️ No Classroom link saved for the student.' : ''}${undoNote(act)}`,
     actionId: act.actionId
   });
 });
@@ -1058,7 +1062,7 @@ const adminResendWelcome = handle(async (req, res) => {
     sent.push(`${ok ? '✅' : '❌'} ${teacher.name} (${slots.length} weekly class(es))`);
   }
   const fine = sent.every((x) => x.startsWith('✅'));
-  res.status(fine ? 200 : 502).json({ message: `${fine ? 'Welcome message sent' : 'Not everything was sent'} to the group of ${student.name}, times in ${tz.replace(/_/g, ' ')} time:\n${sent.join('\n')}${!student.classroomLink ? '\n⚠️ No Classroom link saved, so it is not in the message.' : ''}` });
+  res.status(fine ? 200 : 502).json({ message: `${fine ? 'Welcome message sent' : 'Not everything was sent'} to the group of ${student.name}, times in ${tz.replace(/_/g, ' ')} time:\n${sent.join('\n')}${!launched && !student.classroomLink ? '\n⚠️ No Classroom link saved, so it is not in the message.' : ''}` });
 });
 
 // ↩️ Step 31: recent admin actions (with Undo) + undo one

@@ -60,9 +60,9 @@ describe('📥 Hand in the homework', { skip: H.SKIP }, () => {
       update: async ({ fileId }) => { if (drive.fail) throw new Error('no internet (test)'); drive.bin.push(fileId); return { data: {} }; }
     } });
     sara = await H.makeUser({ name: 'Teacher Sara', email: 'sara@test.local', role: 'teacher' });
-    zed = await H.makeUser({ name: 'Zed', email: 'zed@test.local', role: 'student' });
-    twins = await H.makeUser({ name: 'Twins', email: 'twins@test.local', role: 'student', children: [{ name: 'Ali' }, { name: 'Mona' }] });
-    real = await H.makeUser({ name: 'Real', email: 'real@test.local', role: 'student', children: [{ name: 'Ziad' }, { name: 'Huda' }] });
+    zed = await H.makeUser({ name: 'Zed', email: 'zed@test.local', passwordKind: 'own', role: 'student' });
+    twins = await H.makeUser({ name: 'Twins', email: 'twins@test.local', passwordKind: 'own', role: 'student', children: [{ name: 'Ali' }, { name: 'Mona' }] });
+    real = await H.makeUser({ name: 'Real', email: 'real@test.local', passwordKind: 'own', role: 'student', children: [{ name: 'Ziad' }, { name: 'Huda' }] });
     [ali, mona] = twins.children.map((c) => String(c._id));
     await F.addTestStudent(zed._id); await F.addTestStudent(twins._id);
     lesson = await Lesson.create({ lessonId: 'TEST-M-1', part: 'quran_meanings', course: { key: 'c', title: 'C' }, order: 1, title: { en: 'An-Nas', ar: 'ع' }, status: 'checked',

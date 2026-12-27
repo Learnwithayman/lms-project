@@ -86,12 +86,12 @@ describe('🏠 Homework at End Class', { skip: H.SKIP }, () => {
     assert.equal((await call(sara, 'PUT', `/api/homework/session/${r.data.updatedClass._id}`, { items: [verses()] })).status, 404);
   });
 
-  test('the test student gets the homework as fields, the same message, and sees only their own page', async () => {
+  test('the test student gets the homework as fields, one full message (step 12b), and sees only their own page', async () => {
     const r = await end('zed', { items: [verses({ note: ' Slowly ' }), page()], none: [] }, ['quran_recitation', 'islamic_fiqh']);
     assert.equal(r.data.homeworkSaved, true, JSON.stringify(r.data));
     assert.equal(r.data.updatedClass.homework, 'Memorize Al-Mulk 1-5; Read page 14 (My book)');
     assert.equal(sent.length, 1);
-    assert.ok(sent[0].text.includes('Google Classroom'));
+    assert.ok(sent[0].text.includes('Memorize Al-Mulk 1-5') && !sent[0].text.includes('Google Classroom'));
     const h = await Homework.findOne({ part: 'quran_recitation' }).lean();
     assert.deepEqual([h.from, h.to, h.note, h.handIn, h.due, h.teacherName, h.status], [{ surah: 67, ayah: 1 }, { surah: 67, ayah: 5 }, 'Slowly', 'class', '', 'Teacher Sara', 'todo']);
     const mine = (await call(zed, 'GET', '/api/homework/mine')).data;

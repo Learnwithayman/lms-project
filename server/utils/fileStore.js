@@ -13,6 +13,7 @@ const FOLDER = 'application/vnd.google-apps.folder';
 const everywhere = { supportsAllDrives: true };
 
 let drive = null;
+let robot = null; // its login, for the one call the package does not have (openUpload)
 const getDrive = () => {
   if (!drive) {
     const { google } = require('googleapis');
@@ -20,6 +21,7 @@ const getDrive = () => {
     if (!fs.existsSync(keyFile)) keyFile = path.join(__dirname, '..', '..', 'credentials.json');
     const auth = new google.auth.GoogleAuth({ keyFile, scopes: ['https://www.googleapis.com/auth/drive'] });
     drive = google.drive({ version: 'v3', auth });
+    robot = auth;
   }
   return drive;
 };
@@ -97,12 +99,54 @@ const read = async (driveId) => {
   return Buffer.from(data);
 };
 
+// 🎥 Step 12e: a big video goes from the browser straight to Google. → an address that takes this one file, from this one page
+const openUpload = async ({ id, account, name, type, size, origin, now = new Date() }) => {
+  const month = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }).slice(0, 7);
+  const marks = [String(account._id), `${account._id}-${month}`];
+  const ask = async () => {
+    const parent = await folder(marks[1], month, await folder(marks[0], account.name, DRIVE_ID));
+    getDrive();
+    const res = await robot.request({
+      url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(size), Origin: origin },
+      body: JSON.stringify({ name, parents: [parent], appProperties: { lmsFile: String(id) } }),
+      ...QUICK
+    });
+    const at = typeof res.headers.get === 'function' ? res.headers.get('location') : res.headers.location;
+    if (!at) throw new Error('Google Drive gave no upload address.');
+    return at;
+  };
+  try { return await ask(); } catch (err) {
+    if (codeOf(err) !== 404) throw err;
+    marks.forEach((m) => folders.delete(m)); // the remembered folder was deleted by hand: look again, once
+    return ask();
+  }
+};
+// Did this very file arrive, whole, in our Shared Drive?
+const isWhole = async ({ driveId, id, size }) => {
+  if (!/^[\w-]{10,}$/.test(driveId)) return false;
+  try {
+    const { data } = await getDrive().files.get({ fileId: driveId, ...everywhere, fields: 'size,trashed,driveId,appProperties' }, QUICK);
+    return !data.trashed && data.driveId === DRIVE_ID && Number(data.size) === size && data.appProperties?.lmsFile === String(id);
+  } catch (err) {
+    if (codeOf(err) === 404) return false;
+    throw err;
+  }
+};
+// A piece of a video → { status, headers, data (stream) }
+const stream = async (driveId, range) => {
+  const res = await getDrive().files.get({ fileId: driveId, alt: 'media', ...everywhere }, { responseType: 'stream', headers: range ? { Range: range } : {} });
+  const headers = typeof res.headers?.get === 'function' ? Object.fromEntries(res.headers.entries()) : res.headers || {};
+  return { status: res.status, headers, data: res.data };
+};
+
 // Is the Shared Drive there, and may the robot add files to it?
 const connected = async () => {
   const { data } = await getDrive().drives.get({ driveId: DRIVE_ID, fields: 'name,capabilities(canAddChildren)' }, QUICK);
   return data.capabilities?.canAddChildren === true;
 };
 
-const _setDrive = (fake) => { drive = fake; folders.clear(); }; // for the tests
+const _setDrive = (fake, fakeRobot = null) => { drive = fake; robot = fakeRobot; folders.clear(); }; // for the tests
 
-module.exports = { realType, save, read, bin, connected, isFull, codeOf, _setDrive };
+module.exports = { DRIVE_ID, realType, save, read, openUpload, isWhole, stream, bin, connected, isFull, codeOf, _setDrive };

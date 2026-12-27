@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import '../App.css';
+import { useFreshStart } from '../utils/freshStart'; // 🌱 Item 47 step 12
 import AdminManageWindow from '../components/AdminManageWindow'; // 🛠️ Step 11
 import WeeklyClassesForm, { emptyWeekly, saveWeeklyClasses } from '../components/WeeklyClassesForm'; // 📅 Step 33
 import ScheduleLinksPanel from '../components/ScheduleLinksPanel'; // 📅 Item 21
@@ -12,6 +13,8 @@ import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 
 function UserList() {
+  const { launched, testStudents } = useFreshStart(); // 🌱 Item 47 step 12
+  const [tempFor, setTempFor] = useState(null); // 🔐 step 12a: { id, password, text } shown once
   const [users, setUsers] = useState([]);
   const navigate = useNavigate();
 
@@ -730,7 +733,19 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
     setIsAssignModalOpen(true);
   };
 
+  // 🔐 Item 47 step 12a
+  const makeTemp = async () => {
+    if (!window.confirm(`Make a new temporary password for ${editForm.name}?\n\nThe old password stops working now. At the next login they choose their own.`)) return;
+    const send = window.confirm('Send it to their WhatsApp group too?\n\nOK = send it · Cancel = only show it to me');
+    try {
+      const { data } = await axios.post(`${API_URL}/api/passwords/${editForm._id}/temporary`, { send }, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      setTempFor({ id: editForm._id, password: data.password, text: data.sent ? 'Sent to their WhatsApp group.' : `Shown only here, only now${send ? ` (NOT sent: ${data.why})` : ''}. Give it to ${data.name} yourself.` });
+      setEditForm((x) => ({ ...x, passwordKind: 'temp' }));
+    } catch (err) { setTempFor({ id: editForm._id, password: '', text: `❌ ${err.response?.data?.message || 'No answer. Please try again.'}` }); }
+  };
+
   const openEditModal = (user) => {
+    setTempFor(null);
     setEditForm({
       _id: user._id,
       name: user.name || '',
@@ -747,6 +762,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
       gender: user.gender || '', // 🎁 W2: female / male, and whether this teacher is offered for free trials
       trialsOpen: !!user.trialsOpen,
       isReviewer: !!user.isReviewer, // 🔎 Item 47 step 1
+      passwordKind: user.passwordKind || '', // 🔐 Item 47 step 12a (only shown; the server decides)
       password: '', // 🔐 empty = keep the current password
       useSharedPassword: false,
       timezone: user.timezone || 'Africa/Cairo' // ✨ Added timezone to edit
@@ -996,8 +1012,10 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                   <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Student WhatsApp group link:</label>
                   <input type="text" placeholder="https://chat.whatsapp.com/..." value={newUser.studentGroupId} onChange={(e) => setNewUser({ ...newUser, studentGroupId: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #dfe6e9', marginTop: '4px', boxSizing: 'border-box' }} />
                   {/* 📅 Step 33 */}
+                  {!launched && <>
                   <label style={{ fontWeight: 'bold', fontSize: '13px', display: 'block', marginTop: '10px' }}>Google Classroom link:</label>
                   <input type="text" placeholder="https://classroom.google.com/c/..." value={newUser.classroomLink || ''} onChange={(e) => setNewUser({ ...newUser, classroomLink: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #dfe6e9', marginTop: '4px', boxSizing: 'border-box' }} />
+                  </>}
                   <div style={{ marginTop: '10px' }}>
                     <WeeklyClassesForm value={newWeekly} onChange={setNewWeekly} teachers={allTeachers} timeZone={newUser.timezone} />
                   </div>
@@ -1058,8 +1076,16 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                     Use the shared student password
                   </label>
                 )}
+                {/* 🔐 Item 47 step 12a: forgotten → a temporary password; they choose their own again at the next login */}
+                {['student', 'teacher'].includes(editForm.role) && (launched || testStudents.includes(String(editForm._id))) && (
+                  <div style={{ marginTop: '10px', borderTop: '1px solid #f6d58e', paddingTop: '10px', fontSize: '13px' }}>
+                    <div style={{ marginBottom: '6px' }}>{editForm.passwordKind === 'own' ? '✅ They chose their own password (nobody can see it).' : editForm.passwordKind === 'temp' ? '🕒 They have a temporary password.' : '🕒 They have not chosen their own password yet.'}</div>
+                    <button type="button" onClick={makeTemp} style={{ padding: '7px 12px', backgroundColor: '#e17055', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>New temporary password</button>
+                    {tempFor?.id === editForm._id && <p role="status" style={{ margin: '8px 0 0' }}>{tempFor.password && <>Temporary password: <b style={{ fontSize: '17px', letterSpacing: '1px', userSelect: 'all' }}>{tempFor.password}</b><br /></>}{tempFor.text}</p>}
+                  </div>
+                )}
               </div>
-              {editForm.role === 'student' && (
+              {!launched && editForm.role === 'student' && (
                 <div><label style={{ fontWeight: 'bold', fontSize: '14px' }}>📚 Google Classroom link:</label><input type="text" placeholder="https://classroom.google.com/c/..." value={editForm.classroomLink || ''} onChange={(e) => setEditForm({...editForm, classroomLink: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #ccc', boxSizing: 'border-box' }} /></div>
               )}
               {/* 📧 Item 38 (17 Dec): the family's real email (parent, or the student if an adult), for the newsletter */}
@@ -1234,7 +1260,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
             {/* 📅 STEP 33: set up weekly classes from the LMS (+ welcome message) */}
             <div style={{ backgroundColor: '#eef6ff', padding: '16px', borderRadius: '8px', marginBottom: '20px', borderLeft: '4px solid #0984e3' }}>
               <h3 style={{ margin: '0 0 8px 0', color: '#0984e3', fontSize: '16px' }}>📅 Set up weekly classes</h3>
-              {!selectedStudent.classroomLink && <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#d35400' }}>⚠️ No Google Classroom link saved yet (✏️ Edit to add it, so it goes in the classes and the welcome).</p>}
+              {!launched && !selectedStudent.classroomLink && <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#d35400' }}>⚠️ No Google Classroom link saved yet (✏️ Edit to add it, so it goes in the classes and the welcome).</p>}
               {/* 📅 What this student already has, so the empty form below is never mistaken for "nothing saved" */}
               {(() => {
                 const tz = selectedStudent.timezone || 'America/New_York';
@@ -1262,7 +1288,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                     <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#777' }}>{profileClasses.length} class(es) in the next 30 days. The form below <strong>adds more</strong>; it never shows what is already there.</p>
                     {/* 💌 13 Dec: send the full welcome again (from these weekly classes) */}
                     <button type="button" disabled={isSettingUp} onClick={async () => {
-                      if (!window.confirm(`Send the full welcome message again to ${selectedStudent.name}'s WhatsApp group?\n\nTeacher, weekly times (their time), Zoom, Classroom, quick rules, student policy and LMS login, built from the weekly classes on Google Calendar. It goes now.`)) return;
+                      if (!window.confirm(`Send the full welcome message again to ${selectedStudent.name}'s WhatsApp group?\n\nTeacher, weekly times (their time), Zoom, ${launched ? '' : 'Classroom, '}quick rules, student policy and LMS login, built from the weekly classes on Google Calendar. It goes now.`)) return;
                       setIsSettingUp(true);
                       try {
                         const res = await axios.post(`${API_URL}/api/schedule/admin/student/${selectedStudent._id}/welcome`, {}, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
@@ -1420,6 +1446,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
 
             {/* 📜 STEP 7: CLASS CHANGES HISTORY */}
             <div style={{ backgroundColor: '#f8f9fa', padding: '20px', borderRadius: '8px', marginBottom: '20px', borderLeft: '4px solid #636e72' }}>
+              {(launched || testStudents.includes(String(selectedStudent._id))) && <button type="button" onClick={() => navigate(`/class-history?student=${selectedStudent._id}`)} style={{ float: 'right', padding: '7px 12px', backgroundColor: '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>🕰 Class history</button>}
               <h3 style={{ margin: '0 0 10px 0', color: '#2d3436', fontSize: '16px' }}>📜 Class changes</h3>
               {classChanges === null ? <p style={{ margin: 0, fontSize: '13px' }}>Loading...</p> : classChanges.length === 0 ? (
                 <p style={{ margin: 0, fontSize: '13px', color: '#636e72' }}>No postponed, moved or cancelled classes yet.</p>

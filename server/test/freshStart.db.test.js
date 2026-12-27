@@ -72,9 +72,44 @@ describe('🌱 Fresh start (hidden part)', { skip: H.SKIP }, () => {
     } finally { Setting.findOne = old; }
   });
 
-  test('the ON button is refused, and only the admin reaches the page', async () => {
-    assert.equal((await call(admin, 'POST', '/api/fresh-start/launch', { word: 'LAUNCH' })).status, 409);
+  test('🚀 the launch and "undo": only with the typed word, only the admin; the test student and the work stay', async () => {
+    const made = await makeTest();
+    for (const body of [{}, { on: true }, { on: true, word: 'UNDO' }, { on: 'true', word: 'LAUNCH' }, { word: 'LAUNCH' }]) assert.equal((await call(admin, 'POST', '/api/fresh-start/launch', body)).status, 400);
+    for (const u of [real, teacher, made]) assert.equal((await call(u, 'POST', '/api/fresh-start/launch', { on: true, word: 'LAUNCH' })).status, 403);
     assert.equal((await call(admin, 'GET', '/api/fresh-start')).data.launched, false);
+    const me = async (u) => (await call(u, 'GET', '/api/fresh-start/me')).data;
+    assert.deepEqual(await me(real), { launched: false, on: false, choosePassword: false });
+    assert.deepEqual(await me(teacher), { launched: false, on: false, choosePassword: false });
+    assert.deepEqual(await me(made), { launched: false, on: true, choosePassword: true });
+    assert.deepEqual(await me(admin), { launched: false, on: false, choosePassword: false, testStudents: [String(made._id)] });
+    assert.equal((await call(null, 'GET', '/api/fresh-start/me')).status, 401);
+
+    assert.equal((await call(admin, 'POST', '/api/fresh-start/launch', { on: true, word: ' launch ' })).data.launched, true);
+    const page = (await call(admin, 'GET', '/api/fresh-start')).data;
+    assert.ok(page.launched && Date.now() - new Date(page.launchedAt) < 60000);
+    assert.deepEqual(page.notChosen.includes('Omar Teacher'), true);
+    assert.deepEqual(await me(real), { launched: true, on: true, choosePassword: true });
+    assert.deepEqual(await me(teacher), { launched: true, on: false, choosePassword: true });
+    assert.equal((await me(admin)).choosePassword, false);
+    assert.equal((await call(real, 'GET', '/api/fresh-start/mine')).status, 200);
+
+    assert.equal((await call(admin, 'POST', '/api/fresh-start/launch', { on: false, word: 'LAUNCH' })).status, 400);
+    assert.equal((await call(admin, 'POST', '/api/fresh-start/launch', { on: false, word: 'UNDO' })).data.launched, false);
+    assert.deepEqual(await me(real), { launched: false, on: false, choosePassword: false });
+    assert.equal(await F.isOnFor(made), true);
+  });
+
+  test('🚀 the list before the launch: active students without subjects, shared accounts without names', async () => {
+    const S = (name, status, x) => H.makeUser({ name, email: `${name.replace(/\W/g, '')}@test.local`, role: 'student', subscription: { status }, ...x });
+    await S('Ready One', 'active', { studyParts: [{ part: 'quran_recitation', teacher: null }] });
+    await S('Bare One', 'active');
+    await S('Stopped One', 'paused');
+    await S('Adam & Mona', 'active', { studyParts: [{ part: 'quran_recitation', teacher: null }] });
+    const { ready, notChosen } = (await call(admin, 'GET', '/api/fresh-start')).data;
+    assert.deepEqual([ready.active, ready.noSubjects, ready.noNames, notChosen], [3, ['Bare One'], ['Adam & Mona'], []]);
+  });
+
+  test('only the admin reaches the page', async () => {
     for (const u of [real, teacher]) {
       assert.equal((await call(u, 'GET', '/api/fresh-start')).status, 403);
       assert.equal((await call(u, 'POST', '/api/fresh-start/test-student', good)).status, 403);

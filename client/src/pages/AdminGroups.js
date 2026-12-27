@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { useStudyPartList, GroupPartsBox } from '../components/StudyParts'; // 📘 Item 19 A0
+import { useFreshStart } from '../utils/freshStart'; // 🌱 Item 47 step 12c
 import { LessonPathBox } from '../components/LessonPath'; // 📖 Item 19 B3
 
 // 👥 STEP 13 (24 Nov): GROUP COURSES (admin)
@@ -28,6 +29,7 @@ const fmt = (d) => new Date(d).toLocaleString('en-US', { weekday: 'short', month
 
 function AdminGroups() {
   const navigate = useNavigate();
+  const { launched } = useFreshStart();
   const [groups, setGroups] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [students, setStudents] = useState([]);
@@ -150,7 +152,7 @@ function AdminGroups() {
               <div><label style={label}>Length (minutes)</label><input type="number" min="15" max="240" style={input} value={editing.form.durationMinutes} onChange={(e) => setF('durationMinutes', e.target.value)} /></div>
               <div><label style={label}>First week (optional)</label><input type="date" style={input} value={editing.form.startDate} onChange={(e) => setF('startDate', e.target.value)} /></div>
               <div style={{ gridColumn: '1 / -1' }}><label style={label}>Course WhatsApp group link (all members + teacher)</label><input style={input} value={editing.form.whatsappLink} onChange={(e) => setF('whatsappLink', e.target.value)} placeholder="https://chat.whatsapp.com/..." /></div>
-              <div style={{ gridColumn: '1 / -1' }}><label style={label}>Google Classroom link</label><input style={input} value={editing.form.classroomLink} onChange={(e) => setF('classroomLink', e.target.value)} placeholder="https://classroom.google.com/c/..." /></div>
+              {!launched && <div style={{ gridColumn: '1 / -1' }}><label style={label}>Google Classroom link</label><input style={input} value={editing.form.classroomLink} onChange={(e) => setF('classroomLink', e.target.value)} placeholder="https://classroom.google.com/c/..." /></div>}
               <div style={{ gridColumn: '1 / -1' }}><label style={label}>Zoom link</label><input style={input} value={editing.form.zoomLink} onChange={(e) => setF('zoomLink', e.target.value)} placeholder="https://us05web.zoom.us/j/..." /></div>
               <div><label style={label}>Seat price ($ per hour)</label><input type="number" min="0" step="0.5" style={input} value={editing.form.seatPrice} onChange={(e) => setF('seatPrice', e.target.value)} /></div>
               <div><label style={label}>Teacher extra per paying seat ($ per hour)</label><input type="number" min="0" step="0.5" style={input} value={editing.form.teacherSeatBonus} onChange={(e) => setF('teacherSeatBonus', e.target.value)} /></div>
@@ -175,6 +177,7 @@ function AdminGroups() {
 }
 
 function GroupCard({ group: g, open, onToggle, onEdit, students, auth, errText, onGroup, partList }) {
+  const { launched } = useFreshStart();
   const [classes, setClasses] = useState(null);
   const [add, setAdd] = useState({ studentId: '', billing: 'gift', paypalSubscriptionId: '', search: '' });
   const [busy, setBusy] = useState(false);
@@ -243,7 +246,7 @@ function GroupCard({ group: g, open, onToggle, onEdit, students, auth, errText, 
             {g.course && <>📚 {g.course} · </>}🧑‍🏫 {g.teacherName || '?'} · 📅 every {DAYS[g.weekday]} at {g.time} ({g.timeZone}), {g.durationMinutes} min<br />
             👤 {active.length} member{active.length === 1 ? '' : 's'} ({paying} paying, {active.length - paying} gift) · 💲 ${g.seatPrice}/hour per seat · 🧑‍🏫 +${g.teacherSeatBonus}/hour per paying seat<br />
             {g.whatsappLink ? <a href={g.whatsappLink} target="_blank" rel="noopener noreferrer">💬 Course WhatsApp group</a> : <span style={{ color: '#d63031' }}>⚠️ No course WhatsApp link (no reminders)</span>}
-            {g.classroomLink && <> · <a href={g.classroomLink} target="_blank" rel="noopener noreferrer">📚 Classroom</a></>}
+            {!launched && g.classroomLink && <> · <a href={g.classroomLink} target="_blank" rel="noopener noreferrer">📚 Classroom</a></>}
             {g.zoomLink && <> · <a href={g.zoomLink} target="_blank" rel="noopener noreferrer">🎥 Zoom</a></>}
             {/* 📘 Item 19 A0 */}
             <br />📘 {(g.studyParts || []).length ? (partList?.parts || []).filter((p) => g.studyParts.includes(p.key)).map((p) => p.label).join(' · ') : <span style={{ color: '#d35400' }}>No study parts yet (✏️ Edit)</span>}
@@ -323,7 +326,7 @@ function GroupCard({ group: g, open, onToggle, onEdit, students, auth, errText, 
               {s.attendance.length > 0 && <span>{s.attendance.map((a) => `${a.status === 'absent' ? '❌' : '✅'} ${a.name}`).join('  ')}<br /></span>}
               {s.notes && <span style={{ color: '#636e72' }}>📝 {s.notes}<br /></span>}
               <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
-                <input style={{ ...input, flex: '1 1 260px' }} placeholder="🎥 Recording link (Google Classroom)" value={recEdit[s.id] !== undefined ? recEdit[s.id] : s.recordingLink} onChange={(e) => setRecEdit({ ...recEdit, [s.id]: e.target.value })} />
+                <input style={{ ...input, flex: '1 1 260px' }} placeholder={launched ? '🎥 Recording link' : '🎥 Recording link (Google Classroom)'} value={recEdit[s.id] !== undefined ? recEdit[s.id] : s.recordingLink} onChange={(e) => setRecEdit({ ...recEdit, [s.id]: e.target.value })} />
                 <button onClick={() => saveRecording(s.id)} disabled={busy} style={btn('#0984e3')}>Save</button>
                 {s.recordingLink && <a href={s.recordingLink} target="_blank" rel="noopener noreferrer" style={{ alignSelf: 'center' }}>Open</a>}
               </div>

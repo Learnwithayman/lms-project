@@ -19,7 +19,8 @@ const page = async () => {
     const u = names[String(f.account)];
     const child = f.child && (u?.children || []).find((c) => String(c._id) === String(f.child));
     const p = forPage(f);
-    return { id: p.id, type: p.type, size: p.size, open: p.open, at: f.createdAt, who: `${u?.name || '(account deleted)'}${child ? ` (${child.name})` : ''}`, what: h ? HW.whatText(h) : f.purpose === 'homework' ? 'Homework' : 'Material taken off' };
+    const video = f.purpose === 'recording'; // 🎥 step 12e: watched from the class history ("Keep" is there too)
+    return { id: p.id, type: p.type, size: p.size, open: video ? '' : p.open, video, at: f.createdAt, who: video ? 'Recording' : `${u?.name || '(account deleted)'}${child ? ` (${child.name})` : ''}`, what: video ? f.name : h ? HW.whatText(h) : f.purpose === 'homework' ? 'Homework' : 'Material taken off' };
   };
   return {
     auto: await C.isAuto(), days: C.DAYS,

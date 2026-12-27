@@ -64,7 +64,9 @@ const due = async (now = new Date()) => {
   for (const file of marked) {
     if (!(await LibraryItem.exists({ file: file._id })) && !(await GivenMaterial.exists({ file: file._id, removedAt: null }))) out.push({ file, homework: null });
   }
-  return out;
+  // 🎥 Step 12e: recordings of group classes, 30 days after the class
+  const videos = await require('./recordings').due(now, require('./classHistory').RECORDING_DAYS);
+  return [...out, ...videos.map((v) => ({ file: v.file, homework: null }))];
 };
 
 // 👋 The files of one student: homework photos, and the extras nobody else has
@@ -105,6 +107,7 @@ const bin = async (files) => {
   for (const f of files.slice(0, MAX)) {
     try { await Store.bin(f.driveId); } catch (err) { console.error('🧹 Clean-up stopped:', err.message); return { done, bytes, left: files.length - done, stopped: true }; }
     await StoredFile.updateOne({ _id: f._id }, { deletedAt: new Date() });
+    if (f.purpose === 'recording') await require('../models/ClassSession').updateOne({ recordingFile: f._id }, { recordingDeletedAt: new Date() });
     done += 1;
     bytes += f.size;
   }
