@@ -104,6 +104,8 @@ function Dashboard() {
   const [homework, setHomework] = useState({}); // 🏠 Item 47 step 4: the homework form in End Class
   const [unsavedHomework, setUnsavedHomework] = useState(null); // 🏠 the class ended but its homework was not saved
   const [planOthers, setPlanOthers] = useState({}); // 🧩 Step 28: other teachers' parts per subject (read-only)
+  const [planAuto, setPlanAuto] = useState(null); // 🧾 Item 47 step 10: the report's notes written by the LMS { quran: text, ... } (test student only for now)
+  const autoFilledRef = useRef({}); // filled in once per student, month and subject: the teacher can empty it
   const [alsoStudies, setAlsoStudies] = useState({}); // 🧩 Step 28b: subjects studied with ANOTHER teacher (count for the max score only)
   const [groupPresence, setGroupPresence] = useState({}); // 👥 Step 13: group class → studentId: true/false (present)
   const [recordingLink, setRecordingLink] = useState(''); // 👥 Step 13: recording link pasted when ending a group class
@@ -185,6 +187,8 @@ function Dashboard() {
         const config = { headers: { Authorization: `Bearer ${token}` } };
         const res = await axios.get(`${API_URL}/api/student/reports/${planStudentIdentifier}/${planForm.monthYear}`, config);
         const forceReport = openAsReportRef.current; // 📋 Step 5: opened from a "Report required" card
+        const view = res.data?.view || {};
+        setPlanAuto(res.data?.auto ? { texts: res.data.auto, sent: SUBJECT_FORM_KEYS.filter(([key]) => view[key]?.mine?.final).map(([key]) => key), key: `${planStudentIdentifier}|${planForm.monthYear}` } : null); // 🧾 step 10
         
         if (res.data && !res.data.empty) {
           const r = res.data;
@@ -228,6 +232,20 @@ function Dashboard() {
       loadPlanSilently();
     }
   }, [isPlanModalOpen, planForm.monthYear, planStudentIdentifier]);
+
+  // 🧾 ITEM 47 step 10: in the report, an empty "Subject Notes" starts with what the LMS counted this month (homework,
+  // quizzes, recitation, letters). Not in a report this teacher has already sent
+  useEffect(() => {
+    if (!isPlanModalOpen || isLoadingPlan || !planAuto || !planForm.isFinalized) return;
+    const fresh = {};
+    SUBJECT_FORM_KEYS.forEach(([key, f]) => {
+      const once = `${planAuto.key}|${key}`;
+      if (!planForm[`${f}Enrolled`] || !planAuto.texts[key] || planAuto.sent.includes(key) || autoFilledRef.current[once]) return;
+      autoFilledRef.current[once] = true;
+      if (!planForm[`${f}Comment`].trim()) fresh[`${f}Comment`] = planAuto.texts[key];
+    });
+    if (Object.keys(fresh).length) setPlanForm(prev => ({ ...prev, ...fresh }));
+  }, [isPlanModalOpen, isLoadingPlan, planAuto, planForm]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ✨ LIVE COUNTDOWN TIMER
   useEffect(() => {
@@ -936,6 +954,18 @@ function Dashboard() {
         ))}
         <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Your part{others.length ? '' : ' (only if another teacher teaches part of this subject)'}:</label>
         <input type="text" value={planForm[`${f}Part`] || ''} onChange={(e) => setPlanForm({ ...planForm, [`${f}Part`]: e.target.value })} placeholder="e.g. Fiqh" style={{ width: '100%', padding: '6px 8px', marginTop: '4px', border: '1px solid #dfe6e9', borderRadius: '4px', boxSizing: 'border-box' }} />
+      </div>
+    );
+  };
+
+  // 🧾 ITEM 47 step 10: under "Subject Notes"
+  const lmsNotes = (key, f) => {
+    const text = planAuto?.texts[key];
+    if (!text) return null;
+    const there = (planForm[`${f}Comment`] || '').includes(text);
+    return (
+      <div style={{ margin: '-4px 0 10px', fontSize: '13px', color: '#636e72' }}>
+        {there ? '✨ Written by the LMS from this month\'s classes. Please check it, and add your own words.' : <button type="button" onClick={() => setPlanForm(prev => ({ ...prev, [`${f}Comment`]: [text, prev[`${f}Comment`].trim()].filter(Boolean).join('\n') }))} style={{ background: 'none', border: 'none', padding: 0, color: '#0984e3', fontWeight: 'bold', cursor: 'pointer', fontSize: '13px' }}>✨ Add what the LMS counted this month</button>}
       </div>
     );
   };
@@ -1834,6 +1864,7 @@ function Dashboard() {
                       </label>
                       <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Subject Notes (Optional):</label>
                       <textarea placeholder="e.g., Struggled slightly with Tajweed rules..." value={planForm.quranComment} onChange={(e) => setPlanForm({...planForm, quranComment: e.target.value})} style={{ width: '100%', padding: '8px', marginBottom: '10px', border: '1px solid #dfe6e9', borderRadius: '4px', minHeight: '60px', resize: 'vertical', fontFamily: 'inherit' }} />
+                      {lmsNotes('quran', 'quran')}
                       <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Score (out of {maxScores.quran}):</label>
                       <input type="number" step="0.5" max={maxScores.quran} value={planForm.quranScore} onChange={(e) => setPlanForm({...planForm, quranScore: e.target.value})} style={{ width: '100%', padding: '8px', border: '1px solid #dfe6e9', borderRadius: '4px' }} />
                     </div>
@@ -1860,6 +1891,7 @@ function Dashboard() {
                       </label>
                       <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Subject Notes (Optional):</label>
                       <textarea placeholder="e.g., Needs to focus more on vocabulary..." value={planForm.arabicComment} onChange={(e) => setPlanForm({...planForm, arabicComment: e.target.value})} style={{ width: '100%', padding: '8px', marginBottom: '10px', border: '1px solid #dfe6e9', borderRadius: '4px', minHeight: '60px', resize: 'vertical', fontFamily: 'inherit' }} />
+                      {lmsNotes('arabic', 'arabic')}
                       <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Score (out of {maxScores.arabic}):</label>
                       <input type="number" step="0.5" max={maxScores.arabic} value={planForm.arabicScore} onChange={(e) => setPlanForm({...planForm, arabicScore: e.target.value})} style={{ width: '100%', padding: '8px', border: '1px solid #dfe6e9', borderRadius: '4px' }} />
                     </div>
@@ -1886,6 +1918,7 @@ function Dashboard() {
                       </label>
                       <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Subject Notes (Optional):</label>
                       <textarea placeholder="e.g., Excellent understanding..." value={planForm.islamicComment} onChange={(e) => setPlanForm({...planForm, islamicComment: e.target.value})} style={{ width: '100%', padding: '8px', marginBottom: '10px', border: '1px solid #dfe6e9', borderRadius: '4px', minHeight: '60px', resize: 'vertical', fontFamily: 'inherit' }} />
+                      {lmsNotes('islamicStudies', 'islamic')}
                       <label style={{ fontWeight: 'bold', fontSize: '13px' }}>Score (out of {maxScores.islamic}):</label>
                       <input type="number" step="0.5" max={maxScores.islamic} value={planForm.islamicScore} onChange={(e) => setPlanForm({...planForm, islamicScore: e.target.value})} style={{ width: '100%', padding: '8px', border: '1px solid #dfe6e9', borderRadius: '4px' }} />
                     </div>

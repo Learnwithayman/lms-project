@@ -280,13 +280,15 @@ const getExistingReport = asyncHandler(async (req, res) => {
   const previous = [...reports].reverse().find(r => r.monthYear !== monthYear) || null;
   const previousSubjects = previous ? ['quran', 'arabic', 'islamicStudies'].filter((k) => previous[k] && previous[k].enrolled) : [];
 
+  const auto = await require('../utils/reportFill').fillSafe({ student, teacher: req.user, monthYear }); // 🧾 Item 47 step 10: null = the new system is not on for this student
+
   if (!report) {
-    return res.status(200).json({ empty: true, previousSubjects }); // no report yet for this month
+    return res.status(200).json({ empty: true, previousSubjects, ...(auto && { auto }) }); // no report yet for this month
   }
 
   // 🧩 Step 28: the teacher's own part of each subject + the other teachers' parts (read-only in the form)
   const plainReport = report.toObject ? report.toObject() : report;
-  res.status(200).json({ ...plainReport, view: viewFor(plainReport, req.user), previousSubjects });
+  res.status(200).json({ ...plainReport, view: viewFor(plainReport, req.user), previousSubjects, ...(auto && { auto }) });
 });
 
 // @desc    Get report statuses for all students (Teacher View)
