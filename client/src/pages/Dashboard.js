@@ -9,6 +9,7 @@ import RecitationList from '../components/Recitations'; // 🎙️ Item 19 A2: t
 import { TodayLessons, EndClassLessons, lessonPayload } from '../components/LessonPath'; // 📖 Item 19 B3: the lesson path
 import { IssueCertificateCard, MyCertificates } from '../components/Certificates'; // 🏅 Row 48: certificates of appreciation
 import { SentWork, MyLessons } from '../components/SentLessons'; // 📤 Item 19 C: lessons sent to students
+import { ClassroomsButton } from './Classrooms'; // 🏫 LWA Classroom
 import { HomeworkForm, RecentHomework, homeworkParts, homeworkProblem, homeworkPayload } from '../components/HomeworkForm'; // 🏠 Item 47 step 4
 import HomeworkCheck from '../components/HomeworkCheck'; // ✅ Item 47 step 6
 import ClassMaterials from '../components/ClassMaterials'; // 📎 Item 47 step 7
@@ -1083,8 +1084,9 @@ function Dashboard() {
         <div className="dashboard-header">
           <h1>👋 Welcome, {user.name}</h1>
           {/* 📚 ITEM 19 B: the lesson library (slides + teacher guide) */}
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <button onClick={() => navigate('/lessons')} style={{ backgroundColor: '#1A4D2E', color: 'white', padding: '10px 20px' }}>📚 Lessons</button>
+            {user?.role?.toLowerCase() === 'teacher' && <ClassroomsButton refresh={history} />} {/* 🏫 LWA CLASSROOM */}
             {isReviewer && <button onClick={() => navigate('/review')} style={{ backgroundColor: '#16a085', color: 'white', padding: '10px 20px' }}>🔎 Review materials</button>} {/* 🔎 ITEM 47 step 1 */}
             <button onClick={handleLogout} className="logout-btn">Logout</button>
           </div>
@@ -1143,9 +1145,9 @@ function Dashboard() {
       )}
 
       <ChoosePassword />
-      {/* 🏠 ITEM 47 step 4: homework to do (student) / homework of the last classes (teacher); nothing until the new system is on */}
+      {/* 🏠 ITEM 47 step 4: homework to do (student) / homework that is NOT saved (teacher; the correction is in LWA Classroom); nothing until the new system is on */}
       {user?.role?.toLowerCase() === 'student' && <HomeworkBox />}
-      {user?.role?.toLowerCase() === 'teacher' && <RecentHomework refresh={history} unsaved={unsavedHomework} onSaved={(id) => { if (unsavedHomework?.sessionId === id) setUnsavedHomework(null); fetchClasses(localStorage.getItem('token')); }} />}
+      {user?.role?.toLowerCase() === 'teacher' && <RecentHomework onlyUnsaved refresh={history} unsaved={unsavedHomework} onSaved={(id) => { if (unsavedHomework?.sessionId === id) setUnsavedHomework(null); fetchClasses(localStorage.getItem('token')); }} />}
 
       {user?.role?.toLowerCase() === 'teacher' && fresh.launched && <ClassRecordings refresh={history} />}
 

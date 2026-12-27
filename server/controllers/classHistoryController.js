@@ -20,10 +20,19 @@ const mine = asyncHandler(async (req, res) => answer(req, res, { student: await 
 const inClass = asyncHandler(async (req, res) => {
   const now = await HW.classNow(req.user, typeof req.query.class === 'string' ? req.query.class : '');
   if (!now.ok) refuse(res, 403, 'The class history opens at class time, from your class card: from 10 minutes before the class until it ends.');
+  return ofNow(req, res, now);
+});
+// 🏫 GET /api/class-history/taught?student= / ?group= (the teacher, any day: only their own students)
+const taught = asyncHandler(async (req, res) => {
+  const now = await require('../utils/myClassrooms').open(req.user, req.query);
+  if (!now.ok) refuse(res, 403, now.message);
+  return ofNow(req, res, now);
+});
+const ofNow = async (req, res, now) => {
   if (!now.group) return answer(req, res, { student: now.users[0], who: 'teacher' });
   const group = await require('../models/Group').findById(now.group, 'name').lean();
   return answer(req, res, { group: group._id, who: 'teacher', name: group.name });
-});
+};
 
 // GET /api/class-history/student/:id?part=&before= (admin)
 const ofStudent = asyncHandler(async (req, res) => {
@@ -41,4 +50,4 @@ const keep = asyncHandler(async (req, res) => {
   res.json({ recording: H.recordingOf(s, true) });
 });
 
-module.exports = { mine, inClass, ofStudent, keep };
+module.exports = { mine, inClass, taught, ofStudent, keep };

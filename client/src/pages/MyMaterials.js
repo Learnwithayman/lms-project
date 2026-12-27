@@ -4,10 +4,12 @@ import axios from 'axios';
 import HandIn, { Checked } from '../components/HandIn'; // 📥 step 5
 import OpenMaterial, { kindText } from '../components/OpenMaterial'; // 📎 step 7
 import { MyLetters } from '../components/LetterTracker'; // 🔤 step 8
+import { RecentHomework } from '../components/HomeworkForm'; // ✏️ the teacher's correction
 import ChoosePassword from '../components/ChoosePassword'; // 🔐 step 12a
 
 // 🏫 27 Dec 2026 (Ayman): the page is called LWA CLASSROOM, the button that opens it "Open class" (/classroom; /my-materials
-// still works). The teacher opens the same page from the class card (/classroom?class=), at class time, only to look.
+// still works). The teacher opens the same page from the class card (/classroom?class=) or, any day, from the list of their
+// students (/classrooms → ?student= / ?group=): only to look, and to correct the homework of the last 24 hours.
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the student's page: the homework to do, then one box per
 // subject. HomeworkBox is the small box at the top of the dashboard. Both show nothing to students the new system is not
 // on for (the server answers "Not found").
@@ -22,7 +24,7 @@ const date = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', mo
 const forWhen = (h) => (h.due ? `For ${new Date(`${h.due}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}` : 'For your next class');
 
 // 🏫 The top of the page
-const Banner = ({ name, children }) => (
+export const Banner = ({ name, children }) => (
   <div style={{ background: 'linear-gradient(135deg, #1A4D2E, #2e7d4f)', color: 'white', borderRadius: '12px', padding: '18px 20px', marginBottom: '16px' }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
       <span style={{ background: 'white', borderRadius: '10px', padding: '4px', display: 'flex', flex: 'none' }}><img src="/logo192.png" alt="" style={{ width: '48px', height: '48px', objectFit: 'contain' }} /></span>
@@ -165,7 +167,12 @@ export const HomeworkBox = () => {
 
 export default function MyMaterials() {
   const navigate = useNavigate();
-  const cls = useSearchParams()[0].get('class') || ''; // 🏫 the teacher, from the class card
+  const params = useSearchParams()[0];
+  const cls = params.get('class') || ''; // 🏫 the teacher, from the class card
+  const oneStudent = params.get('student') || ''; // 🏫 the teacher, from the list of their students
+  const oneGroup = params.get('group') || '';
+  const teacher = !!(cls || oneStudent || oneGroup);
+  const [again, setAgain] = useState(0); // a homework was corrected: read the page again
   const [students, setStudents] = useState([]); // (teacher) the students of this class
   const [who, setWho] = useState('');
   const [page, setPage] = useState(null);
@@ -175,15 +182,15 @@ export default function MyMaterials() {
   useEffect(() => { const old = document.title; document.title = 'LWA Classroom'; return () => { document.title = old; }; }, []);
   useEffect(() => {
     if (!localStorage.getItem('token')) { navigate('/'); return; }
-    (cls ? axios.get(`${API_URL}/api/homework/classroom`, { ...auth(), params: { class: cls } }).then(({ data }) => {
+    (teacher ? axios.get(`${API_URL}/api/homework/classroom`, { ...auth(), params: cls ? { class: cls } : oneGroup ? { group: oneGroup } : { student: oneStudent } }).then(({ data }) => {
       setStudents(data.students);
       if (data.students.length) show(data.students[0].id, data.students[0].page); else setError('There is no student in this class yet.');
     }) : load().then((d) => show('', d)))
       .catch((e) => setError(e.response?.data?.message || 'No answer from the LMS. Check the internet and open the page again.'));
-  }, [navigate, cls]);
+  }, [navigate, teacher, cls, oneStudent, oneGroup, again]);
 
   const wrap = { maxWidth: '760px', margin: '0 auto', padding: '20px 14px 60px' };
-  const back = <button onClick={() => (cls ? window.close() : navigate('/dashboard'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : '← My dashboard'}</button>;
+  const back = <button onClick={() => (cls ? window.close() : navigate(teacher ? '/classrooms' : '/dashboard'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : teacher ? '← My students' : '← My dashboard'}</button>;
   if (error) return <div style={wrap}><p style={{ color: '#d63031', fontSize: '17px' }}>🔒 {error}</p>{back}</div>;
   if (!page) return <div style={wrap}>Loading...</div>;
   const mineOnly = (h) => !page.children.length || !h.child || h.child === child;
@@ -193,10 +200,10 @@ export default function MyMaterials() {
 
   return (
     <div style={wrap}>
-      {!cls && <ChoosePassword />}
+      {!teacher && <ChoosePassword />}
       <Banner name={students.find((s) => s.id === who)?.name}>
         {back}
-        <button onClick={() => (cls ? window.open(`/class-history?class=${encodeURIComponent(cls)}`, '_blank') : navigate('/class-history'))} style={btn('#6c5ce7')}>🕰 Class history</button>
+        <button onClick={() => (cls ? window.open(`/class-history?class=${encodeURIComponent(cls)}`, '_blank') : navigate(oneGroup ? `/class-history?myGroup=${oneGroup}` : oneStudent ? `/class-history?myStudent=${oneStudent}` : '/class-history'))} style={btn('#6c5ce7')}>🕰 Class history</button>
       </Banner>
       {students.length > 1 && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
@@ -210,11 +217,12 @@ export default function MyMaterials() {
       )}
 
       <div style={{ ...box, border: '2px solid #0984e3' }}>
-        <h2 style={{ margin: '0 0 6px', fontSize: '19px' }}>{cls ? '🏠 Homework' : '🏠 Homework to do'}</h2>
-        {cls && <p style={{ ...small, margin: '0 0 6px' }}>This page is only to look. Mark homework and give materials on the class card; give new homework in End Class.</p>}
-        {!todo.length && <p style={{ ...small, margin: 0 }}>{cls ? 'No homework waiting.' : 'No homework now.'}</p>}
-        <Lines todo={todo} done={done} page={page} navigate={navigate} change={change} teacher={!!cls} />
+        <h2 style={{ margin: '0 0 6px', fontSize: '19px' }}>{teacher ? '🏠 Homework' : '🏠 Homework to do'}</h2>
+        {teacher && <p style={{ ...small, margin: '0 0 6px' }}>This page is only to look. Mark homework and give materials on the class card; give new homework in End Class.</p>}
+        {!todo.length && <p style={{ ...small, margin: 0 }}>{teacher ? 'No homework waiting.' : 'No homework now.'}</p>}
+        <Lines todo={todo} done={done} page={page} navigate={navigate} change={change} teacher={teacher} />
       </div>
+      {teacher && (oneGroup || who) && <RecentHomework key={oneGroup || who} student={oneGroup ? '' : who} group={oneGroup} onSaved={() => setAgain((n) => n + 1)} />}
 
       {page.boxes.map((b) => {
         const mine = todo.filter((h) => h.part === b.key).length;
@@ -223,18 +231,18 @@ export default function MyMaterials() {
           <div key={b.key || 'general'} style={box}>
             <h2 style={{ margin: 0, fontSize: '18px' }}>{ICONS[b.subject] || '📘'} {b.label}</h2>
             <div style={small}>{[b.teacherName, mine ? `${mine} homework to do` : ''].filter(Boolean).join(' · ')}</div>
-            {b.at[child] && <p style={{ margin: '10px 0 0' }}><b>{cls ? 'Now at:' : 'You are at:'}</b> {b.at[child]}</p>}
-            <MyLetters letters={b.letters?.[child]} title={cls ? 'Letters' : 'My letters'} />
+            {b.at[child] && <p style={{ margin: '10px 0 0' }}><b>{teacher ? 'Now at:' : 'You are at:'}</b> {b.at[child]}</p>}
+            <MyLetters letters={b.letters?.[child]} title={teacher ? 'Letters' : 'My letters'} />
             <Materials title="Materials" list={materials.filter((m) => m.source === 'library')} />
-            <Materials title="Extras" list={materials.filter((m) => m.source === 'extra')} extra teacher={!!cls} />
-            <ThenAndNow list={(b.samples || []).filter((s) => !s.child || !page.children.length || s.child === child)} title={cls ? 'Work, then and now' : undefined} />
+            <Materials title="Extras" list={materials.filter((m) => m.source === 'extra')} extra teacher={teacher} />
+            <ThenAndNow list={(b.samples || []).filter((s) => !s.child || !page.children.length || s.child === child)} title={teacher ? 'Work, then and now' : undefined} />
             {b.lessons.length > 0 && (
               <div style={{ marginTop: '12px' }}>
                 <b>Last lessons</b>
                 {b.lessons.map((l) => (
                   <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '7px 0', borderTop: '1px solid #f1f2f6' }}>
                     <span style={{ marginRight: 'auto' }}>{l.title} <span style={small}>{['', l.level, date(l.at), quizText(l.quiz?.[child])].filter((x, i) => !i || x).join(' · ')}</span></span>
-                    <button onClick={() => (cls ? window.open(`/lessons/${l.lessonId}?class=${encodeURIComponent(cls)}`, '_blank') : navigate(`/my-lessons/${l.id}`))} style={{ ...btn('#1A4D2E'), padding: '6px 12px', fontSize: '13px' }}>{cls ? 'Open slides' : 'Open'}</button>
+                    {(cls || !teacher) && <button onClick={() => (cls ? window.open(`/lessons/${l.lessonId}?class=${encodeURIComponent(cls)}`, '_blank') : navigate(`/my-lessons/${l.id}`))} style={{ ...btn('#1A4D2E'), padding: '6px 12px', fontSize: '13px' }}>{cls ? 'Open slides' : 'Open'}</button>}
                   </div>
                 ))}
               </div>
@@ -245,7 +253,7 @@ export default function MyMaterials() {
                 {b.marks.map((m) => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', padding: '6px 0', borderTop: '1px solid #f1f2f6' }}><span>{m.what} <span style={small}>· {date(m.at)}</span></span><b>{m.mark}/10</b></div>)}
               </div>
             )}
-            {!b.at[child] && !b.letters?.[child]?.work.length && !b.letters?.[child]?.ok.length && !materials.length && !b.lessons.length && !b.marks.length && <p style={{ ...small, margin: '8px 0 0' }}>{cls ? 'Nothing here yet.' : 'Nothing here yet. It fills in after your classes.'}</p>}
+            {!b.at[child] && !b.letters?.[child]?.work.length && !b.letters?.[child]?.ok.length && !materials.length && !b.lessons.length && !b.marks.length && <p style={{ ...small, margin: '8px 0 0' }}>{teacher ? 'Nothing here yet.' : 'Nothing here yet. It fills in after your classes.'}</p>}
           </div>
         );
       })}

@@ -103,7 +103,15 @@ const pageOf = async (userId, inClass = null) => {
 // GET /api/homework/mine (a student the new system is on for) → the student's page LWA Classroom ("Open class")
 const mine = asyncHandler(async (req, res) => res.json(await pageOf(req.user._id)));
 
-// 🏫 GET /api/homework/classroom?class= (the teacher, at class time) → the same page of each student of this class, only to look
+// 🏫 GET /api/homework/classrooms (teacher) → { students, groups }: the ones they can open
+const classrooms = asyncHandler(async (req, res) => res.json(await require('../utils/myClassrooms').listOf(req.user)));
+// From the class card (?class=, at class time) or from the list, any day (?student= / ?group=)
+const whichClassroom = asyncHandler(async (req, res, next) => {
+  req.now = req.query.class ? await HW.classNow(req.user, typeof req.query.class === 'string' ? req.query.class : '') : await require('../utils/myClassrooms').open(req.user, req.query);
+  if (!req.now.ok) refuse(res, 403, req.now.message);
+  next();
+});
+// 🏫 GET /api/homework/classroom → the same page of each student of this class, only to look
 const classroom = asyncHandler(async (req, res) => {
   const students = [];
   for (const u of req.now.users) students.push({ id: String(u._id), name: u.name, page: await pageOf(u._id, { now: req.now, teacher: req.user }) });
@@ -123,7 +131,7 @@ const forFix = async (session, byKey) => {
     items.push({ item: String(h.item), what: HW.whatText(h), part: h.part, children: h.child ? [String(h.child)] : [], kind: h.kind, from: h.from, to: h.to, book: h.book, page: h.page, library: h.library ? String(h.library) : '', text: h.text, note: h.note, handIn: h.handIn, due: h.due });
   });
   return {
-    sessionId: String(session._id), title: student?.name || session.studentGroupName || session.subject, at: session.startTime, words: session.homework || '',
+    sessionId: String(session._id), student: session.group || !student ? '' : String(student._id), group: session.group ? String(session.group) : '', title: student?.name || session.studentGroupName || session.subject, at: session.startTime, words: session.homework || '',
     parts: (session.studyParts || []).map((k) => byKey[k]).filter(Boolean), lessonParts: [...new Set(lessons.map((l) => l.part))],
     children: session.group ? [] : HW.activeChildren(student), last: student && !session.group ? await HW.lastOf(student._id) : {}, items
   };
@@ -329,4 +337,4 @@ const checkAll = asyncHandler(async (req, res) => {
   res.json({ rows: await cardRows(await HW.toCheck(req.now, req.user), req.now, req.user) });
 });
 
-module.exports = { mine, classroom, recent, fix, ownHomework, stillOpen, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson, inClass, checkList, classHomework, seeWork, keepWork, check, checkAll };
+module.exports = { mine, classrooms, whichClassroom, classroom, recent, fix, ownHomework, stillOpen, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson, inClass, checkList, classHomework, seeWork, keepWork, check, checkAll };

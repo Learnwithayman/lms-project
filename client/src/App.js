@@ -21,6 +21,7 @@ import MyLesson from './pages/MyLesson'; // 📤 Item 19 C: the student's lesson
 import ReviewLessons from './pages/ReviewLessons'; // 🔎 Item 47 step 1: the lesson reviewers' page
 import FreshStart from './pages/FreshStart'; // 🌱 Item 47 step 2: test student, children's names, the launch
 import FileTest from './pages/FileTest'; // 📎 Item 47 step 3: try a photo / PDF (admin and test student)
+import Classrooms from './pages/Classrooms'; // 🏫 LWA Classroom
 import MyMaterials from './pages/MyMaterials'; // 🏠 Item 47 step 4: the student's homework and subjects
 import Library from './pages/Library'; // 📚 Item 47 step 7: the materials teachers pick from (admin)
 import ClassHistory from './pages/ClassHistory'; // 🕰 Item 47 step 9
@@ -62,6 +63,7 @@ function App() {
         <Route path="/fresh-start" element={<FreshStart />} /> {/* 🌱 Item 47 step 2 */}
         <Route path="/file-test" element={<FileTest />} /> {/* 📎 Item 47 step 3 */}
         <Route path="/my-materials" element={<MyMaterials />} /> {/* 🏠 Item 47 step 4 */}
+        <Route path="/classrooms" element={<Classrooms />} /> {/* 🏫 LWA Classroom: the teacher's students */}
         <Route path="/classroom" element={<MyMaterials />} /> {/* 🏫 LWA Classroom: the same page (?class= = the teacher) */}
         <Route path="/library" element={<Library />} /> {/* 📚 Item 47 step 7 */}
         <Route path="/class-history" element={<ClassHistory />} /> {/* 🕰 Item 47 step 9 */}

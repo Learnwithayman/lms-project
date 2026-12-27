@@ -79,6 +79,9 @@ export default function ClassHistory() {
   const [params] = useSearchParams();
   const cls = params.get('class') || '';
   const student = params.get('student') || '';
+  const myStudent = params.get('myStudent') || ''; // 🏫 the teacher, from LWA Classroom
+  const myGroup = params.get('myGroup') || '';
+  const taught = !!(myStudent || myGroup);
   const [page, setPage] = useState(null); // { name, children, parts, classes, more }
   const [part, setPart] = useState('');
   const [child, setChild] = useState('');
@@ -86,10 +89,10 @@ export default function ClassHistory() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (key, before) => {
-    const where = cls ? 'class' : student ? `student/${encodeURIComponent(student)}` : 'mine';
-    const { data } = await axios.get(`${API_URL}/api/class-history/${where}`, { ...auth(), params: { ...(cls ? { class: cls } : {}), ...(key ? { part: key } : {}), ...(before ? { before } : {}) } });
+    const where = cls ? 'class' : taught ? 'taught' : student ? `student/${encodeURIComponent(student)}` : 'mine';
+    const { data } = await axios.get(`${API_URL}/api/class-history/${where}`, { ...auth(), params: { ...(cls ? { class: cls } : myGroup ? { group: myGroup } : myStudent ? { student: myStudent } : {}), ...(key ? { part: key } : {}), ...(before ? { before } : {}) } });
     return data;
-  }, [cls, student]);
+  }, [cls, student, taught, myStudent, myGroup]);
   const act = async (fn) => {
     setBusy(true);
     setError('');
@@ -98,16 +101,16 @@ export default function ClassHistory() {
   };
   useEffect(() => {
     if (!localStorage.getItem('token')) { navigate('/'); return; }
-    load('').then((d) => { setPage(d); if (!cls && !student) setChild(d.children[0]?.id || ''); }).catch((e) => setError(errText(e)));
-  }, [navigate, load, cls, student]);
+    load('').then((d) => { setPage(d); if (!cls && !student && !taught) setChild(d.children[0]?.id || ''); }).catch((e) => setError(errText(e)));
+  }, [navigate, load, cls, student, taught]);
 
-  const own = !cls && !student;
+  const own = !cls && !student && !taught;
   const choose = (key) => act(async () => { const d = await load(key); setPart(key); setPage(d); });
   const more = () => act(async () => { const d = await load(part, page.classes[page.classes.length - 1].at); setPage((p) => ({ ...p, more: d.more, classes: [...p.classes, ...d.classes] })); });
   const keep = (c, on) => act(async () => { const { data } = await axios.put(`${API_URL}/api/class-history/${c.id}/keep`, { on }, auth()); setPage((p) => ({ ...p, classes: p.classes.map((x) => (x.id === c.id ? { ...x, recording: data.recording } : x)) })); });
 
   const wrap = { maxWidth: '760px', margin: '0 auto', padding: '20px 14px 60px' };
-  const back = <button onClick={() => (cls ? window.close() : navigate(student ? '/fresh-start' : '/classroom'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : student ? '← Back' : '← LWA Classroom'}</button>;
+  const back = <button onClick={() => (cls ? window.close() : navigate(student ? '/fresh-start' : myGroup ? `/classroom?group=${myGroup}` : myStudent ? `/classroom?student=${myStudent}` : '/classroom'))} style={btn('#dfe6e9', '#2d3436')}>{cls ? 'Close' : student ? '← Back' : '← LWA Classroom'}</button>;
   if (!page) return <div style={wrap}>{error ? <><p style={{ color: '#d63031', fontSize: '17px' }}>🔒 {error}</p>{back}</> : 'Loading...'}</div>;
   return (
     <div style={wrap}>

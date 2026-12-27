@@ -6,7 +6,8 @@ import SURAHS from './surahs';
 // students the new system is on for (the class card then has cls.homework = { children, last }).
 // - HomeworkForm: one block per subject taught today; it starts from the last homework of that subject.
 // - homeworkProblem / homeworkPayload: what is still missing / what End Class sends.
-// - RecentHomework: the teacher's classes of the last 24 hours: correct a homework, or save it again.
+// - RecentHomework: the teacher's classes of the last 24 hours: correct a homework, or save it again. In LWA Classroom only the
+//   classes of that student or group (student / group = the id); on the dashboard only what is NOT saved (onlyUnsaved).
 // value = { [part key]: { none, split, items, kids: { [child id]: { none, items } } } } (a part not touched yet is not in it)
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
@@ -234,7 +235,7 @@ const valueOf = (cls) => Object.fromEntries(homeworkParts(cls.parts, cls.parts.m
 
 // unsaved = { sessionId, value, text } when End Class could not save the homework: the form opens again, still filled in
 // onSaved(session id): the cards are loaded again, so the next form starts from this homework
-export const RecentHomework = ({ refresh, unsaved, onSaved }) => {
+export const RecentHomework = ({ refresh, unsaved, onSaved, onlyUnsaved = false, student = '', group = '' }) => {
   const [classes, setClasses] = useState([]);
   const [open, setOpen] = useState(null); // { cls, value }
   const [busy, setBusy] = useState(false);
@@ -269,12 +270,13 @@ export const RecentHomework = ({ refresh, unsaved, onSaved }) => {
     } catch (e) { setProblem(`NOT saved. ${errText(e)}`); }
     setBusy(false);
   };
-  if (!classes.length) return null;
+  const list = classes.filter((c) => (onlyUnsaved ? !c.words || unsaved?.sessionId === c.sessionId || open?.cls.sessionId === c.sessionId : group ? c.group === group : c.student === student));
+  if (!list.length) return null;
   return (
     <div style={{ backgroundColor: 'white', border: '1px solid #dfe6e9', padding: '15px 20px', borderRadius: '10px', marginBottom: '20px', color: '#2d3436' }}>
-      <strong>🏠 Homework of your last classes</strong>
-      <div style={{ fontSize: '13px', color: '#636e72', marginTop: '2px' }}>You can correct a mistake for 24 hours after the class.</div>
-      {classes.map((c) => (
+      <strong>{onlyUnsaved ? '⚠️ Homework that is not saved' : '✏️ Correct the homework of your last class'}</strong>
+      <div style={{ fontSize: '13px', color: '#636e72', marginTop: '2px' }}>{onlyUnsaved ? 'Please save it again. The student does not see it yet.' : 'You can correct a mistake for 24 hours after the class.'}</div>
+      {list.map((c) => (
         <div key={c.sessionId} style={{ ...row, borderTop: '1px solid #f1f2f6', padding: '8px 0', marginTop: '6px', fontSize: '14px' }}>
           <span style={{ flex: '1 1 200px' }}><b>{c.title}</b>: {c.words || <b style={{ color: '#c0392b' }}>⚠️ not saved yet</b>}</span>
           <button type="button" onClick={() => { setProblem(''); setOpen({ cls: c, value: unsaved?.sessionId === c.sessionId ? unsaved.value : valueOf(c) }); }} style={{ background: c.words ? '#dfe6e9' : '#e17055', color: c.words ? '#2d3436' : 'white', border: 'none', borderRadius: '6px', padding: '7px 12px', fontWeight: 'bold', cursor: 'pointer' }}>{c.words ? 'Correct' : 'Save the homework'}</button>
