@@ -53,6 +53,26 @@ const Materials = ({ title, list, extra }) => {
   );
 };
 
+// 🖼️ Step 11: the first and the last piece of every 90 days, side by side; the newest period first
+const ThenAndNow = ({ list }) => {
+  const [all, setAll] = useState(false);
+  if (!list.length) return null;
+  const piece = (x, name) => (
+    <a href={`${API_URL}${x.open}`} target="_blank" rel="noopener noreferrer" style={{ flex: '1 1 0', minWidth: 0, color: '#2d3436', textDecoration: 'none' }}>
+      <div style={{ ...small, fontWeight: 'bold' }}>{name} · {date(x.at)}</div>
+      {x.type === 'application/pdf' ? <div style={{ border: '1px solid #dfe6e9', borderRadius: '8px', padding: '30px 8px', textAlign: 'center' }}>📄 Open the PDF</div> : <img src={`${API_URL}${x.open}`} alt={`${name}: ${x.what}`} loading="lazy" style={{ width: '100%', height: '170px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #dfe6e9', display: 'block' }} />}
+      <div style={small}>{x.what}</div>
+    </a>
+  );
+  return (
+    <div style={{ marginTop: '12px' }}>
+      <b>My work, then and now</b>
+      {(all ? list : list.slice(0, 1)).map((s) => <div key={s.first.id} style={{ display: 'flex', gap: '12px', padding: '6px 0' }}>{piece(s.first, 'First')}{piece(s.last, 'Last')}</div>)}
+      {list.length > 1 && !all && <button onClick={() => setAll(true)} style={{ ...btn('#dfe6e9', '#2d3436'), padding: '6px 12px', fontSize: '13px' }}>Show earlier ({list.length - 1})</button>}
+    </div>
+  );
+};
+
 // To do on top, then "Handed in". ONE list, so a homework that moves keeps its open form (e.g. a photo is being replaced)
 const Lines = ({ todo, done, page, navigate, change }) => [
   ...todo.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} material={materialOf(page, h)} navigate={navigate} onChange={change} />),
@@ -151,6 +171,7 @@ export default function MyMaterials() {
             <MyLetters letters={b.letters?.[child]} />
             <Materials title="Materials" list={materials.filter((m) => m.source === 'library')} />
             <Materials title="Extras" list={materials.filter((m) => m.source === 'extra')} extra />
+            <ThenAndNow list={(b.samples || []).filter((s) => !s.child || !page.children.length || s.child === child)} />
             {b.lessons.length > 0 && (
               <div style={{ marginTop: '12px' }}>
                 <b>Last lessons</b>

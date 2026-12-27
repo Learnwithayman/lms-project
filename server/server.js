@@ -16,6 +16,7 @@ require('./utils/reportDeadlines'); // 📋 Plan & report deadline reminders + a
 require('./utils/rescheduleCrons'); // 🗓️ Monday schedule check (10 AM Cairo) + makeup credit expiry warnings (10 AM Eastern)
 require('./utils/groupIds').loadSwitchFlag(); // 🔄 Step 8: old group IDs are understood until "Switch to new IDs" is applied
 require('./utils/paypalSyncCron'); // 💳 Step 17: daily PayPal cycles sync (9 AM Cairo), only when switched on in the admin panel
+require('./utils/fileCleanupCron'); // 🧹 Item 47 step 11: old homework photos to the Drive bin (4:30 AM Cairo), only when switched on by the admin
 require('./utils/billingAlerts'); // 📦🧾 Step 18: "package finished" (9:15 AM Cairo daily) + after-pay invoice reminder (26th, 9:30 AM Cairo)
 require('./utils/owner/ownerCron'); // 💼 Item 10: Owner Dashboard daily job (9:40 AM Cairo: recurring expenses + PayPal income, read-only); does nothing until an owner account exists
 
@@ -91,6 +92,7 @@ app.use('/api/homework', require('./routes/homeworkRoutes')); // 🏠 Item 47 st
 app.use('/api/library', require('./routes/libraryRoutes')); // 📚 Item 47 step 7: the library + the teacher's extras (test student only for now)
 app.use('/api/letters', require('./routes/letterRoutes')); // 🔤 Item 47 step 8: the pronunciation tracker (test student only for now)
 app.use('/api/class-history', require('./routes/classHistoryRoutes')); // 🕰 Item 47 step 9: class history (test student only for now)
+app.use('/api/file-cleanup', require('./routes/fileCleanupRoutes')); // 🧹 Item 47 step 11: homework photos older than 90 days (admin only)
 app.use('/api/certificates', require('./routes/certificateRoutes')); // 🏅 Row 48: certificates of appreciation
 app.use('/api/owner', require('./routes/ownerRoutes')); // 💼 Item 10: Owner Dashboard (owner account + WhatsApp code only)
 

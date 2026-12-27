@@ -21,6 +21,7 @@ router.get('/check', teacher, C.checkList);
 router.put('/check-all', teacher, C.checkAll);
 router.get('/:id/work', teacher, C.classHomework, C.seeWork);
 router.put('/:id/check', teacher, C.classHomework, C.check);
+router.put('/:id/keep', teacher, C.classHomework, C.keepWork); // ⭐ step 11
 
 router.get('/recent', protect, allowRoles('teacher'), C.recent);
 router.put('/session/:id', protect, allowRoles('teacher'), C.fix);

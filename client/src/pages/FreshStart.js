@@ -131,7 +131,8 @@ export default function FreshStart() {
         <h2 style={title}>📎 Files (Google Drive)</h2>
         <p style={{ margin: '0 0 6px' }}>{!files ? 'Checking...' : files === 'error' ? '⚠️ Could not check. Open the page again.' : files.connected ? '✅ Connected to "LMS files"' : '❌ Google Drive does not answer. Files cannot be saved now.'}</p>
         {files?.bytes >= 0 && <p style={{ ...small, marginTop: 0 }}>{files.files} {files.files === 1 ? 'file' : 'files'}, {files.files ? sizeText(files.bytes) : '0 KB'} used by the LMS.</p>}
-        <button onClick={() => navigate('/file-test')} style={btn('#0984e3')}>Try a file</button>
+        <button onClick={() => navigate('/file-test')} style={btn('#0984e3')}>Try a file</button>{' '}
+        <button onClick={() => navigate('/file-cleanup')} style={btn('#dfe6e9', '#2d3436')}>🧹 Clean-up (90 days)</button>
         <p style={{ ...small, margin: '10px 0 0' }}>On a phone: log in as the test student, then open {window.location.origin}/file-test</p>
       </div>
 

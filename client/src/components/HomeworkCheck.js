@@ -91,6 +91,16 @@ export default function HomeworkCheck({ cls, inEndClass = false }) {
     } catch (err) { setOpen((o) => (o?.row.id === r.id ? { row: r, error: errText(err) } : o)); }
   };
 
+  // ⭐ Step 11: a special piece of work: its photos are not deleted after 90 days
+  const keepIt = async (on) => {
+    setBusy(open.row.id); setError('');
+    try {
+      await axios.put(`${API_URL}/api/homework/${open.row.id}/keep`, { class: classId, on }, auth());
+      setOpen((o) => o && { ...o, work: { ...o.work, keep: on } });
+    } catch (err) { setError(errText(err)); }
+    setBusy('');
+  };
+
   const two = (r, text) => (
     <>
       <button type="button" disabled={!!busy} onClick={() => act(r, 'done', text)} style={btn('#00b894')}>✓ Done</button>
@@ -176,6 +186,7 @@ export default function HomeworkCheck({ cls, inEndClass = false }) {
               {waits(open.row) && two(open.row, comment?.text)}
               {open.row.checked && open.row.checked.result !== 'closed' && <button type="button" disabled={!!busy} onClick={() => act(open.row, 'comment', comment?.text)} style={btn('#0984e3')}>Save the comment</button>}
               <button type="button" disabled={!!busy} onClick={() => { setOpen(null); setComment(null); }} style={btn('#dfe6e9', '#2d3436')}>Close</button>
+              {W?.files.length > 0 && <button type="button" disabled={!!busy} onClick={() => keepIt(!W.keep)} title="Photos are deleted after 90 days. A special piece of work can stay." style={{ ...plain, marginLeft: 'auto' }}>{W.keep ? '⭐ Kept. Undo' : '☆ Keep this work'}</button>}
             </div>
           </div>
         </div>

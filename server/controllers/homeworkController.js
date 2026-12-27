@@ -87,6 +87,8 @@ const mine = asyncHandler(async (req, res) => {
   const letterRows = await require('../models/LetterMark').find({ student: me._id, state: { $ne: '' } }, 'child sound state').lean();
   const lettersBox = boxes.find((b) => b.key === 'quran_recitation') || boxes.find((b) => b.subject === 'arabic') || boxes.find((b) => b.subject === 'quran') || boxes[0];
   if (lettersBox && letterRows.length) lettersBox.letters = Object.fromEntries((children.length ? children.map((c) => c.id) : ['']).map((id) => [id, require('../utils/letters').summary(letterRows, id)]));
+  const samples = await require('../utils/fileCleanup').samplesFor(me._id); // 🖼️ Step 11: "My work, then and now"
+  boxes.forEach((b) => { b.samples = samples.filter((s) => s.part === b.key); });
   res.json({ children, materials, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes });
 });
 
@@ -256,7 +258,13 @@ const classHomework = asyncHandler(async (req, res, next) => {
 const seeWork = asyncHandler(async (req, res) => {
   const h = req.homework.toObject();
   const s = forStudent(h, await filesOf([h]));
-  res.json({ work: { id: s.id, who: childName(h, req.now), what: s.what, note: s.note, handedAt: s.handedAt, text: s.text, toTeacher: s.toTeacher, files: s.files } });
+  res.json({ work: { id: s.id, who: childName(h, req.now), what: s.what, note: s.note, handedAt: s.handedAt, text: s.text, toTeacher: s.toTeacher, files: s.files, keep: req.homework.work.files.length > 0 && !(await StoredFile.exists({ _id: { $in: req.homework.work.files }, deletedAt: null, keep: false })) } });
+});
+
+// ⭐ PUT /api/homework/:id/keep { class, on } (step 11) → a special piece of work: its photos are not deleted after 90 days
+const keepWork = asyncHandler(async (req, res) => {
+  await StoredFile.updateMany({ _id: { $in: req.homework.work.files }, deletedAt: null }, { keep: req.body.on === true });
+  res.json({ keep: req.body.on === true });
 });
 
 // PUT /api/homework/:id/check { class, result: done | shown | again | closed | undo | comment, comment }
@@ -300,4 +308,4 @@ const checkAll = asyncHandler(async (req, res) => {
   res.json({ rows: await cardRows(await HW.toCheck(req.now, req.user), req.now, req.user) });
 });
 
-module.exports = { mine, recent, fix, ownHomework, stillOpen, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson, inClass, checkList, classHomework, seeWork, check, checkAll };
+module.exports = { mine, recent, fix, ownHomework, stillOpen, mayAddFile, addFile, removeFile, handIn, practiced, ofLesson, inClass, checkList, classHomework, seeWork, keepWork, check, checkAll };
