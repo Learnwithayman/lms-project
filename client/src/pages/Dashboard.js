@@ -1638,6 +1638,8 @@ function Dashboard() {
                           window.open(`/recite?${p.toString()}`, '_blank');
                         }} style={{ backgroundColor: '#00b894', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🎙️ Recitation counter</button>
                       )}
+                      {/* 🕰 ITEM 47 step 9: what was done in the classes before (test student only for now) */}
+                      {cls.homework && cls.id && <button onClick={() => window.open(`/class-history?class=${encodeURIComponent(cls.id)}`, '_blank')} style={{ backgroundColor: '#dfe6e9', color: '#2d3436', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🕰 Class history</button>}
                       <button onClick={() => { setCurrentClassId(classIdentifier); setGroupPresence({}); setRecordingLink(''); setLessonResults({}); setHomework({}); setIsModalOpen(true); }} style={{ backgroundColor: '#d63031', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🛑 End Class</button>
                     </>
                   )}

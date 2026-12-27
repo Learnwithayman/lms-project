@@ -54,6 +54,8 @@ const classSessionSchema = mongoose.Schema({
   group: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', default: null },
   attendance: [{ student: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, name: String, status: { type: String, enum: ['present', 'absent'] } }],
   recordingLink: { type: String, default: '' },
+  recordingKeep: { type: Boolean, default: false }, // 🕰 Item 47 step 9 (27 Dec): the admin pressed "Keep" (no 30-day limit)
+  calendarId: { type: String, default: '' }, // 🕰 step 9: the Calendar class (the materials given in it are found with this)
   seatBonus: { type: Number, default: 0 }, // $ added to the teacher's pay for paying seats (also saved as a teacher adjustment)
   // 📘 Item 19 A0 (13 Dec): the study part(s) taught in this class (e.g. 'islamic_hadith'), saved by End Class.
   // The old `subject` field above is the calendar title and stays as it is.

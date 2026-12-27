@@ -295,7 +295,7 @@ const endClass = async (req, res) => {
     }
 
     // 🏠 Item 47 step 4 (25 Dec): the homework (null = the new system is not on for this student: nothing changes)
-    const homework = await require('../utils/homework').saveFromEndClass({ session, teacher, body: req.body.homework, isTrial });
+    const homework = await require('../utils/homework').saveFromEndClass({ session, teacher, body: req.body.homework, isTrial, classId });
 
     if (session && session.student) {
       const studentDoc = await User.findById(session.student._id || session.student);

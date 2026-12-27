@@ -142,6 +142,16 @@ export default function FreshStart() {
         <button onClick={() => navigate('/library')} style={btn('#0984e3')}>Open the library</button>
       </div>
 
+      {/* 🕰 Step 9: the class history of any student ("Keep" on a recording is there) */}
+      <div style={box}>
+        <h2 style={title}>🕰 Class history</h2>
+        <p style={{ ...small, marginTop: 0 }}>What each class had: attendance, notes, lesson, homework, extras, recording. Only you can open it here.</p>
+        <select aria-label="Open the class history of" value="" onChange={(e) => navigate(`/class-history?student=${e.target.value}`)} style={input}>
+          <option value="">Choose a student...</option>
+          {page.students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </div>
+
       {/* 👪 Children who share one account */}
       <div style={box}>
         <h2 style={title}>👪 Children who share one account</h2>

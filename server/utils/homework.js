@@ -191,12 +191,13 @@ const saveForSession = async ({ session, teacher, body }) => {
 };
 
 // 🛑 End Class → null (not on: nothing changes), { homeworkSaved: true } or { homeworkSaved: false, homeworkMessage }
-const saveFromEndClass = async ({ session, teacher, body, isTrial }) => {
+const saveFromEndClass = async ({ session, teacher, body, isTrial, classId }) => {
   if (isTrial || !session) return null;
   let on = false;
   try {
     on = await isOnForSession(session);
     if (!on) return null;
+    if (typeof classId === 'string' && classId.length < 200 && !mongoose.Types.ObjectId.isValid(classId)) { session.calendarId = classId; await session.save(); } // 🕰 step 9
     await saveForSession({ session, teacher, body });
     return { homeworkSaved: true };
   } catch (err) {

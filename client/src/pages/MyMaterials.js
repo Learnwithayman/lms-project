@@ -126,6 +126,7 @@ export default function MyMaterials() {
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
         {back}
         <h1 style={{ margin: 0, fontSize: '25px' }}>📚 My materials</h1>
+        <button onClick={() => navigate('/class-history')} style={btn('#6c5ce7')}>🕰 Class history</button>
       </div>
       {page.children.length > 0 && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>

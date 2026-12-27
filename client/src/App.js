@@ -23,6 +23,7 @@ import FreshStart from './pages/FreshStart'; // 🌱 Item 47 step 2: test studen
 import FileTest from './pages/FileTest'; // 📎 Item 47 step 3: try a photo / PDF (admin and test student)
 import MyMaterials from './pages/MyMaterials'; // 🏠 Item 47 step 4: the student's homework and subjects
 import Library from './pages/Library'; // 📚 Item 47 step 7: the materials teachers pick from (admin)
+import ClassHistory from './pages/ClassHistory'; // 🕰 Item 47 step 9
 import AdminNewsletter from './pages/AdminNewsletter'; // 📧 Item 38: every real email we have, for the newsletter
 import AdminCertificates from './pages/AdminCertificates'; // 🏅 Row 48: certificates of appreciation (post to Facebook + Instagram)
 import AdminReturning from './pages/AdminReturning'; // 🔙 Item 39: paused / away students and their return dates
@@ -61,6 +62,7 @@ function App() {
         <Route path="/file-test" element={<FileTest />} /> {/* 📎 Item 47 step 3 */}
         <Route path="/my-materials" element={<MyMaterials />} /> {/* 🏠 Item 47 step 4 */}
         <Route path="/library" element={<Library />} /> {/* 📚 Item 47 step 7 */}
+        <Route path="/class-history" element={<ClassHistory />} /> {/* 🕰 Item 47 step 9 */}
         <Route path="/owner" element={<React.Suspense fallback={<div style={{ minHeight: '100vh', background: '#07090B' }} />}><OwnerApp /></React.Suspense>} /> {/* 💼 Item 10: Owner Dashboard */}
       </Routes>
     </Router>
