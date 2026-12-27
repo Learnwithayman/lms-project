@@ -22,6 +22,7 @@ const lastCheck = (h) => (h.checks || [])[(h.checks || []).length - 1] || null;
 // files = the saved files of these homeworks; quizDone = for a ready lesson
 const forStudent = (h, files = [], quizDone = undefined) => ({
   id: String(h._id), child: h.child ? String(h.child) : '', part: h.part, what: HW.whatText(h), note: h.note, handIn: h.handIn, due: h.due,
+  library: h.library ? String(h.library) : '', // 📚 step 7: opened from the materials of the page
   teacherName: h.teacherName, at: h.createdAt, lesson: h.sentLesson ? String(h.sentLesson) : '',
   checked: lastCheck(h) && h.status !== 'handedIn' ? { result: lastCheck(h).result, comment: lastCheck(h).comment, at: lastCheck(h).at } : null, // ✅ step 6
   handedAt: h.status === 'handedIn' ? h.handedAt : null, practicedAt: h.practicedAt || null, quizDone,
@@ -59,11 +60,13 @@ const mine = asyncHandler(async (req, res) => {
     const h = homework.find((x) => x.part === key && x.source === 'form' && x.kind !== 'other' && (!child || !x.child || String(x.child) === child));
     if (!h) return '';
     if (h.to?.surah) return `${surahInfo(h.to.surah).name} ${h.to.ayah}`;
+    if (!h.page) return h.book;
     return `${/^\d/.test(h.page) ? 'page ' : ''}${h.page}${h.book ? ` (${h.book})` : ''}`;
   };
 
   // One box per study part; a homework of another part (or General) still gets its box
-  const keys = [...new Set([...(me.studyParts || []).map((e) => e.part), ...homework.map((h) => h.part)])];
+  const materials = await require('../utils/materials').ofStudent(me._id); // 📚 step 7
+  const keys = [...new Set([...(me.studyParts || []).map((e) => e.part), ...homework.map((h) => h.part), ...materials.map((m) => m.part)])];
   const boxes = [];
   for (const p of [...parts.filter((x) => keys.includes(x.key)), ...(keys.includes('') ? [{ key: '', label: 'General', subject: '' }] : [])]) {
     let at = '';
@@ -80,7 +83,7 @@ const mine = asyncHandler(async (req, res) => {
       marks: p.key === 'quran_recitation' ? rounds.map((r) => ({ id: String(r._id), what: verses(r), mark: r.finalMark, at: r.classDate })) : []
     });
   }
-  res.json({ children, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes });
+  res.json({ children, materials, todo: shown(homework.filter((h) => h.status === 'todo')), done: shown(homework.filter((h) => ['handedIn', 'done'].includes(h.status)).sort((a, b) => lastMoved(b) - lastMoved(a)).slice(0, 20)), boxes });
 });
 
 // One class for the correction form
@@ -93,7 +96,7 @@ const forFix = async (session, byKey) => {
   rows.filter((h) => h.source === 'form').forEach((h) => {
     const same = items.find((i) => sameWork(i, h));
     if (same) { if (h.child && !same.children.includes(String(h.child))) same.children.push(String(h.child)); return; }
-    items.push({ item: String(h.item), what: HW.whatText(h), part: h.part, children: h.child ? [String(h.child)] : [], kind: h.kind, from: h.from, to: h.to, book: h.book, page: h.page, text: h.text, note: h.note, handIn: h.handIn, due: h.due });
+    items.push({ item: String(h.item), what: HW.whatText(h), part: h.part, children: h.child ? [String(h.child)] : [], kind: h.kind, from: h.from, to: h.to, book: h.book, page: h.page, library: h.library ? String(h.library) : '', text: h.text, note: h.note, handIn: h.handIn, due: h.due });
   });
   return {
     sessionId: String(session._id), title: student?.name || session.studentGroupName || session.subject, at: session.startTime, words: session.homework || '',
@@ -228,7 +231,7 @@ const cardRows = async (rows, now, teacher) => {
     return {
       id: String(h._id), item: String(h.item), who: childName(h, now), what: HW.whatText(h), partLabel: label[h.part] || '', handIn: h.handIn, given: h.createdAt,
       handedAt: h.status === 'handedIn' ? h.handedAt : null, practicedAt: h.practicedAt || null, quizDone: l ? SL.quizDoneBy(l, h.child) : undefined,
-      hasWork: !!(h.work?.files?.length || h.work?.text || h.work?.note), checked: mineNow ? { result: mineNow.result, comment: mineNow.comment } : null
+      hasWork: !!(h.work?.files?.length || h.work?.text || h.work?.note), checked: mineNow ? { result: mineNow.result, comment: mineNow.comment, shown: mineNow.shown === true } : null
     };
   });
 };
@@ -252,10 +255,12 @@ const seeWork = asyncHandler(async (req, res) => {
   res.json({ work: { id: s.id, who: childName(h, req.now), what: s.what, note: s.note, handedAt: s.handedAt, text: s.text, toTeacher: s.toTeacher, files: s.files } });
 });
 
-// PUT /api/homework/:id/check { class, result: done | again | closed | undo | comment, comment }
+// PUT /api/homework/:id/check { class, result: done | shown | again | closed | undo | comment, comment }
+// 📚 Step 7: shown = "Done, shown in class": the student did it but did not send it (e.g. the notebook on camera)
 const check = asyncHandler(async (req, res) => {
   const h = req.homework;
-  const { result } = req.body;
+  const shown = req.body.result === 'shown';
+  const result = shown ? 'done' : req.body.result;
   const comment = typeof req.body.comment === 'string' ? req.body.comment.trim().slice(0, MAX_NOTE) : '';
   const now = HW.checkedNow(h, req.now, req.user);
   if (result === 'undo' || result === 'comment') {
@@ -269,10 +274,11 @@ const check = asyncHandler(async (req, res) => {
   } else {
     if (!OPEN.includes(h.status)) refuse(res, 400, 'This homework is already gone over. Please refresh the list.');
     const ready = h.status === 'handedIn' || h.handIn === 'class';
-    if (['done', 'again'].includes(result) && !ready) refuse(res, 400, 'This homework is not handed in yet.');
+    if (shown && ready) refuse(res, 400, 'Please choose Done or Do again.');
+    if (['done', 'again'].includes(result) && !ready && !shown) refuse(res, 400, 'This homework is not handed in yet.');
     if (result === 'closed' && h.status === 'handedIn') refuse(res, 400, 'The student has handed it in. Please choose Done or Do again.');
     if (!['done', 'again', 'closed'].includes(result)) refuse(res, 400, 'Please choose Done or Do again.');
-    h.checks.push({ result, comment, teacher: req.user._id, teacherName: req.user.name || '', before: { status: h.status, handedAt: h.handedAt, practicedAt: h.practicedAt, due: h.due } });
+    h.checks.push({ result, comment, shown, teacher: req.user._id, teacherName: req.user.name || '', before: { status: h.status, handedAt: h.handedAt, practicedAt: h.practicedAt, due: h.due } });
     if (result === 'again') Object.assign(h, { status: 'todo', handedAt: null, practicedAt: null, due: '' }); // for the next class; the work stays, to change it
     else h.status = result;
   }

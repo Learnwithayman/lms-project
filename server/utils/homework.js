@@ -40,6 +40,7 @@ const whatText = (h) => {
     const a = surahInfo(h.from.surah).name;
     return `${VERBS[h.kind]} ${h.from.surah === h.to.surah ? `${a} ${h.from.ayah}-${h.to.ayah}` : `${a} ${h.from.ayah} to ${surahInfo(h.to.surah).name} ${h.to.ayah}`}`;
   }
+  if (!h.page) return `${VERBS[h.kind]} ${h.book}`; // 📚 step 7: a whole material of the library
   const page = /^\d+(\s*-\s*\d+)?$/.test(h.page) ? `page ${h.page}` : h.page;
   return `${VERBS[h.kind]} ${page}${h.book ? ` (${h.book})` : ''}`;
 };
@@ -50,7 +51,7 @@ const cleanItem = (raw, part, children) => {
   const where = part ? part.label : 'General';
   const kind = String(raw?.kind || '');
   if (kind !== 'other' && !KINDS[form].includes(kind)) throw say(`Choose the homework for ${where}, or tap "No homework today".`);
-  const out = { part: part ? part.key : '', kind, from: undefined, to: undefined, book: '', page: '', text: '', note: text(raw.note, 500) };
+  const out = { part: part ? part.key : '', kind, from: undefined, to: undefined, book: '', page: '', library: null, text: '', note: text(raw.note, 500) };
   if (kind === 'other') {
     out.text = text(raw.text, 300);
     if (!out.text) throw say(`Type the homework for ${where}.`);
@@ -60,8 +61,9 @@ const cleanItem = (raw, part, children) => {
     if (!out.from || !out.to || (out.from.surah === out.to.surah && out.to.ayah < out.from.ayah)) throw say(`Choose the surah and the verses for ${where} (from and to).`);
   } else {
     out.page = text(raw.page, 100);
-    out.book = text(raw.book, 80);
-    if (!out.page) throw say(`Type the page or ${form === 'arabic' ? 'lesson' : 'topic'} for ${where}.`);
+    out.book = text(raw.book, 120);
+    if (out.book && isId(raw.library)) out.library = raw.library;
+    if (!out.page && !out.library) throw say(`Type the page or ${form === 'arabic' ? 'lesson' : 'topic'} for ${where}.`);
   }
   if (!['class', 'file', 'writing'].includes(raw.handIn)) throw say(`Choose how to hand in the homework for ${where}.`);
   out.handIn = raw.handIn;
@@ -133,6 +135,14 @@ const saveForSession = async ({ session, teacher, body }) => {
   }
 
   const saved = await Homework.find({ session: session._id }).lean();
+  // 📚 Step 7: a material of the library: its own name; no longer there = only the typed name stays
+  for (const i of items.filter((x) => x.fields.library)) {
+    const item = await require('./materials').forHomework(i.fields.part, i.fields.library, recipients.map((r) => r.student));
+    i.material = item;
+    if (item) i.fields.book = item.title;
+    else i.fields.library = null;
+  }
+
   const known = new Set(saved.map((h) => String(h.item)));
   // 📥 Step 5: work that is handed in is never lost by a correction: its words can change, but it cannot be taken off
   const worked = saved.filter(hasWork);
@@ -153,6 +163,7 @@ const saveForSession = async ({ session, teacher, body }) => {
     for (const who of recipients) {
       if (!i.children.length || i.children.includes(String(who.child))) await put(item, who, { ...i.fields, source: 'form' });
     }
+    if (i.material) await require('./materials').giveLibrary({ item: i.material, who: recipients.filter((r) => !i.children.length || i.children.includes(String(r.child))), teacher, group: session.group || null });
   }
   for (const l of lessons) {
     for (const who of recipients.filter((r) => String(r.student) === String(l.student))) {
@@ -196,11 +207,11 @@ const saveFromEndClass = async ({ session, teacher, body, isTrial }) => {
 
 // The last homework of each kind, per subject: the form starts from it
 const lastOf = async (studentId) => {
-  const rows = await Homework.find({ student: studentId, source: 'form', kind: { $ne: 'other' } }, 'part kind from to book page handIn').sort({ createdAt: -1 }).limit(60).lean();
+  const rows = await Homework.find({ student: studentId, source: 'form', kind: { $ne: 'other' } }, 'part kind from to book page library handIn').sort({ createdAt: -1 }).limit(60).lean();
   const out = {};
   rows.forEach((h) => {
     const p = out[h.part] || (out[h.part] = { kind: h.kind, kinds: {} });
-    if (!p.kinds[h.kind]) p.kinds[h.kind] = { from: h.from, to: h.to, book: h.book, page: h.page, handIn: h.handIn };
+    if (!p.kinds[h.kind]) p.kinds[h.kind] = { from: h.from, to: h.to, book: h.book, page: h.page, library: h.library ? String(h.library) : '', handIn: h.handIn };
   });
   return out;
 };

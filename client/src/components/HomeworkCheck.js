@@ -18,6 +18,7 @@ const btn = (bg, color = 'white') => ({ background: bg, color, border: 'none', b
 const plain = { background: 'none', border: 'none', color: '#636e72', textDecoration: 'underline', cursor: 'pointer', fontSize: '13px', padding: '4px' };
 const day = (d) => new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const RESULT = { done: ['Done ✓', '#1e8449'], again: ['Do again: it is back on the student\'s list', '#d35400'], closed: ['Closed: counted as not done', '#636e72'] };
+const resultText = (c) => (c.shown ? 'Done, shown in class ✓' : RESULT[c.result][0]); // 📚 step 7: shown = done, but nothing was sent
 const waits = (r) => !r.checked && (!!r.handedAt || r.handIn === 'class'); // Done / Do again is possible
 
 const stateOf = (r) => {
@@ -104,11 +105,11 @@ export default function HomeworkCheck({ cls, inEndClass = false }) {
         {r.hasWork && <button type="button" onClick={() => see(r)} style={btn('#0984e3')}>👁 See it</button>}
         {r.checked ? (
           <>
-            <span style={{ fontWeight: 'bold', fontSize: '14px', color: RESULT[r.checked.result][1] }}>{RESULT[r.checked.result][0]}</span>
+            <span style={{ fontWeight: 'bold', fontSize: '14px', color: RESULT[r.checked.result][1] }}>{resultText(r.checked)}</span>
             {r.checked.result !== 'closed' && !(comment?.id === r.id && !open) && <button type="button" onClick={() => setComment({ id: r.id, text: r.checked.comment })} style={plain}>{r.checked.comment ? 'Change the comment' : 'Add a comment'}</button>}
             <button type="button" disabled={!!busy} onClick={() => act(r, 'undo')} style={plain}>Undo</button>
           </>
-        ) : waits(r) ? two(r) : null}
+        ) : waits(r) ? two(r) : <button type="button" disabled={!!busy} onClick={() => act(r, 'shown')} title="The student did it but did not send it, and showed it to you now." style={btn('#00b894')}>✓ Done, shown in class</button>}
         {!r.checked && !r.handedAt && <button type="button" disabled={!!busy} onClick={() => act(r, 'closed')} title="It leaves the student's list and is counted as not done. If you do nothing, it stays for next time." style={plain}>Close it</button>}
       </div>
       {r.checked && r.checked.comment && comment?.id !== r.id && <div style={{ fontSize: '14px', marginTop: '4px' }}>💬 {r.checked.comment}</div>}

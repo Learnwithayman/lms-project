@@ -32,12 +32,12 @@ const after = (p) => {
   if (p.ayah < ayahsOf(p.surah)) return { surah: p.surah, ayah: p.ayah + 1 };
   return { surah: p.surah >= 78 ? p.surah - 1 : p.surah + 1, ayah: 1 };
 };
-const blank = { kind: '', from: null, to: null, book: '', page: '', text: '', note: '', handIn: '', due: '' };
+const blank = { kind: '', from: null, to: null, book: '', page: '', library: '', text: '', note: '', handIn: '', due: '' };
 const withKind = (item, kind, last) => {
   const before = last?.kinds?.[kind];
   const from = before?.to?.surah ? after(before.to) : item.from;
   return {
-    ...item, kind, handIn: before?.handIn || USUAL[kind] || 'class', book: before?.book || item.book,
+    ...item, kind, handIn: before?.handIn || USUAL[kind] || 'class', book: before?.book || item.book, library: before?.book ? before.library || '' : item.library,
     from, to: before?.to?.surah ? { surah: from.surah, ayah: '' } : item.to
   };
 };
@@ -61,7 +61,7 @@ const itemProblem = (i, form) => {
     if (!i.from?.surah || !i.to?.surah || !i.to.ayah) return 'choose the surah and the verses (from and to)';
     return i.from.surah === i.to.surah && i.to.ayah < i.from.ayah ? 'the last verse is before the first one' : '';
   }
-  return i.page.trim() ? '' : `type the page or ${form === 'arabic' ? 'lesson' : 'topic'}`;
+  return i.page.trim() || i.library ? '' : `type the page or ${form === 'arabic' ? 'lesson' : 'topic'}`;
 };
 export const homeworkProblem = (args) => {
   for (const l of listsOf(args)) {
@@ -106,7 +106,29 @@ const Verse = ({ name, value, onChange, whole }) => (
   </div>
 );
 
-const Item = ({ item, form, last, onChange, onRemove }) => {
+// 📚 Step 7: the book is a material of the library: the student opens it from the homework with one tap
+const LibraryPick = ({ classId, part, onPick }) => {
+  const [list, setList] = useState(null); // null = not opened, 'wait', or the materials of this subject
+  const [problem, setProblem] = useState('');
+  const open = async () => {
+    setList('wait'); setProblem('');
+    try {
+      const res = await axios.get(`${API_URL}/api/library/class`, { ...auth(), params: { class: classId } });
+      setList(res.data.items.filter((m) => m.part === part));
+    } catch (e) { setList(null); setProblem(errText(e)); }
+  };
+  if (Array.isArray(list) && list.length) {
+    return (
+      <select autoFocus aria-label="From the library" value="" onChange={(e) => onPick(list.find((m) => m.id === e.target.value))} style={{ ...input, flex: '1 1 100%' }}>
+        <option value="">Choose from the library...</option>
+        {list.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
+      </select>
+    );
+  }
+  return <span style={{ fontSize: '13px' }}>{list ? (list === 'wait' ? 'Loading...' : 'Nothing in the library for this subject yet.') : <button type="button" onClick={open} style={link}>📚 From the library</button>}{problem && <span role="alert" style={{ color: '#c0392b' }}> {problem}</span>}</span>;
+};
+
+const Item = ({ item, form, last, onChange, onRemove, classId, part }) => {
   const set = (patch) => onChange({ ...item, ...patch });
   const [more, setMore] = useState(!!item.note);
   const today = new Date().toLocaleDateString('en-CA');
@@ -128,7 +150,10 @@ const Item = ({ item, form, last, onChange, onRemove }) => {
           {item.kind !== 'other' && form !== 'verses' && (
             <div style={{ ...row, marginTop: '10px' }}>
               <input aria-label="Page" value={item.page} maxLength={100} onChange={(e) => set({ page: e.target.value })} placeholder={`Page or ${form === 'arabic' ? 'lesson' : 'topic'}${last?.kinds?.[item.kind]?.page ? ` (last time: ${last.kinds[item.kind].page})` : ''}`} style={{ ...input, flex: '1 1 160px' }} />
-              <input aria-label="Book (optional)" value={item.book} maxLength={80} onChange={(e) => set({ book: e.target.value })} placeholder="Book (optional)" style={{ ...input, flex: '1 1 120px' }} />
+              {item.library
+                ? <span style={{ fontSize: '14px' }}>📚 <b dir="auto">{item.book}</b> <button type="button" onClick={() => set({ library: '', book: '' })} title="Not this one" style={{ ...link, color: '#c0392b' }}>✕</button></span>
+                : <input aria-label="Book (optional)" value={item.book} maxLength={80} onChange={(e) => set({ book: e.target.value })} placeholder="Book (optional)" style={{ ...input, flex: '1 1 120px' }} />}
+              {classId && !item.library && <LibraryPick classId={classId} part={part} onPick={(m) => m && set({ library: m.id, book: m.title })} />}
             </div>
           )}
           <div style={label}>How to hand it in</div>
@@ -147,7 +172,7 @@ const Item = ({ item, form, last, onChange, onRemove }) => {
   );
 };
 
-const Items = ({ list, form, last, lessonOn, onChange }) => {
+const Items = ({ list, form, last, lessonOn, onChange, classId, part }) => {
   if (list.none) {
     return <div style={{ ...row, paddingTop: '8px' }}><Chip on onClick={() => onChange({ none: false, items: list.items.length || lessonOn ? list.items : [blank] })}>✓ No homework today</Chip><span style={{ fontSize: '12px', color: '#636e72' }}>Tap to change</span></div>;
   }
@@ -155,7 +180,7 @@ const Items = ({ list, form, last, lessonOn, onChange }) => {
   return (
     <>
       {items.map((item, n) => (
-        <Item key={item.item || n} item={item} form={form} last={last} onChange={(x) => onChange({ ...list, items: items.map((y, i) => (i === n ? x : y)) })}
+        <Item key={item.item || n} item={item} form={form} last={last} classId={classId} part={part} onChange={(x) => onChange({ ...list, items: items.map((y, i) => (i === n ? x : y)) })}
           onRemove={items.length > 1 || lessonOn ? () => onChange({ ...list, items: items.filter((y, i) => i !== n) }) : null} />
       ))}
       <div style={{ ...row, gap: '14px' }}>
@@ -166,7 +191,7 @@ const Items = ({ list, form, last, lessonOn, onChange }) => {
   );
 };
 
-export const HomeworkForm = ({ info, parts, lessonParts, value, onChange }) => (
+export const HomeworkForm = ({ info, parts, lessonParts, value, onChange, classId }) => (
   <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9', color: '#2d3436' }}>
     <span style={{ fontWeight: 'bold' }}>🏠 Homework</span>
     {parts.map((part) => {
@@ -179,11 +204,11 @@ export const HomeworkForm = ({ info, parts, lessonParts, value, onChange }) => (
         <div key={part.key} style={{ background: '#fff', borderRadius: '8px', border: '1px solid #dfe6e9', padding: '10px 12px', marginTop: '10px' }}>
           <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '6px' }}>{part.label}</div>
           {lessonOn && <div style={{ fontSize: '13px', color: '#1e8449', marginBottom: '4px' }}>✓ Homework: from the lesson. Nothing more is needed.</div>}
-          {!b.split && <Items list={b} form={form} last={last} lessonOn={lessonOn} onChange={(x) => set({ ...b, ...x })} />}
+          {!b.split && <Items list={b} form={form} last={last} lessonOn={lessonOn} classId={classId} part={part.key} onChange={(x) => set({ ...b, ...x })} />}
           {b.split && info.children.map((c) => (
             <div key={c.id} style={{ marginTop: '8px', borderLeft: '3px solid #0984e3', paddingLeft: '10px' }}>
               <div style={{ fontWeight: 'bold', fontSize: '14px', color: '#0984e3' }}>{c.name}</div>
-              <Items list={b.kids[c.id]} form={form} last={last} lessonOn={lessonOn} onChange={(x) => set({ ...b, kids: { ...b.kids, [c.id]: x } })} />
+              <Items list={b.kids[c.id]} form={form} last={last} lessonOn={lessonOn} classId={classId} part={part.key} onChange={(x) => set({ ...b, kids: { ...b.kids, [c.id]: x } })} />
             </div>
           ))}
           {info.children.length > 1 && (b.split || !lessonOn || b.items.length > 0) && (

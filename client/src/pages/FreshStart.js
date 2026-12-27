@@ -135,6 +135,13 @@ export default function FreshStart() {
         <p style={{ ...small, margin: '10px 0 0' }}>On a phone: log in as the test student, then open {window.location.origin}/file-test</p>
       </div>
 
+      {/* 📚 Step 7: the library */}
+      <div style={box}>
+        <h2 style={title}>📚 Library</h2>
+        <p style={{ margin: '0 0 10px' }}>The materials teachers pick from in class, and the extras they add themselves.</p>
+        <button onClick={() => navigate('/library')} style={btn('#0984e3')}>Open the library</button>
+      </div>
+
       {/* 👪 Children who share one account */}
       <div style={box}>
         <h2 style={title}>👪 Children who share one account</h2>

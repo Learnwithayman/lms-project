@@ -11,6 +11,7 @@ import { IssueCertificateCard, MyCertificates } from '../components/Certificates
 import { SentWork, MyLessons } from '../components/SentLessons'; // 📤 Item 19 C: lessons sent to students
 import { HomeworkForm, RecentHomework, homeworkParts, homeworkProblem, homeworkPayload } from '../components/HomeworkForm'; // 🏠 Item 47 step 4
 import HomeworkCheck from '../components/HomeworkCheck'; // ✅ Item 47 step 6
+import ClassMaterials from '../components/ClassMaterials'; // 📎 Item 47 step 7
 import { HomeworkBox } from './MyMaterials'; // 🏠 Item 47 step 4
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
@@ -1543,6 +1544,8 @@ function Dashboard() {
                     {user?.role?.toLowerCase() === 'teacher' && cls.sentWork?.length > 0 && <SentWork cls={cls} />}
                     {/* ✅ ITEM 47 step 6: the homework to go over in this class (test student only for now) */}
                     {user?.role?.toLowerCase() === 'teacher' && cls.homework && <HomeworkCheck cls={cls} />}
+                    {/* 📎 ITEM 47 step 7: materials from the library + the teacher's extras (test student only for now) */}
+                    {user?.role?.toLowerCase() === 'teacher' && cls.homework && <ClassMaterials cls={cls} today={todayParts[classIdentifier] || cls.studyParts?.guess || []} />}
                     
                     {/* ✨ LIVE COUNTDOWN TIMER (Only for the immediate next class) */}
                     {/* ⏸️ STUDENT AWAY BADGE (Step 3) */}
@@ -2053,9 +2056,11 @@ function Dashboard() {
 
             {/* ✅ ITEM 47 step 6: homework not checked yet, once more (never required) */}
             {homeworkArgs(selectedClass) && <HomeworkCheck cls={selectedClass} inEndClass />}
+            {/* 📎 ITEM 47 step 7: never required */}
+            {homeworkArgs(selectedClass) && <ClassMaterials cls={selectedClass} today={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} inEndClass />}
 
             {/* 🏠 ITEM 47 step 4: the homework form (test student only for now); everyone else keeps the box below */}
-            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} onChange={setHomework} /> : (
+            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework} /> : (
             <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontWeight: 'bold', color: '#2d3436' }}>Step 2: Assign Homework</span>

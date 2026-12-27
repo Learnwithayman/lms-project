@@ -20,6 +20,7 @@ const homeworkSchema = new mongoose.Schema({
   to: { type: point, default: undefined },
   book: { type: String, default: '' },
   page: { type: String, default: '' }, // page, lesson or topic
+  library: { type: mongoose.Schema.Types.ObjectId, ref: 'LibraryItem', default: null }, // 📚 step 7: the book is a material of the library
   text: { type: String, default: '' }, // "Something else", or the lesson's name
   note: { type: String, default: '' },
   handIn: { type: String, enum: ['class', 'file', 'writing', 'lesson'], required: true },
@@ -37,6 +38,7 @@ const homeworkSchema = new mongoose.Schema({
   checks: [{
     result: { type: String, enum: ['done', 'again', 'closed'], required: true },
     comment: { type: String, default: '' },
+    shown: { type: Boolean, default: false }, // 📚 step 7: done, but shown in class (nothing was sent)
     at: { type: Date, default: Date.now },
     teacher: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     teacherName: { type: String, default: '' },

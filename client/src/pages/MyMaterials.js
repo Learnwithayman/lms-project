@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import HandIn, { Checked } from '../components/HandIn'; // 📥 step 5
+import OpenMaterial, { kindText } from '../components/OpenMaterial'; // 📎 step 7
 
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the student's page MY MATERIALS (/my-materials): the homework to do, then one box per
 // subject. HomeworkBox is the small box at the top of the dashboard. Both show nothing to students the new system is not
@@ -16,7 +17,7 @@ const small = { fontSize: '13px', color: '#636e72' };
 const date = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const forWhen = (h) => (h.due ? `For ${new Date(`${h.due}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}` : 'For your next class');
 
-const Line = ({ h, label, navigate, onChange }) => (
+const Line = ({ h, label, material, navigate, onChange }) => (
   <div style={{ borderTop: '1px solid #f1f2f6', padding: '9px 0', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
     <div style={{ flex: '1 1 200px' }}>
       <div style={{ fontWeight: 'bold' }}>{h.lesson ? `Lesson: ${h.what}` : h.what}</div>
@@ -24,17 +25,38 @@ const Line = ({ h, label, navigate, onChange }) => (
       {h.note && <div style={{ fontSize: '14px', marginTop: '2px' }}>💬 {h.note}</div>}
       <Checked h={h} />
     </div>
+    {material && <OpenMaterial m={material} label={material.youtube ? '▶ Play the video' : '📖 Open it'} />}
     {h.lesson
       ? <span>{h.handedAt && <b style={{ color: '#1e8449', fontSize: '14px' }}>Handed in ✓ {date(h.handedAt)} </b>}<button onClick={() => navigate(`/my-lessons/${h.lesson}${h.child ? `?child=${h.child}` : ''}`)} style={btn('#1A4D2E')}>Open the lesson</button></span>
       : <HandIn h={h} onChange={onChange} />}
   </div>
 );
 
+// 📎 Step 7: the material of the library a homework points to
+const materialOf = (page, h) => h.library && (page.materials || []).find((m) => m.library === h.library && (!m.child || !h.child || m.child === h.child));
+// A subject's materials / extras: the newest 5, then "Show more"
+const Materials = ({ title, list, extra }) => {
+  const [all, setAll] = useState(false);
+  if (!list.length) return null;
+  return (
+    <div style={{ marginTop: '12px' }}>
+      <b>{title}</b>
+      {(all ? list : list.slice(0, 5)).map((m) => (
+        <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '7px 0', borderTop: '1px solid #f1f2f6' }}>
+          <span dir="auto" style={{ marginRight: 'auto' }}>{m.title} <span style={small}>· {kindText(m)} · {date(m.at)}{extra ? ' · From your teacher' : ''}</span></span>
+          <OpenMaterial m={m} />
+        </div>
+      ))}
+      {list.length > 5 && !all && <button onClick={() => setAll(true)} style={{ ...btn('#dfe6e9', '#2d3436'), padding: '6px 12px', fontSize: '13px' }}>Show more ({list.length - 5})</button>}
+    </div>
+  );
+};
+
 // To do on top, then "Handed in". ONE list, so a homework that moves keeps its open form (e.g. a photo is being replaced)
 const Lines = ({ todo, done, page, navigate, change }) => [
-  ...todo.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} onChange={change} />),
+  ...todo.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} material={materialOf(page, h)} navigate={navigate} onChange={change} />),
   done.length > 0 && <div key="handed-in" style={{ margin: '14px 0 6px', fontWeight: 'bold', color: '#1e8449' }}>Handed in and done</div>,
-  ...done.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} navigate={navigate} onChange={change} />)
+  ...done.map((h) => <Line key={h.id} h={h} label={partLabel(page, h)} material={materialOf(page, h)} navigate={navigate} onChange={change} />)
 ];
 
 const load = () => axios.get(`${API_URL}/api/homework/mine`, auth()).then((r) => r.data);
@@ -118,11 +140,14 @@ export default function MyMaterials() {
 
       {page.boxes.map((b) => {
         const mine = todo.filter((h) => h.part === b.key).length;
+        const materials = (page.materials || []).filter((m) => m.part === b.key && (!m.child || !page.children.length || m.child === child)); // 📎 step 7
         return (
           <div key={b.key || 'general'} style={box}>
             <h2 style={{ margin: 0, fontSize: '18px' }}>{ICONS[b.subject] || '📘'} {b.label}</h2>
             <div style={small}>{[b.teacherName, mine ? `${mine} homework to do` : ''].filter(Boolean).join(' · ')}</div>
             {b.at[child] && <p style={{ margin: '10px 0 0' }}><b>You are at:</b> {b.at[child]}</p>}
+            <Materials title="Materials" list={materials.filter((m) => m.source === 'library')} />
+            <Materials title="Extras" list={materials.filter((m) => m.source === 'extra')} extra />
             {b.lessons.length > 0 && (
               <div style={{ marginTop: '12px' }}>
                 <b>Last lessons</b>
@@ -140,7 +165,7 @@ export default function MyMaterials() {
                 {b.marks.map((m) => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', padding: '6px 0', borderTop: '1px solid #f1f2f6' }}><span>{m.what} <span style={small}>· {date(m.at)}</span></span><b>{m.mark}/10</b></div>)}
               </div>
             )}
-            {!b.at[child] && !b.lessons.length && !b.marks.length && <p style={{ ...small, margin: '8px 0 0' }}>Nothing here yet. It fills in after your classes.</p>}
+            {!b.at[child] && !materials.length && !b.lessons.length && !b.marks.length && <p style={{ ...small, margin: '8px 0 0' }}>Nothing here yet. It fills in after your classes.</p>}
           </div>
         );
       })}

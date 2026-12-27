@@ -32,13 +32,14 @@ const googleFailed = (res, err, message) => {
 
 // GET /api/files → my try files (the admin: the last 50 of everyone). Homework files are on their homework, not here
 const list = asyncHandler(async (req, res) => {
-  const mine = isAdmin(req.user) ? {} : { account: req.user._id, purpose: 'test' };
+  const mine = isAdmin(req.user) ? { purpose: { $in: ['test', 'homework'] } } : { account: req.user._id, purpose: 'test' }; // (the library has its own page)
   const files = await StoredFile.find({ ...mine, deletedAt: null }).sort({ createdAt: -1 }).limit(50).populate('account', 'name').lean();
   res.json({ isAdmin: isAdmin(req.user), files: files.map(forPage) });
 });
 
 // The file in the body → Google Drive + our list. more = { purpose, homework, child, part } (step 5: the homework hand-in)
-const saveUpload = async (req, res, more = { purpose: 'test' }) => {
+// folder = { _id, name } when it does not go in the folder of the account (📚 step 7: the library, the extras)
+const saveUpload = async (req, res, more = { purpose: 'test' }, folder = null) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) refuse(res, 400, 'Choose a photo or a PDF.');
   const type = Store.realType(req.body);
   if (!type) refuse(res, 400, 'Only photos (JPG, PNG, WebP) and PDF files.');
@@ -49,7 +50,7 @@ const saveUpload = async (req, res, more = { purpose: 'test' }) => {
   const name = `${at} ${type === 'application/pdf' ? 'file' : 'photo'}.${ENDINGS[type]}`;
   let driveId;
   try {
-    driveId = await Store.save({ id: _id, account: req.user, name, type, buffer: req.body, now });
+    driveId = await Store.save({ id: _id, account: folder || req.user, name, type, buffer: req.body, now });
   } catch (err) {
     googleFailed(res, err, 'Google Drive did not answer. Your file is NOT saved. Please try again.');
   }
@@ -102,7 +103,7 @@ const open = asyncHandler(async (req, res) => {
 
 // DELETE /api/files/:id (its own account, or the admin) → the Drive bin
 const remove = asyncHandler(async (req, res) => {
-  const mine = isAdmin(req.user) ? {} : { account: req.user._id, purpose: 'test' };
+  const mine = isAdmin(req.user) ? { purpose: { $in: ['test', 'homework'] } } : { account: req.user._id, purpose: 'test' };
   const file = mongoose.Types.ObjectId.isValid(req.params.id) ? await StoredFile.findOne({ _id: req.params.id, ...mine, deletedAt: null }) : null;
   if (!file) refuse(res, 404, 'File not found.');
   await binFile(res, file);
