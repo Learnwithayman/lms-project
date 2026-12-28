@@ -8,7 +8,7 @@ const { readSafe } = require('../utils/freshStart'); // 🌱 Item 47 step 2
 // 📣 STEP 9: SEND UPDATES (Admin)
 // ==========================================
 // Messages go through the existing WhatsApp queue: one every 20 seconds, in order.
-// Teachers: only those marked Active (broadcastActive). Students: all except paused / away.
+// Teachers: only those marked Active (broadcastActive). Students: all except paused / away, unless the admin ticks "Also paused" (28 Dec).
 
 const ADMIN_GROUP = process.env.ADMIN_WHATSAPP_NUMBER || 'https://chat.whatsapp.com/BYFE1IPRs2KGJNhGaxvpJd';
 const TEACHER_GREETING = 'السلام عليكم معلمينا ومعلماتنا الأفاضل';
@@ -72,7 +72,7 @@ const sendTeachers = asyncHandler(async (req, res) => {
   res.status(200).json({ message: `Queued for ${teachers.length} teacher(s), one every 20 seconds.`, count: teachers.length, names: teachers.map((t) => t.name) });
 });
 
-// @route POST /api/admin/broadcast/students { message, studentIds }
+// @route POST /api/admin/broadcast/students { message, studentIds, includePaused? }
 const sendStudents = asyncHandler(async (req, res) => {
   const body = cleanText(req.body && req.body.message);
   const ids = new Set(((req.body && req.body.studentIds) || []).map(String));
@@ -84,7 +84,8 @@ const sendStudents = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Choose at least one student.');
   }
-  const students = (await User.find({ role: 'student', _id: { $in: [...ids] } })).filter((s) => !isPaused(s)); // paused / away are never sent
+  const includePaused = !!(req.body && req.body.includePaused === true); // 28 Dec (Ayman): the launch message goes to paused students too
+  const students = (await User.find({ role: 'student', _id: { $in: [...ids] } })).filter((s) => includePaused || !isPaused(s)); // paused / away are never sent without the tick
   const withGroup = students.filter((s) => groupOf(s, 'studentGroupId'));
   if (!withGroup.length) {
     res.status(400);

@@ -873,7 +873,10 @@ ${zoom ? `
 🎥 *Join on Zoom:*
 ${zoom}${await zoomLines(zoom)}` : ''}${launched ? `
 
-📚 *Homework and materials:* in your LMS account, press *Open class*.` : student.classroomLink ? `
+📱 *Where to find everything:*
+• *This WhatsApp group:* class reminders, short updates and quick contact with us.
+• *Your LMS account:* your classroom (*LWA Classroom*). Lessons, homework, materials, questions to your teacher and progress reports are all there.
+🎬 *Watch how it works* (1.5 minutes): https://lms.learnwithayman.com/watch/students` : student.classroomLink ? `
 
 📚 *Google Classroom* (homework and materials):
 ${student.classroomLink}` : ''}
@@ -881,11 +884,13 @@ ${student.classroomLink}` : ''}
 📌 *Quick rules:*
 • Be ready *2 minutes early*. If you're late, the class still ends on time.
 • If nobody joins within *15 minutes*, the class is counted as missed.
-• Need to move a class? Press *Postpone* on your LMS dashboard at least *${A.NOTICE_HOURS} hours before*. The hour goes to your makeup credits. Later than that, the class counts.
+• Need to move a class? Press *Postpone* on your LMS dashboard at least *${A.NOTICE_HOURS} hours before*. The hour goes to your makeup credits. Later than that, the class counts.${launched ? `
+• Log in to your LMS account *before every class*: do your homework there. Announcements and your teacher's answers are only there, not on WhatsApp.` : ''}
 📖 Full student policy: https://learnwithayman.com/student-policy/
 
 💻 *Your LMS account* (schedule, progress and reports):
-${loginBlock(student)}
+${loginBlock(student)}${launched && !student.passwordKind ? `The first time you log in, the LMS asks you to choose your own password. From then on, use your new password.
+` : ''}
 🎓 New here? Watch the short *How-to videos* on your dashboard: logging in, postponing a class, booking a makeup and your reports.
 
 If you have any question, just reply here. We look forward to learning together, in shā’ Allāh! 💚

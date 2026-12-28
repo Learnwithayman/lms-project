@@ -136,6 +136,19 @@ describe('🎓 Enroll from Enrollments', { skip: H.SKIP }, () => {
     assert.equal(bad.status, 409); // already enrolled is checked first
   });
 
+  test('Item 47: after the launch the welcome says what the WhatsApp group is for and what the LMS is for, no Google Classroom', async () => {
+    await require('../utils/freshStart').setLaunched(true);
+    try {
+      const r = await enroll({ ...goodBody(), classroomLink: 'https://classroom.google.com/c/TEST123' });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      const { text } = sent.find((m) => m.to === FAMILY_LINK);
+      if (process.env.SHOW_WELCOME) console.log(text);
+      assert.ok(text.includes('This WhatsApp group') && text.includes('LWA Classroom') && text.includes('/watch/students'));
+      assert.ok(text.includes('before every class') && text.includes('choose your own password') && text.includes('15 minutes'));
+      assert.ok(!text.includes('Google Classroom') && !text.includes('classroom.google.com'));
+    } finally { await require('../utils/freshStart').setLaunched(false); }
+  });
+
   test('Item 18: a bad Classroom link is refused before anything is made', async () => {
     const r = await enroll({ ...goodBody(), classroomLink: 'classroom please' });
     assert.equal(r.status, 400);

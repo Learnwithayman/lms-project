@@ -79,6 +79,7 @@ function AdminDashboard() {
   const [bcSelected, setBcSelected] = useState({});
   const [bcTeacherFilter, setBcTeacherFilter] = useState('');
   const [bcBusy, setBcBusy] = useState(false);
+  const [bcPaused, setBcPaused] = useState(false); // 28 Dec: this message also to paused / away students (the tick goes off after sending)
 
   // 💳 Step 17: PayPal cycles (preview → apply, daily switch)
   const [ppStatus, setPpStatus] = useState(null);
@@ -273,10 +274,11 @@ function AdminDashboard() {
     if (!bcMessage.trim()) return alert('Please write the message first.');
     const ids = Object.keys(bcSelected).filter(id => bcSelected[id]);
     if (!ids.length) return alert('Choose at least one student.');
-    if (!window.confirm(`Send this update to ${ids.length} student(s)?\n\nLogin details are added automatically. One message every 20 seconds.`)) return;
+    if (!window.confirm(`Send this update to ${ids.length} student(s)?${bcPaused ? ' Paused and away students get it too.' : ''}\n\nLogin details are added automatically. One message every 20 seconds.`)) return;
     setBcBusy(true);
     try {
-      const res = await axios.post(`${API_URL}/api/admin/broadcast/students`, { message: bcMessage, studentIds: ids }, bcAuth());
+      const res = await axios.post(`${API_URL}/api/admin/broadcast/students`, { message: bcMessage, studentIds: ids, includePaused: bcPaused }, bcAuth());
+      setBcPaused(false);
       alert(`✅ ${res.data.message}`);
     } catch (error) {
       alert(`❌ ${error.response?.data?.message || 'Could not send.'}`);
@@ -1577,7 +1579,7 @@ function AdminDashboard() {
       {/* 📣 STEP 9: SEND UPDATES */}
       <div style={{ backgroundColor: '#fff', padding: '25px', borderRadius: '15px', boxShadow: '0 10px 25px rgba(0,0,0,0.04)', marginTop: '40px', marginBottom: '40px', borderTop: '5px solid #6c5ce7' }}>
         <h2 style={{ margin: 0, color: '#2d3436', fontSize: '20px' }}>📣 Send updates</h2>
-        <p style={{ margin: '5px 0 15px 0', color: '#636e72', fontSize: '13px' }}>Send a message to the teachers marked Active, or to chosen students (paused and away students are never sent). Messages go out one every 20 seconds, in order.</p>
+        <p style={{ margin: '5px 0 15px 0', color: '#636e72', fontSize: '13px' }}>Send a message to the teachers marked Active, or to chosen students (paused and away students only if you tick it). Messages go out one every 20 seconds, in order.</p>
 
         <textarea value={bcMessage} onChange={(e) => setBcMessage(e.target.value)} placeholder="Write the update here…" style={{ width: '100%', height: '120px', padding: '10px', boxSizing: 'border-box', borderRadius: '8px', border: '1px solid #dfe6e9', marginBottom: '15px' }} />
 
@@ -1615,6 +1617,9 @@ function AdminDashboard() {
               {visibleStudents().length === 0 && <p style={{ fontSize: '13px', color: '#b2bec3' }}>No students to show.</p>}
             </div>
             <p style={{ fontSize: '12px', color: '#636e72', margin: '6px 0' }}>{Object.values(bcSelected).filter(Boolean).length} selected · login details added automatically</p>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', margin: '6px 0 8px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={bcPaused} onChange={(e) => setBcPaused(e.target.checked)} style={{ width: 'auto', margin: 0, flexShrink: 0 }} /> Also send to paused and away students (this message only)
+            </label>
             <button onClick={sendToStudents} disabled={bcBusy} style={{ marginTop: '4px', padding: '10px 16px', backgroundColor: bcBusy ? '#b2bec3' : '#6c5ce7', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: bcBusy ? 'not-allowed' : 'pointer' }}>
               📣 Send to selected students
             </button>
