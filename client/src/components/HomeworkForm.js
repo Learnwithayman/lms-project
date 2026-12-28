@@ -5,6 +5,8 @@ import SURAHS from './surahs';
 // 🏠 ITEM 47 step 4 (25 Dec 2026): the quick HOMEWORK FORM at End Class, in place of "Open Classroom" + the tick. Only for
 // students the new system is on for (the class card then has cls.homework = { children, last }).
 // - HomeworkForm: one block per subject taught today; it starts from the last homework of that subject.
+//   short (28 Dec 2026, Ayman: End Class was too long with many subjects): one line per subject, already filled in from last time,
+//   and the choices only after "Change". lessonRow(part key) = the lesson of that subject, above its homework.
 // - homeworkProblem / homeworkPayload: what is still missing / what End Class sends.
 // - RecentHomework: the teacher's classes of the last 24 hours: correct a homework, or save it again. In LWA Classroom only the
 //   classes of that student or group (student / group = the id); on the dashboard only what is NOT saved (onlyUnsaved).
@@ -13,8 +15,8 @@ const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onren
 const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
 const errText = (e) => e.response?.data?.message || (e.isAxiosError ? 'No answer from the LMS. Check the internet and try again.' : e.message) || 'Something went wrong.';
 
-const LABELS = { memorize: 'Memorize', revise: 'Revise', read: 'Read', copy: 'Copy', write: 'Write', answer: 'Answer', practice: 'Practice', other: 'Something else' };
-const KINDS = { verses: ['memorize', 'revise', 'read', 'other'], arabic: ['read', 'copy', 'write', 'other'], topic: ['read', 'answer', 'practice', 'other'] };
+const LABELS = { memorize: 'Memorize', revise: 'Revise', read: 'Read', copy: 'Copy', write: 'Write', answer: 'Answer', practice: 'Practice', other: '✍️ Write it' };
+const KINDS = { verses: ['other', 'memorize', 'revise', 'read'], arabic: ['other', 'read', 'copy', 'write'], topic: ['other', 'read', 'answer', 'practice'] };
 const HOW = { class: '🗣️ Say it in class', file: '📷 Photo or file', writing: '✍️ Writing' };
 const USUAL = { copy: 'file', write: 'file', answer: 'writing' }; // the others: say it in class
 const MAX_ITEMS = 3;
@@ -34,12 +36,19 @@ const after = (p) => {
   return { surah: p.surah >= 78 ? p.surah - 1 : p.surah + 1, ayah: 1 };
 };
 const blank = { kind: '', from: null, to: null, book: '', page: '', library: '', text: '', note: '', handIn: '', due: '' };
+// How far this time: as many verses as last time (until the end of the surah), or the next page
+const until = (before, from) => {
+  const many = before.from?.surah === before.to.surah ? before.to.ayah - before.from.ayah : -1;
+  return { surah: from.surah, ayah: many < 0 ? '' : Math.min(from.ayah + many, ayahsOf(from.surah)) };
+};
+const nextPage = (page) => (/^\d{1,4}$/.test(String(page || '').trim()) ? String(Number(page) + 1) : '');
 const withKind = (item, kind, last) => {
   const before = last?.kinds?.[kind];
   const from = before?.to?.surah ? after(before.to) : item.from;
   return {
     ...item, kind, handIn: before?.handIn || USUAL[kind] || 'class', book: before?.book || item.book, library: before?.book ? before.library || '' : item.library,
-    from, to: before?.to?.surah ? { surah: from.surah, ayah: '' } : item.to
+    page: item.page || nextPage(before?.page),
+    from, to: before?.to?.surah ? until(before, from) : item.to
   };
 };
 const firstItem = (last) => (last?.kind ? withKind(blank, last.kind, last) : blank);
@@ -63,6 +72,14 @@ const itemProblem = (i, form) => {
     return i.from.surah === i.to.surah && i.to.ayah < i.from.ayah ? 'the last verse is before the first one' : '';
   }
   return i.page.trim() || i.library ? '' : `type the page or ${form === 'arabic' ? 'lesson' : 'topic'}`;
+};
+// The homework in a few words, for the short line
+const itemText = (i, form) => {
+  if (i.kind === 'other') return i.text.trim();
+  const book = i.book ? ` (${i.book})` : '';
+  if (form !== 'verses') return `${LABELS[i.kind]} ${/^\d/.test(i.page.trim()) ? 'page ' : ''}${i.page.trim()}${book}`.replace(/\s+/g, ' ');
+  const name = (s) => SURAHS[s - 1][0];
+  return `${LABELS[i.kind]} ${name(i.from.surah)} ${i.from.ayah}${i.from.surah === i.to.surah ? `-${i.to.ayah}` : ` to ${name(i.to.surah)} ${i.to.ayah}`}`;
 };
 export const homeworkProblem = (args) => {
   for (const l of listsOf(args)) {
@@ -129,9 +146,11 @@ const LibraryPick = ({ classId, part, onPick }) => {
   return <span style={{ fontSize: '13px' }}>{list ? (list === 'wait' ? 'Loading...' : 'Nothing in the library for this subject yet.') : <button type="button" onClick={open} style={link}>📚 From the library</button>}{problem && <span role="alert" style={{ color: '#c0392b' }}> {problem}</span>}</span>;
 };
 
+const dayText = (due) => (due ? `For ${new Date(`${due}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}` : 'Next class');
 const Item = ({ item, form, last, onChange, onRemove, classId, part }) => {
   const set = (patch) => onChange({ ...item, ...patch });
   const [more, setMore] = useState(!!item.note);
+  const [choices, setChoices] = useState(!!(item.note || item.due)); // how, for when, note: usually right already
   const today = new Date().toLocaleDateString('en-CA');
   return (
     <div style={{ borderTop: '1px solid #dfe6e9', padding: '10px 0' }}>
@@ -157,6 +176,8 @@ const Item = ({ item, form, last, onChange, onRemove, classId, part }) => {
               {classId && !item.library && <LibraryPick classId={classId} part={part} onPick={(m) => m && set({ library: m.id, book: m.title })} />}
             </div>
           )}
+          {!choices && <div style={{ ...row, marginTop: '8px', fontSize: '13px', color: '#636e72' }}>{HOW[item.handIn]} · {dayText(item.due)} <button type="button" onClick={() => setChoices(true)} style={link}>Change how or when, add a note</button></div>}
+          {choices && <>
           <div style={label}>How to hand it in</div>
           <div style={row}>{Object.keys(HOW).map((k) => <Chip key={k} on={item.handIn === k} onClick={() => set({ handIn: k })}>{HOW[k]}</Chip>)}</div>
           <div style={label}>For</div>
@@ -167,6 +188,7 @@ const Item = ({ item, form, last, onChange, onRemove, classId, part }) => {
           {more
             ? <input aria-label="Note" value={item.note} maxLength={500} onChange={(e) => set({ note: e.target.value })} placeholder="A note for the student (optional)" style={{ ...wide, marginTop: '10px' }} />
             : <button type="button" onClick={() => setMore(true)} style={{ ...link, marginTop: '6px' }}>+ Add a note</button>}
+          </>}
         </>
       )}
     </div>
@@ -192,18 +214,58 @@ const Items = ({ list, form, last, lessonOn, onChange, classId, part }) => {
   );
 };
 
-export const HomeworkForm = ({ info, parts, lessonParts, value, onChange, classId }) => (
-  <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9', color: '#2d3436' }}>
-    <span style={{ fontWeight: 'bold' }}>🏠 Homework</span>
+// The short line of one subject: what the homework is, or that it is not chosen yet
+const small2 = (bg, color = '#2d3436') => ({ background: bg, color, border: 'none', borderRadius: '6px', padding: '6px 11px', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer' });
+const ShortLine = ({ lists, form, fresh, onOpen, onWrite, onNone }) => {
+  const missing = lists.some((l) => !l.none && ((!l.items.length && !l.lessonOn) || l.items.some((i) => itemProblem(i, form))));
+  const none = lists.every((l) => l.none);
+  const text = (l) => (l.none ? 'No homework' : [l.lessonOn ? 'From the lesson ✓' : '', ...l.items.map((i) => `${itemText(i, form)} · ${HOW[i.handIn]} · ${dayText(i.due)}`)].filter(Boolean).join(' + '));
+  const free = lists.every((l) => l.lessonOn); // the lesson is the homework: "No homework" is not needed
+  return (
+    <div>
+      {missing
+        ? <div style={{ fontSize: '14px', color: '#c0561a', fontWeight: 'bold' }}>🏠 Homework: not chosen yet</div>
+        : lists.map((l) => <div key={l.child?.id || ''} dir="auto" style={{ fontSize: '14px', overflowWrap: 'anywhere' }}>🏠 {l.child ? <b>{l.child.name}: </b> : ''}{text(l)}</div>)}
+      {!missing && fresh && !none && !free && <div style={{ fontSize: '12px', color: '#636e72' }}>Filled in from last time. Is it right?</div>}
+      <div style={{ ...row, marginTop: '6px' }}>
+        {missing && <button type="button" onClick={onWrite} style={small2('#0984e3', 'white')}>✍️ Write it</button>}
+        <button type="button" onClick={onOpen} style={small2('#dfe6e9')}>{missing ? 'Choose' : free ? '+ Add more' : 'Change'}</button>
+        {!none && !free && <button type="button" onClick={onNone} style={small2('#dfe6e9')}>No homework</button>}
+      </div>
+    </div>
+  );
+};
+
+export const HomeworkForm = ({ info, parts, lessonParts, value, onChange, classId, short = false, lessonRow }) => {
+  const [open, setOpen] = useState({}); // (short) the subjects whose choices are shown
+  const args = { info, lessonParts, value };
+  const noneOf = (part) => { const b = blockOf(value, part, info, (lessonParts || []).includes(part.key)); return b.split ? { ...b, kids: Object.fromEntries(Object.entries(b.kids).map(([id, k]) => [id, { ...k, none: true }])) } : { ...b, none: true }; };
+  const left = short ? parts.filter((p) => homeworkProblem({ ...args, parts: [p] })) : [];
+  return (
+  <div style={{ marginTop: short ? '10px' : '20px', padding: short ? '10px 12px 12px' : '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9', color: '#2d3436' }}>
+    {!short && <span style={{ fontWeight: 'bold' }}>🏠 Homework</span>}
     {parts.map((part) => {
       const lessonOn = (lessonParts || []).includes(part.key);
       const b = blockOf(value, part, info, lessonOn);
       const last = info.last?.[part.key];
       const set = (next) => onChange({ ...value, [part.key]: next });
       const form = formOf(part);
+      const box = { background: '#fff', borderRadius: '8px', border: '1px solid #dfe6e9', padding: '10px 12px', marginTop: short ? '8px' : '10px' };
+      const title = <div style={{ fontWeight: 'bold', fontSize: short ? '15px' : '14px', marginBottom: '6px' }}>{part.label}</div>;
+      const lesson = lessonRow ? lessonRow(part.key) : null;
+      if (short && !open[part.key]) {
+        const show = () => setOpen({ ...open, [part.key]: true });
+        return (
+          <div key={part.key} style={box}>
+            {title}{lesson}
+            <ShortLine lists={listsOf({ ...args, parts: [part] })} form={form} fresh={!value[part.key]} onOpen={() => { if (b.none && !b.split) set({ ...b, none: false }); show(); }}
+              onWrite={() => { if (!b.split) set({ ...b, none: false, items: [...b.items.filter((i) => !itemProblem(i, form)), { ...blank, kind: 'other', handIn: 'class' }] }); show(); }} onNone={() => set(noneOf(part))} />
+          </div>
+        );
+      }
       return (
-        <div key={part.key} style={{ background: '#fff', borderRadius: '8px', border: '1px solid #dfe6e9', padding: '10px 12px', marginTop: '10px' }}>
-          <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '6px' }}>{part.label}</div>
+        <div key={part.key} style={box}>
+          {title}{lesson}
           {lessonOn && <div style={{ fontSize: '13px', color: '#1e8449', marginBottom: '4px' }}>✓ Homework: from the lesson. Nothing more is needed.</div>}
           {!b.split && <Items list={b} form={form} last={last} lessonOn={lessonOn} classId={classId} part={part.key} onChange={(x) => set({ ...b, ...x })} />}
           {b.split && info.children.map((c) => (
@@ -218,11 +280,14 @@ export const HomeworkForm = ({ info, parts, lessonParts, value, onChange, classI
               {b.split ? '↩ The same for all' : `👪 The same for ${info.children.map((c) => c.name).join(', ')}. Tap to make it different`}
             </button>
           )}
+          {short && <div style={{ textAlign: 'right' }}><button type="button" onClick={() => setOpen({ ...open, [part.key]: false })} style={small2('#0984e3', 'white')}>OK</button></div>}
         </div>
       );
     })}
+    {left.length > 1 && <button type="button" onClick={() => onChange({ ...value, ...Object.fromEntries(left.map((p) => [p.key, noneOf(p)])) })} style={{ ...small2('#dfe6e9'), marginTop: '10px' }}>No homework for the rest ({left.length})</button>}
   </div>
-);
+  );
+};
 
 // A saved class → the form's value
 const valueOf = (cls) => Object.fromEntries(homeworkParts(cls.parts, cls.parts.map((p) => p.key)).map((part) => {

@@ -37,6 +37,7 @@ export default function HomeworkCheck({ cls, inEndClass = false }) {
   const [open, setOpen] = useState(null); // { row, work } | { row, error }
   const [comment, setComment] = useState(null); // { id, text }
   const [shown, setShown] = useState({}); // group class: the homework that is opened
+  const [look, setLook] = useState(false); // End Class window: one line until the teacher opens it (28 Dec)
   const waited = useRef(null); // End Class window: what was waiting when it opened
   const classId = cls.id || '';
   const isOpen = now >= start - BEFORE && now <= end + AFTER;
@@ -132,6 +133,15 @@ export default function HomeworkCheck({ cls, inEndClass = false }) {
     </div>
   );
 
+  if (inEndClass && !look && !error) {
+    const n = list.filter(waits).length;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', border: '1px solid #b8d8c2', borderRadius: '10px', padding: '8px 14px', margin: '10px 0 0', background: '#fff', color: '#2d3436', fontSize: '14px' }}>
+        <span>🏠 {n ? `${n} homework not checked yet` : 'Homework checked ✓'}</span>
+        <button type="button" onClick={() => setLook(true)} style={btn('#dfe6e9', '#2d3436')}>{n ? 'Check now' : 'See it'}</button>
+      </div>
+    );
+  }
   const items = [...new Set(list.map((r) => r.item))].map((id) => list.filter((r) => r.item === id));
   const W = open?.work;
   return (

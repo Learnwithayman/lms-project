@@ -82,7 +82,7 @@ export default function ClassMaterials({ cls, today = [], inEndClass = false }) 
     ? axios.post(`${API_URL}/api/library/class/extra`, adding.file.blob, { ...auth({ 'Content-Type': adding.file.blob.type }), timeout: 150000, params: { class: classId, part, title: adding.title, children: children.join(',') } })
     : axios.post(`${API_URL}/api/library/class/extra-link`, { class: classId, part, title: adding.title, url: adding.url, children }, auth())), close);
 
-  const frame = { border: '1px solid #b8d4ee', borderRadius: '10px', padding: '10px 14px', margin: inEndClass ? '18px 0 0' : '0 0 14px', background: '#fff', color: '#2d3436', textAlign: 'left' };
+  const frame = { border: '1px solid #b8d4ee', borderRadius: '10px', padding: inEndClass ? '8px 14px' : '10px 14px', margin: inEndClass ? '10px 0 0' : '0 0 14px', background: '#fff', color: '#2d3436', textAlign: 'left' };
   const head = (
     <div style={{ ...row, justifyContent: 'space-between' }}>
       <b>📎 Materials</b>

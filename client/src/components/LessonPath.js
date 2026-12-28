@@ -80,14 +80,15 @@ export const lessonPayload = (cls, todayKeys, pick, value, presence) => todayLes
   })
   .filter(Boolean);
 
-// 🛑 The Lesson row(s) in End Class
-export const EndClassLessons = ({ cls, todayKeys, pick, value, onChange, presence }) => {
-  const list = todayLessonList(cls, todayKeys, pick);
+// 🛑 The Lesson row(s) in End Class. only = one part, short: the next lesson and what is sent show after "Change" (28 Dec, LWA Classroom)
+export const EndClassLessons = ({ cls, todayKeys, pick, value, onChange, presence, only }) => {
+  const [open, setOpen] = useState(false);
+  const list = todayLessonList(cls, todayKeys, pick).filter((e) => !only || e.part === only);
   if (!list.length) return null;
   const set = (part, patch) => onChange({ ...(value || {}), [part]: { ...((value || {})[part] || {}), ...patch } });
   const members = cls?.group?.members || [];
   return (
-    <div style={{ marginTop: '10px', padding: '15px', background: '#eef6f0', borderRadius: '10px', border: '1px solid #b8d8c2' }}>
+    <div style={only ? { marginBottom: '8px' } : { marginTop: '10px', padding: '15px', background: '#eef6f0', borderRadius: '10px', border: '1px solid #b8d8c2' }}>
       {list.map((e) => {
         const v = (value || {})[e.part] || {};
         const result = v.result || 'none';
@@ -95,13 +96,20 @@ export const EndClassLessons = ({ cls, todayKeys, pick, value, onChange, presenc
         const isPassed = (id) => (v.passed && id in v.passed ? v.passed[id] : (presence || {})[id] !== false);
         return (
           <div key={e.part} style={{ marginBottom: '8px' }}>
-            <div style={{ fontWeight: 'bold', fontSize: '14px' }}>📖 {e.partLabel}: {lessonName(e.taught)}</div>
+            <div style={{ fontWeight: 'bold', fontSize: '14px' }}>📖 {only ? '' : `${e.partLabel}: `}{lessonName(e.taught)}</div>
             <div style={{ display: 'flex', gap: '6px', margin: '8px 0', flexWrap: 'wrap' }}>
               {[['passed', '✅ Passed', '#00b894'], ['repeat', '🔁 Repeat', '#e17055'], ['none', 'Not taught today', '#636e72']].map(([k, label, color]) => (
                 <button key={k} type="button" onClick={() => set(e.part, { result: k, next: undefined })}
                   style={{ ...btn(result === k ? color : '#dfe6e9', result === k ? 'white' : '#2d3436'), padding: '7px 12px', fontSize: '13px' }}>{label}</button>
               ))}
             </div>
+            {only && result !== 'none' && !open && (
+              <div style={{ fontSize: '13px', color: '#636e72' }}>
+                {[`Next: ${lessonName(e.choices.find((c) => c.order === next) || { order: next })}`, v.send?.level && v.send.on !== false ? 'the lesson goes to the student' : '', result === 'passed' && members.filter((m) => !isPassed(m.studentId)).length ? `${members.filter((m) => !isPassed(m.studentId)).length} get a catch-up` : ''].filter(Boolean).join(' · ')}
+                {' '}<button type="button" onClick={() => setOpen(true)} style={{ background: 'none', border: 'none', color: '#0984e3', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold', padding: '2px 0' }}>Change</button>
+              </div>
+            )}
+            <div style={{ display: only && !open ? 'none' : 'block' }}>
             {result !== 'none' && (
               <>
                 <label style={{ fontSize: '13px', fontWeight: 'bold' }}>Next lesson: </label>
@@ -124,6 +132,7 @@ export const EndClassLessons = ({ cls, todayKeys, pick, value, onChange, presenc
             {/* 📤 Item 19 C: the first level / language come in after loading (a function update keeps any button pressed meanwhile) */}
             <SendRow cls={cls} lesson={e.taught} value={v.send} show={result !== 'none'} onChange={(sv) => set(e.part, { send: sv })}
               onDefault={(sv) => onChange((prev) => ((prev || {})[e.part]?.send ? prev : { ...(prev || {}), [e.part]: { ...((prev || {})[e.part] || {}), send: sv } }))} />
+            </div>
           </div>
         );
       })}

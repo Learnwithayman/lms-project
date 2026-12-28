@@ -23,6 +23,7 @@ import { ChangeClassTime, ChangeWeeklyTimes } from '../components/ChangeTimes'; 
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 // 🎓 7 Dec (Item 1): the students' how-to videos (English), in public/training
+const NEW_VIDEO = { file: 'en-0-lwa-classroom.mp4', title: '⭐ Your new LWA Classroom: start here', len: '1:29' }; // 🎬 Item 47: only when the new system is on
 const STUDENT_VIDEOS = [
   { file: 'en-1-your-dashboard.mp4', title: '1. Log in and your dashboard', len: '1:21' },
   { file: 'en-2-postpone-a-class.mp4', title: '2. Postpone a class', len: '0:45' },
@@ -2127,10 +2128,19 @@ function Dashboard() {
             )}
 
             {/* 📖 ITEM 19 B3: Passed / Repeat / Not taught today for today's lesson */}
-            {selectedClass?.lessons?.length > 0 && (
+            {selectedClass?.lessons?.length > 0 && !homeworkArgs(selectedClass) && (
               <EndClassLessons cls={selectedClass} todayKeys={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} pick={lessonPick[currentClassId]} value={lessonResults} onChange={setLessonResults} presence={groupPresence} />
             )}
 
+            {/* 🏠 28 Dec (Ayman: easier with many subjects): one short line for each subject taught = its lesson + its homework */}
+            {homeworkArgs(selectedClass) && (
+              <>
+                <div style={{ marginTop: '14px' }} />
+                <TodayParts cls={selectedClass} isTeacher value={todayParts[currentClassId]} onChange={(v) => setTodayParts(prev => ({ ...prev, [currentClassId]: v }))} />
+                <HomeworkForm short {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework}
+                  lessonRow={(part) => <EndClassLessons only={part} cls={selectedClass} todayKeys={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} pick={lessonPick[currentClassId]} value={lessonResults} onChange={setLessonResults} presence={groupPresence} />} />
+              </>
+            )}
             {/* ✅ ITEM 47 step 6: homework not checked yet, once more (never required) */}
             {homeworkArgs(selectedClass) && <HomeworkCheck cls={selectedClass} inEndClass />}
             {/* 📎 ITEM 47 step 7: never required */}
@@ -2138,7 +2148,7 @@ function Dashboard() {
 
             {/* 🏠 ITEM 47 step 4: the homework form (test student only for now); everyone else keeps the box below */}
             {/* 🎁 Item 53 (27 Dec): a free trial has no Google Classroom yet, so no homework box (and no tick) */}
-            {homeworkArgs(selectedClass) ? <HomeworkForm {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework} /> : !fresh.launched && !/^\s*🎁\s*Free trial/i.test(selectedClass?.title || '') && (
+            {!homeworkArgs(selectedClass) && !fresh.launched && !/^\s*🎁\s*Free trial/i.test(selectedClass?.title || '') && (
             <div style={{ marginTop: '20px', padding: '15px', background: '#f5f6fa', borderRadius: '10px', border: '1px solid #dfe6e9' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontWeight: 'bold', color: '#2d3436' }}>Step 2: Assign Homework</span>
@@ -2307,7 +2317,8 @@ function Dashboard() {
               </div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {(isStudentVideos ? STUDENT_VIDEOS : [
+              {(isStudentVideos ? [...(fresh.on ? [NEW_VIDEO] : []), ...STUDENT_VIDEOS] : [
+                ...(fresh.launched ? [{ file: 'ar-0-lwa-classroom.mp4', title: '⭐ الفصل الجديد: ابدأ من هنا', en: 'LWA Classroom', len: '2:32' }, { file: 'ar-0-lessons-and-materials.mp4', title: '⭐ الدروس والمواد: من الحصة إلى الطالب', en: 'Lessons and materials', len: '3:17' }] : []),
                 { file: 'ar-1-monthly-report.mp4', title: '١. التقرير الشهري', en: 'Monthly report', len: '2:36' },
                 { file: 'ar-2-the-class.mp4', title: '٢. الحصة: الدخول والتأخر والغياب وإنهاء الحصة', en: 'The class: join, late, absent, end', len: '2:15' },
                 { file: 'ar-3-monthly-plan.mp4', title: '٣. الخطة الشهرية', en: 'Monthly plan', len: '1:49' },

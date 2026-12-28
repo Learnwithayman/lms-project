@@ -53,7 +53,7 @@ export const SendRow = ({ cls, lesson, value, onChange, onDefault, show }) => {
   return (
     <div style={{ marginTop: '10px', padding: '8px 10px', background: '#fff', borderRadius: '8px', border: '1px solid #b8d8c2', fontSize: '13px' }}>
       <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
-        <input type="checkbox" checked={on} onChange={(ev) => onChange({ ...v, on: ev.target.checked })} />
+        <input type="checkbox" checked={on} onChange={(ev) => onChange({ ...v, on: ev.target.checked })} style={{ width: 'auto', margin: 0, flexShrink: 0 }} />
         📤 Send this lesson to the {cls?.groupId ? 'students' : 'student'} (lesson page + quiz + homework)
       </label>
       {on && (
