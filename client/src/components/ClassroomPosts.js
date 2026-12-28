@@ -6,7 +6,8 @@ import { prepareFile, sizeText } from '../utils/photo';
 // 📢❓ LWA CLASSROOM (28 Dec 2026, Ayman): official, not a chat.
 // - Announcements: the teacher posts, the student reads; nobody can reply.
 // - AskBox: "Ask about this homework": one question, one answer, then it is closed.
-// - TeacherQuestions: the questions that wait, on the class card and in the classroom: "Answered in class", or a short answer.
+// - Messages: "Write to your teacher": one waiting message for each subject; the teacher reads or answers it, then it is closed.
+// - TeacherQuestions: the questions and messages that wait, on the class card and in the classroom: "Answered in class", or a short answer.
 // - AllPosts: what the admin sees (page Library).
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 const auth = (more = {}) => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}`, ...more }, timeout: 45000 });
@@ -141,7 +142,55 @@ export function AskBox({ h, list, onList }) {
   );
 }
 
-// ❓ The questions that wait for the teacher. cls = the class card (10 minutes before the class → 30 minutes after it)
+// ✏️ Write to your teacher. list = the questions of the page (only its messages are shown here); options = whom the student can
+// write to; onList = none: only to read (the teacher sees what is closed, the admin everything)
+const doneText = (q) => (q.answer ? '' : q.read ? 'Read ✓' : 'Answered in class ✓');
+export function Messages({ list, options = [], child = '', onList, admin }) {
+  const [form, setForm] = useState(null); // { to, text }
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const mine = list.filter((q) => q.post && (onList || admin || !q.open) && (!child || !q.child || q.child === child));
+  if (!mine.length && !(onList && options.length)) return null;
+  const run = async (fn) => { setBusy(true); setError(''); try { await fn(); } catch (e) { setError(errText(e)); } setBusy(false); };
+  const send = () => run(async () => { const { data } = await axios.post(`${API_URL}/api/classroom/messages`, { ...form, child }, auth()); onList([data.question, ...list]); setForm(null); });
+  const back = (q) => run(async () => { await axios.delete(`${API_URL}/api/classroom/questions/${q.id}`, auth()); onList(list.filter((x) => x.id !== q.id)); });
+  const to = options.find((o) => o.to === form?.to);
+  return (
+    <div style={{ backgroundColor: 'white', border: '1px solid #cfc6f5', padding: '15px 20px', borderRadius: '10px', marginBottom: '20px', color: '#2d3436' }}>
+      <div style={{ ...row, justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0, fontSize: '19px' }}>✉️ {onList ? 'My messages' : 'Messages'}</h2>
+        {onList && !form && options.length > 0 && <button type="button" onClick={() => { setError(''); setForm({ to: options.length === 1 ? options[0].to : '', text: '' }); }} style={btn('#6c5ce7')}>✏️ Write to your teacher</button>}
+      </div>
+      {form && (
+        <div style={{ background: '#f4f0ff', borderRadius: '8px', padding: '12px', margin: '8px 0' }}>
+          <div style={{ ...small, marginBottom: '6px' }}>What is it about? Choose one:</div>
+          <div style={row}>{options.map((o) => <button key={o.to} type="button" aria-pressed={form.to === o.to} onClick={() => setForm((f) => ({ ...f, to: o.to }))} style={{ ...btn(form.to === o.to ? '#6c5ce7' : 'white', form.to === o.to ? 'white' : '#2d3436'), border: '1px solid #cfc6f5' }}>{o.label}</button>)}</div>
+          {to && <div style={{ ...small, margin: '10px 0 4px' }}>To <b>{to.teacherName}</b></div>}
+          <textarea dir="auto" aria-label="Your message" rows={3} maxLength={500} value={form.text} onChange={(e) => { const text = e.target.value; setForm((f) => ({ ...f, text })); }} placeholder="Write your message" style={{ ...input, resize: 'vertical', marginTop: '6px' }} />
+          <div style={{ ...small, marginTop: '4px' }}>A question about one homework? Use "Ask about this homework" under it.</div>
+          <div style={{ ...row, marginTop: '8px' }}>
+            <button type="button" disabled={busy || !to || !form.text.trim()} onClick={send} style={{ ...btn('#6c5ce7'), opacity: busy || !to || !form.text.trim() ? 0.6 : 1 }}>{busy ? 'Please wait…' : 'Send'}</button>
+            <button type="button" disabled={busy} onClick={() => { setForm(null); setError(''); }} style={plain}>Cancel</button>
+          </div>
+        </div>
+      )}
+      <Wrong>{error}</Wrong>
+      {(all ? mine : mine.slice(0, 3)).map((q) => (
+        <div key={q.id} style={{ borderTop: '1px solid #f1f2f6', padding: '8px 0', marginTop: '6px' }}>
+          <div style={small}>{q.what.replace('Message about ', '')} · {date(q.at)}</div>
+          <div dir="auto" style={words}>{q.text}</div>
+          {q.open
+            ? <div style={small}>{onList ? 'Your teacher will see it by your next class.' : 'Waiting for the teacher.'}{onList && <button type="button" disabled={busy} onClick={() => back(q)} style={plain}>Take it back</button>}</div>
+            : <div dir="auto" style={{ ...words, color: '#1e8449', marginTop: '4px' }}><b>{q.answeredName}:</b> {q.answer || doneText(q)}</div>}
+        </div>
+      ))}
+      {mine.length > 3 && !all && <button type="button" onClick={() => setAll(true)} style={{ ...btn('#dfe6e9', '#2d3436'), marginTop: '8px' }}>Show older ({mine.length - 3})</button>}
+    </div>
+  );
+}
+
+// ❓✉️ The questions and messages that wait for the teacher. cls = the class card (10 minutes before the class → 30 minutes after it)
 export function TeacherQuestions({ room, cls, onAnswer }) {
   const [now, setNow] = useState(Date.now());
   const [list, setList] = useState([]);
@@ -167,15 +216,16 @@ export function TeacherQuestions({ room, cls, onAnswer }) {
   };
   return (
     <div style={{ border: '2px solid #6c5ce7', borderRadius: '10px', padding: '10px 14px', margin: cls ? '0 0 14px' : '0 0 20px', background: '#fff', color: '#2d3436', textAlign: 'left' }}>
-      <b>❓ Questions about the homework</b>
+      <b>✉️ Questions and messages</b>
       <Wrong>{error}</Wrong>
       {list.map((q) => (
         <div key={q.id} style={{ borderTop: '1px solid #e3e8e4', padding: '8px 0', marginTop: '6px' }}>
           <div style={small}>{[q.who, q.what, date(q.at)].filter(Boolean).join(' · ')}</div>
           <div dir="auto" style={{ ...words, fontSize: '16px', margin: '4px 0' }}>{q.text}</div>
-          {!q.open && <div style={{ ...row, color: '#1e8449', fontSize: '14px' }}><b dir="auto" style={words}>{q.answer ? `Your answer: ${q.answer}` : 'Answered in class ✓'}</b><button type="button" disabled={busy} onClick={() => answer(q, { undo: true })} style={plain}>Undo</button></div>}
+          {!q.open && <div style={{ ...row, color: '#1e8449', fontSize: '14px' }}><b dir="auto" style={words}>{q.answer ? `Your answer: ${q.answer}` : doneText(q)}</b><button type="button" disabled={busy} onClick={() => answer(q, { undo: true })} style={plain}>Undo</button></div>}
           {q.open && writing?.id !== q.id && (
             <div style={row}>
+              {q.post && <button type="button" disabled={busy} onClick={() => answer(q, { read: true })} style={btn('#0984e3')}>✓ Read</button>}
               <button type="button" disabled={busy} onClick={() => answer(q, { inClass: true })} style={btn('#00b894')}>✓ Answered in class</button>
               <button type="button" disabled={busy} onClick={() => setWriting({ id: q.id, text: '' })} style={btn('#dfe6e9', '#2d3436')}>Write an answer</button>
             </div>
@@ -217,12 +267,12 @@ export function AllPosts({ style }) {
           <div style={row}>{a.attached && <OpenMaterial m={{ title: 'Announcement', ...a.attached }} />}{asking === a.id ? <><button type="button" onClick={() => remove(a)} style={btn('#d63031')}>Yes, remove</button><button type="button" onClick={() => setAsking('')} style={plain}>No</button></> : <button type="button" onClick={() => setAsking(a.id)} style={plain}>Remove</button>}</div>
         </div>
       ))}
-      {data?.questions.length > 0 && <div style={{ marginTop: '12px' }}><b>❓ Questions about homework</b></div>}
+      {data?.questions.length > 0 && <div style={{ marginTop: '12px' }}><b>✉️ Questions and messages from students</b></div>}
       {data?.questions.map((q) => (
         <div key={q.id} style={line}>
           <div style={small}>{q.from} → {q.teacherName} · {q.what} · {date(q.at)}</div>
           <div dir="auto" style={words}>{q.text}</div>
-          <div dir="auto" style={{ ...words, fontSize: '14px', color: q.open ? '#b9770e' : '#1e8449' }}>{q.open ? 'Waiting for the teacher' : q.answer ? `${q.answeredName}: ${q.answer}` : `Answered in class (${q.answeredName})`}</div>
+          <div dir="auto" style={{ ...words, fontSize: '14px', color: q.open ? '#b9770e' : '#1e8449' }}>{q.open ? 'Waiting for the teacher' : q.answer ? `${q.answeredName}: ${q.answer}` : `${doneText(q)} (${q.answeredName})`}</div>
         </div>
       ))}
     </div>

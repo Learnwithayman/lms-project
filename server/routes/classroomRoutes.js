@@ -16,6 +16,7 @@ router.get('/questions', teacher, C.cardQuestions);
 router.put('/questions/:id', teacher, C.answer);
 
 router.post('/homework/:id/question', protect, freshOnly, C.ask);
+router.post('/messages', protect, freshOnly, C.write); // ✏️ "Write to your teacher"
 router.delete('/questions/:id', protect, freshOnly, C.takeBack);
 
 router.get('/all', protect, allowRoles('admin'), C.all);

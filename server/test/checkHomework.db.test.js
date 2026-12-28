@@ -367,7 +367,13 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     const card = async (who, c = 'zed') => (await call(who, 'GET', `/api/classroom/questions?class=${c}`));
     assert.deepEqual((await card(sara)).data.questions.map((x) => [x.text, x.what]), [['Which page?', 'Read page 14']]);
     assert.equal((await card(omar)).status, 403);
-    assert.equal((await call(sara, 'GET', '/api/homework/classrooms')).data.students[0].questions, 1);
+    const list = (await call(sara, 'GET', '/api/homework/classrooms')).data;
+    assert.deepEqual([list.students[0].questions, list.waiting.map((x) => [x.kind, x.room, x.name, x.what, x.text])], [1, [['student', String(zed._id), 'Zed Tester', 'Read page 14', 'Which page?']]]);
+    // another teacher of the student, for another subject: not theirs, so no number
+    zed.assignedTeachers = [sara._id, omar._id]; zed.studyParts[0].teacher = sara._id; await zed.save();
+    const other = (await call(omar, 'GET', '/api/homework/classrooms')).data;
+    assert.deepEqual([other.students.length, other.students[0].questions, other.waiting], [1, 0, []]);
+    zed.assignedTeachers = [sara._id]; await zed.save();
     assert.equal((await call(omar, 'PUT', url, { class: 'zed', inClass: true })).status, 403);
     // answered in class, undone, then in writing on any day
     assert.equal((await call(sara, 'PUT', url, { class: 'zed', answer: ' ' })).status, 400);
@@ -378,6 +384,7 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     assert.deepEqual([m.questions[0].open, m.questions[0].answer, m.questions[0].answeredName], [false, 'Page 14, the top half', 'Teacher Sara']);
     assert.equal((await call(zed, 'DELETE', url)).status, 400); // answered: it stays
     assert.equal((await card(sara)).data.questions.length, 0);
+    assert.deepEqual((await call(sara, 'GET', '/api/homework/classrooms')).data.waiting, []); // answered: it leaves the list
     // a new one after the answer, taken back
     const two = await ask(zed, 'And the colors?');
     assert.equal(two.status, 201);
@@ -392,6 +399,40 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     assert.equal((await ask(zed, 'late')).status, 400);
   });
 
+  test('✏️ write to your teacher: one waiting message for each subject, read or answered, private', async () => {
+    sent.length = 0;
+    const url = '/api/classroom/messages';
+    const write2 = (who, body) => call(who, 'POST', url, body);
+    assert.equal((await mine(zed)).writeTo.length, 0); // no teacher yet
+    assert.equal((await write2(zed, { to: 'part:islamic_fiqh', text: 'x' })).status, 400);
+    zed.assignedTeachers = [sara._id]; zed.studyParts[1].teacher = omar._id; await zed.save();
+    assert.deepEqual((await mine(zed)).writeTo, [{ to: 'part:islamic_fiqh', label: 'Fiqh', teacherName: 'Teacher Sara' }, { to: 'part:quran_meanings', label: (await mine(zed)).writeTo[1].label, teacherName: 'Teacher Omar' }]);
+    const m = await write2(zed, { to: 'part:quran_meanings', text: ' I lost my book ' });
+    assert.deepEqual([m.status, m.data.question.text, m.data.question.post, m.data.question.open], [201, 'I lost my book', true, true]);
+    assert.deepEqual([(await write2(zed, { to: 'part:quran_meanings', text: 'again' })).status, (await write2(zed, { to: 'part:islamic_fiqh', text: 'other subject' })).status, (await write2(zed, { to: 'part:x', text: 'a' })).status, (await write2(real, { to: 'part:islamic_fiqh', text: 'a' })).status], [400, 201, 400, 404]);
+    // each teacher sees only their own subject
+    const waits = async (who) => (await call(who, 'GET', '/api/homework/classrooms')).data.waiting.map((x) => x.text);
+    assert.deepEqual([await waits(sara), await waits(omar)], [['other subject'], ['I lost my book']]);
+    const one = `/api/classroom/questions/${m.data.question.id}`;
+    const student = String(zed._id);
+    assert.equal((await call(sara, 'PUT', one, { student, read: true })).status, 404);
+    assert.deepEqual([(await call(omar, 'PUT', one, { student, read: true })).data.question.read, (await call(omar, 'PUT', one, { student, undo: true })).data.question.open], [true, true]);
+    await call(omar, 'PUT', one, { student, read: true });
+    assert.deepEqual([(await mine(zed)).questions.find((q) => q.text === 'I lost my book').answeredName, await waits(omar), sent.length], ['Teacher Omar', [], 0]);
+    // closed: a new one may be written; then the old one cannot be opened again
+    assert.equal((await write2(zed, { to: 'part:quran_meanings', text: 'Thank you' })).status, 201);
+    assert.equal((await call(omar, 'PUT', one, { student, undo: true })).status, 400);
+    // a question about a homework cannot be only "Read"
+    await give(zed, [page()]);
+    const q = await call(zed, 'POST', `/api/classroom/homework/${await id({})}/question`, { text: 'Which?' });
+    assert.equal((await call(sara, 'PUT', `/api/classroom/questions/${q.data.question.id}`, { student, read: true })).status, 400);
+    // two children: each writes for themselves
+    twins.assignedTeachers = [sara._id]; await twins.save();
+    const kid = (child) => write2(twins, { to: 'part:islamic_fiqh', child, text: 'Hi' });
+    assert.deepEqual([(await kid('')).status, (await kid(ali)).status, (await kid(mona)).status, (await kid(ali)).status], [400, 201, 201, 400]);
+    assert.deepEqual((await call(sara, 'GET', '/api/homework/classrooms')).data.waiting.filter((x) => x.text === 'Hi').map((x) => x.name), ['Ali', 'Mona']);
+  });
+
   test('📢❓ a group class after the launch: the announcement is for everybody, a question only for its student', async () => {
     sent.length = 0;
     await require('../models/Setting').updateOne({ key: F.KEY }, { 'value.launched': true });
@@ -403,10 +444,15 @@ describe('✅ Go over the homework in class', { skip: H.SKIP }, () => {
     await give(null, [page()], { group: group._id, attendance: [{ student: zed._id, name: 'Zed Tester', present: true }, { student: real._id, name: 'Real Student', present: true }] });
     const hw = await id({ student: zed._id });
     assert.equal((await call(zed, 'POST', `/api/classroom/homework/${hw}/question`, { text: 'Mine only' })).status, 201);
-    assert.deepEqual([(await mine(zed)).questions.length, (await mine(real)).questions.length], [1, 0]);
+    // ✏️ to the teacher of the group: private too
+    const m = await call(zed, 'POST', '/api/classroom/messages', { to: `group:${group._id}`, text: 'Late today' });
+    assert.deepEqual([m.status, m.data.question.what, (await mine(real)).questions.length], [201, 'Message about Group A', 0]);
+    assert.equal((await call(sara, 'PUT', `/api/classroom/questions/${m.data.question.id}`, { group: String(group._id), answer: 'No problem' })).status, 200);
+    assert.deepEqual([(await mine(zed)).questions.length, (await mine(real)).questions.length], [2, 0]);
     const waits = (await call(sara, 'GET', `/api/classroom/questions?group=${group._id}`)).data.questions;
     assert.deepEqual(waits.map((x) => [x.who, x.text]), [['Zed Tester', 'Mine only']]);
-    assert.equal((await call(sara, 'GET', '/api/homework/classrooms')).data.groups[0].questions, 1);
+    const list = (await call(sara, 'GET', '/api/homework/classrooms')).data;
+    assert.deepEqual([list.groups[0].questions, list.waiting.map((x) => [x.kind, x.room, x.name])], [1, [['group', String(group._id), 'Zed Tester, Group A']]]);
   });
 
   test('🛡️ the admin opens every classroom, only to look; before the launch only the test student', async () => {

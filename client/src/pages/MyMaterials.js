@@ -5,7 +5,7 @@ import HandIn, { Checked } from '../components/HandIn'; // 📥 step 5
 import OpenMaterial, { kindText } from '../components/OpenMaterial'; // 📎 step 7
 import { MyLetters } from '../components/LetterTracker'; // 🔤 step 8
 import { RecentHomework } from '../components/HomeworkForm'; // ✏️ the teacher's correction
-import { Announcements, AskBox, TeacherQuestions } from '../components/ClassroomPosts'; // 📢❓ 28 Dec
+import { Announcements, AskBox, Messages, TeacherQuestions } from '../components/ClassroomPosts'; // 📢❓ 28 Dec
 import ChoosePassword from '../components/ChoosePassword'; // 🔐 step 12a
 
 // 🏫 27 Dec 2026 (Ayman): the page is called LWA CLASSROOM, the button that opens it "Open class" (/classroom; /my-materials
@@ -231,6 +231,7 @@ export default function MyMaterials() {
           {page.children.map((c) => <button key={c.id} aria-pressed={child === c.id} onClick={() => setChild(c.id)} style={{ ...btn(child === c.id ? '#0984e3' : '#dfe6e9', child === c.id ? 'white' : '#2d3436'), fontSize: '16px', padding: '10px 18px' }}>{c.name}</button>)}
         </div>
       )}
+      <Messages list={page.questions || []} options={page.writeTo} child={child} onList={teacher ? null : setQuestions} admin={admin} />
 
       <div style={{ ...box, border: '2px solid #0984e3' }}>
         <h2 style={{ margin: '0 0 6px', fontSize: '19px' }}>{teacher ? '🏠 Homework' : '🏠 Homework to do'}</h2>

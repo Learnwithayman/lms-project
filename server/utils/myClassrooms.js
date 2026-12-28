@@ -14,19 +14,31 @@ const justTaught = async (teacher) => {
 };
 const studentsQuery = (teacher, recent) => ({ role: 'student', $or: [{ assignedTeachers: teacher._id }, { 'studyParts.teacher': teacher._id }, { _id: { $in: recent.filter((s) => !s.group && s.student).map((s) => s.student) } }] });
 
-// The list: { students: [{ id, name }], groups: [{ id, name }] }
+// The list: { students: [{ id, name, questions }], groups: [the same], waiting: [the questions, the oldest first] }
 const listOf = async (teacher) => {
   const s = await F.readSafe();
-  if (!s.launched && !s.testStudents.length) return { students: [], groups: [] };
+  if (!s.launched && !s.testStudents.length) return { students: [], groups: [], waiting: [] };
   const students = (await User.find(studentsQuery(teacher, await justTaught(teacher)), FIELDS).sort({ name: 1 }).lean())
     .filter((u) => s.testStudents.includes(String(u._id)) || (s.launched && u.subscription?.status === 'active'));
-  const groups = s.launched ? await Group.find({ teacher: teacher._id, active: { $ne: false } }, 'name').sort({ name: 1 }).lean() : [];
-  // ❓ how many questions wait for this teacher
-  const asked = await require('../models/HomeworkQuestion').find({ teacher: teacher._id, open: true }, 'student group').lean();
-  const row = (x, mine) => ({ id: String(x._id), name: x.name, questions: asked.filter(mine).length });
+  const groups = s.launched ? await Group.find({ teacher: teacher._id, active: { $ne: false } }, 'name members').sort({ name: 1 }).lean() : [];
+  // ❓✉️ the questions that wait for this teacher: the same ones they can answer inside each classroom
+  const { mayAnswer } = require('./classroomPosts');
+  const { groupMembers } = require('./sentLessons');
+  const asked = await require('../models/HomeworkQuestion').find({ open: true, $or: [{ group: null, student: { $in: students.map((u) => u._id) } }, { group: { $in: groups.map((g) => g._id) } }] }).sort({ at: 1 }).lean();
+  const waiting = [];
+  const row = (x, kind, users) => {
+    const mine = asked.filter((q) => String(q.group || '') === (kind === 'group' ? String(x._id) : '') && mayAnswer(q, { group: kind === 'group' ? String(x._id) : null, users }, teacher));
+    mine.forEach((q) => {
+      const u = users.find((y) => String(y._id) === String(q.student));
+      const child = q.child && (u.children || []).find((c) => String(c._id) === String(q.child));
+      waiting.push({ id: String(q._id), kind, room: String(x._id), name: [child ? child.name : u.name, kind === 'group' ? x.name : ''].filter(Boolean).join(', '), what: q.what, text: q.text, at: q.at });
+    });
+    return { id: String(x._id), name: x.name, questions: mine.length };
+  };
   return {
-    students: students.map((u) => row(u, (q) => !q.group && String(q.student) === String(u._id))),
-    groups: groups.map((g) => row(g, (q) => String(q.group || '') === String(g._id)))
+    students: students.map((u) => row(u, 'student', [u])),
+    groups: groups.map((g) => row(g, 'group', groupMembers(g).map((m) => ({ _id: m.id, name: m.name })))),
+    waiting: waiting.sort((a, b) => a.at - b.at)
   };
 };
 
