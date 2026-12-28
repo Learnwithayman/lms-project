@@ -1,5 +1,5 @@
 // 🚀 LAUNCH sends the launch message by itself (28 Dec 2026): every teacher, every student (paused too), once; UNDO stops the
-// rest. The messages only wait here (the first would go after one minute): nothing is sent. (Needs the in-memory test database.)
+// rest. The messages only wait here (the first would go at 4 PM in Cairo, or after one minute): nothing is sent. (Needs the in-memory test database.)
 
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -46,8 +46,9 @@ describe('🚀 LAUNCH sends the messages', { skip: H.SKIP }, () => {
     assert.equal(await Q.countDocuments({}), 0);
   });
 
-  test('LAUNCH: teachers first, then all students, one minute first and 30 seconds apart; the test student not', async () => {
-    const t0 = Date.now();
+  test('LAUNCH: teachers first, then all students, from 4 PM in Cairo and 30 seconds apart; the test student not', async () => {
+    const { firstWait } = require('../utils/launchMessages');
+    const due = Date.now() + firstWait();
     const r = await launch(true);
     assert.equal(r.data.launched, true);
     assert.deepEqual([r.data.messages.teachers, r.data.messages.students], [2, 4]);
@@ -57,9 +58,18 @@ describe('🚀 LAUNCH sends the messages', { skip: H.SKIP }, () => {
     const fam = all.slice(2);
     ['nour', 'lina', 'hamza', 'karam'].forEach((n) => assert.equal(fam.filter((m) => m.messageBody.includes(`${n}@test.local`) && m.messageBody.includes('/watch/students')).length, 1));
     assert.ok(!all.some((m) => m.messageBody.includes('made@test.local') || m.messageBody.includes('&') || m.urgent));
-    assert.ok(all[0].releaseAt - t0 >= 59000);
+    assert.ok(Math.abs(all[0].releaseAt - due) < 10000);
     all.slice(1).forEach((m, i) => assert.ok(m.releaseAt - all[i].releaseAt >= 29900));
     assert.equal((await call('GET', '/api/fresh-start')).data.messages.waiting, 6);
+  });
+
+  test('the first message: 4 PM in Cairo, and one minute later than that', () => {
+    const { firstWait } = require('../utils/launchMessages');
+    const min = (iso) => firstWait(new Date(iso)) / 60000;
+    assert.equal(min('2026-12-28T09:00:00Z'), 300); // 11 AM in Cairo
+    assert.equal(min('2026-12-27T22:05:00Z'), 955); // five past midnight
+    assert.equal(min('2026-12-28T13:59:30Z'), 1); // half a minute before 4 PM
+    assert.equal(min('2026-12-28T14:00:00Z'), 1); assert.equal(min('2026-12-28T20:00:00Z'), 1);
   });
 
   test('a second press sends nothing twice', async () => {

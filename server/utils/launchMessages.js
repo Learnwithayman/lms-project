@@ -1,7 +1,8 @@
 // 🚀 The launch message (28 Dec 2026, Ayman: "type LAUNCH once, and it goes to all the teachers and all the students"). The one
 // word on "Fresh start" opens the new system AND sends these two messages: first every teacher, then every student, also
 // paused, away and expired ones ("they might remember and come back"), each with their own login details. Only the made-up
-// test student is left out. One message every 30 seconds, the first after one minute. "Undo the launch" stops the ones that
+// test student is left out. One message every 30 seconds; the first at 4 PM in Cairo (9 AM in New York, so no family gets it at
+// night), or after one minute when it is later than that already. "Undo the launch" stops the ones that
 // did not go out yet, and a second launch sends only to those who did not get it.
 const User = require('../models/User');
 const QueuedMessage = require('../models/QueuedMessage');
@@ -10,7 +11,13 @@ const { loginBlock } = require('./studentLogin');
 const { readSafe } = require('./freshStart');
 
 const ACTION = 'launch';
-const FIRST_MS = 60 * 1000;
+const START_HOUR = 16; // 4 PM in Cairo
+// How long the first message waits: until 4 PM in Cairo today, never less than one minute (time for an "Undo")
+const firstWait = (now = new Date()) => {
+  const [h, m, s] = now.toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour12: false }).split(':').map(Number);
+  return Math.max(60 * 1000, ((START_HOUR * 60 - h * 60 - m) * 60 - s) * 1000);
+};
+const cairoTime = (ms) => new Date(ms).toLocaleTimeString('en-US', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
 const GAP_MS = W.SEND_GAP_MS;
 const SIGN = '*Learn With Ayman Admin Team* 💚';
 const TEACHERS = `*بدأ العمل بالنظام الجديد: LWA Classroom*
@@ -61,7 +68,7 @@ const recipients = async () => {
 // For the page: how many get it, and how many still wait
 const summary = async () => {
   const r = await recipients();
-  return { teachers: r.teachers.length, students: r.students.length, noGroup: r.noGroup, minutes: Math.ceil((FIRST_MS + (r.teachers.length + r.students.length) * GAP_MS) / 60000), waiting: await QueuedMessage.countDocuments({ actionId: ACTION, status: 'held' }), teacherText: TEACHERS, familyText: FAMILIES };
+  return { teachers: r.teachers.length, students: r.students.length, noGroup: r.noGroup, minutes: Math.ceil((r.teachers.length + r.students.length) * GAP_MS / 60000), starts: cairoTime(Date.now() + firstWait()), waiting: await QueuedMessage.countDocuments({ actionId: ACTION, status: 'held' }), teacherText: TEACHERS, familyText: FAMILIES };
 };
 
 const send = async () => {
@@ -70,10 +77,11 @@ const send = async () => {
   const missing = (x) => !had.some((h) => h.recipient === x.to && h.messageBody.startsWith(x.start));
   const teachers = r.teachers.filter(missing);
   const students = r.students.filter(missing);
+  const first = Date.now() + firstWait();
   let n = 0;
-  for (const x of [...teachers, ...students]) await W.sendMessageHeld(x.to, x.text, ACTION, FIRST_MS + n++ * GAP_MS);
-  return { teachers: teachers.length, students: students.length, noGroup: r.noGroup };
+  for (const x of [...teachers, ...students]) await W.sendMessageHeld(x.to, x.text, ACTION, first - Date.now() + n++ * GAP_MS);
+  return { teachers: teachers.length, students: students.length, noGroup: r.noGroup, starts: cairoTime(first) };
 };
 const stop = () => W.cancelHeld(ACTION);
 
-module.exports = { send, stop, summary, ACTION };
+module.exports = { send, stop, summary, firstWait, ACTION };
