@@ -140,9 +140,27 @@ export const EndClassLessons = ({ cls, todayKeys, pick, value, onChange, presenc
   );
 };
 
+// 📋 A part ticked but not saved yet: its line, made from the lesson library (the same shape as the server's line)
+export const newPathItem = (library, part, path, picked) => {
+  const first = library.lessons.find((l) => l.part === part && l.course?.key);
+  if (!first) return null; // no course for this part
+  const lessons = {};
+  library.lessons.forEach((l) => { if (l.course?.key === first.course.key) lessons[l.order] = { lessonId: l.lessonId, title: l.title?.en || l.lessonId, ready: l.status === 'checked' }; });
+  const at = (order) => ({ order, ...(lessons[order] || { lessonId: null, title: '', ready: false }) });
+  const current = picked || (path || []).find((p) => p.part === part && p.course === first.course.key)?.lesson || 1;
+  const last = Math.max(current, ...Object.keys(lessons).map(Number)) + 1;
+  return {
+    part, partLabel: library.parts.find((p) => p.key === part)?.label || part, course: first.course, isNew: true,
+    current: at(current), choices: Array.from({ length: last }, (_, i) => at(i + 1))
+  };
+};
+
 // 🗂️ Admin: "Current lesson" for each part with a course (saved when changed). kind = 'student' | 'group'
-export const LessonPathBox = ({ kind, id }) => {
+// 28 Dec: with ticked = [part keys], the lines follow the ticks at once. A part not saved yet is kept in newLessons
+// ({ [part]: lesson }) and saved by the window's own Save button. path = the student's saved lessonPath.
+export const LessonPathBox = ({ kind, id, ticked, path, newLessons, onNewLesson }) => {
   const [items, setItems] = useState(null);
+  const [library, setLibrary] = useState(null); // loaded only when a part is ticked that is not saved yet
   const [note, setNote] = useState('');
   useEffect(() => {
     let alive = true;
@@ -152,7 +170,26 @@ export const LessonPathBox = ({ kind, id }) => {
       .catch(() => { if (alive) setItems([]); });
     return () => { alive = false; };
   }, [kind, id]);
-  if (!id || !items || !items.length) return null;
+  const needsLibrary = !!(items && (ticked || []).some((k) => !items.some((it) => it.part === k)));
+  useEffect(() => {
+    let alive = true;
+    if (!needsLibrary || library) return undefined;
+    axios.get(`${API_URL}/api/lessons`, authConfig())
+      .then((res) => { if (alive) setLibrary({ parts: res.data.parts || [], lessons: res.data.lessons || [] }); })
+      .catch(() => { if (alive) setLibrary({ parts: [], lessons: [] }); });
+    return () => { alive = false; };
+  }, [needsLibrary, library]);
+  if (!id || !items) return null;
+  let rows = items;
+  if (ticked) {
+    rows = items.filter((it) => ticked.includes(it.part));
+    if (needsLibrary && library) {
+      const place = (it) => library.parts.findIndex((p) => p.key === it.part);
+      rows = [...rows, ...ticked.filter((k) => !items.some((it) => it.part === k)).map((k) => newPathItem(library, k, path, (newLessons || {})[k])).filter(Boolean)]
+        .sort((a, b) => place(a) - place(b));
+    }
+  }
+  if (!rows.length) return null;
   const save = async (part, lesson) => {
     setNote('Saving...');
     try {
@@ -166,15 +203,15 @@ export const LessonPathBox = ({ kind, id }) => {
   return (
     <div style={{ border: '1px solid #dfe6e9', borderRadius: '6px', padding: '10px', marginBottom: '15px' }}>
       <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>📖 Current lesson {note && <span style={{ fontWeight: 'normal', fontSize: '12px', color: '#636e72' }}>{note}</span>}</div>
-      {items.map((it) => (
+      {rows.map((it) => (
         <div key={it.part} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '3px 0', flexWrap: 'wrap', fontSize: '14px' }}>
-          <span style={{ flex: 1, minWidth: '150px' }}>{it.partLabel} <span style={{ color: '#636e72', fontSize: '12px' }}>({it.course.title})</span></span>
-          <select value={it.current.order} onChange={(e) => save(it.part, Number(e.target.value))} style={{ ...small, maxWidth: '100%' }}>
+          <span style={{ flex: 1, minWidth: '150px' }}>{it.partLabel} <span style={{ color: '#636e72', fontSize: '12px' }}>({it.course.title})</span>{it.isNew && <span style={{ color: '#d35400', fontSize: '12px' }}> · saved when you press Save Assignments</span>}</span>
+          <select value={it.current.order} onChange={(e) => (it.isNew ? onNewLesson(it.part, Number(e.target.value)) : save(it.part, Number(e.target.value)))} style={{ ...small, maxWidth: '100%' }}>
             {it.choices.map((c) => <option key={c.order} value={c.order}>{lessonName(c)}</option>)}
           </select>
         </div>
       ))}
-      <div style={{ fontSize: '12px', color: '#636e72', marginTop: '4px' }}>Saved as soon as you change it. Passed in End Class moves it by itself.</div>
+      <div style={{ fontSize: '12px', color: '#636e72', marginTop: '4px' }}>{rows.some((it) => !it.isNew) && 'Saved as soon as you change it. '}Passed in End Class moves it by itself.</div>
     </div>
   );
 };

@@ -99,6 +99,7 @@ function UserList() {
   const [partList, setPartList] = useStudyPartList();
   const [selectedParts, setSelectedParts] = useState([]);
   const [partsSuggested, setPartsSuggested] = useState(false);
+  const [newLessons, setNewLessons] = useState({}); // 📖 28 Dec: { [part]: lesson } chosen for a part that is not saved yet
   const [showNoPartsOnly, setShowNoPartsOnly] = useState(false);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -361,6 +362,11 @@ function UserList() {
       await axios.put(`${API_URL}/api/study-parts/student/${assignStudent._id}`, {
         studyParts: selectedParts.map(e => ({ part: e.part, teacher: e.teacher && selectedTeachers.map(String).includes(String(e.teacher)) ? e.teacher : null }))
       }, config);
+      // 📖 Then the current lesson of the parts that were new (the server knows them only now)
+      const before = (assignStudent.studyParts || []).map(e => e.part);
+      for (const e of selectedParts.filter(p => newLessons[p.part] && !before.includes(p.part))) {
+        await axios.put(`${API_URL}/api/lessons/path/student/${assignStudent._id}`, { part: e.part, lesson: newLessons[e.part] }, config);
+      }
       alert(`✅ Teacher(s) linked successfully to ${assignStudent.name}!`);
       setIsAssignModalOpen(false);
       fetchUsers();
@@ -731,6 +737,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
     const suggestion = saved.length ? [] : suggestFromReport(student, partList);
     setSelectedParts(saved.length ? saved : suggestion);
     setPartsSuggested(!saved.length && suggestion.length > 0);
+    setNewLessons({});
     setIsAssignModalOpen(true);
   };
 
@@ -1182,8 +1189,15 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
               suggested={partsSuggested}
             />
 
-            {/* 📖 ITEM 19 B3: the current lesson for each part with a course (saved parts only) */}
-            <LessonPathBox kind="student" id={assignStudent._id} />
+            {/* 📖 ITEM 19 B3: the current lesson for each part with a course (28 Dec: follows the ticks at once) */}
+            <LessonPathBox
+              kind="student"
+              id={assignStudent._id}
+              ticked={selectedParts.map(e => e.part)}
+              path={assignStudent.lessonPath}
+              newLessons={newLessons}
+              onNewLesson={(part, lesson) => setNewLessons({ ...newLessons, [part]: lesson })}
+            />
 
             <button onClick={handleSaveAssignments} disabled={isAssigning} style={{ width: '100%', padding: '12px', backgroundColor: isAssigning ? '#95a5a6' : '#9b59b6', color: 'white', border: 'none', borderRadius: '5px', cursor: isAssigning ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
               {isAssigning ? 'Saving...' : 'Save Assignments'}
