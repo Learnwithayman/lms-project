@@ -367,13 +367,26 @@ const updateUserProfile = asyncHandler(async (req, res) => {
     delete changes.password;
   }
 
+  // ✏️ Row 56 (28 Dec): a student's new name goes to their classes in Google Calendar too (automatic, Ayman chose A)
+  let calendarNote = '';
+  const newName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  if (user.role === 'student' && newName && newName !== String(user.name || '').trim()) {
+    try {
+      const n = await require('../utils/renameClasses').renameStudentClasses(user, newName);
+      calendarNote = n ? `📅 ${n} class(es) renamed in Google Calendar.` : '📅 No classes in Google Calendar had the old name.';
+    } catch (error) {
+      console.error('✏️ Rename: Google Calendar classes not renamed:', error.message);
+      calendarNote = '⚠️ The name was saved, but the classes in Google Calendar could not be renamed. Please change them by hand.';
+    }
+  }
+
   const updatedUser = await User.findByIdAndUpdate(
     req.params.id,
     changes,
     { new: true }
   ).select('-password');
 
-  res.status(200).json(updatedUser);
+  res.status(200).json(calendarNote ? { ...updatedUser.toObject(), calendarNote } : updatedUser);
 });
 
 module.exports = {

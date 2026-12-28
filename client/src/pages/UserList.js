@@ -386,8 +386,9 @@ function UserList() {
     try {
       const token = localStorage.getItem('token');
       const config = { headers: { Authorization: `Bearer ${token}` } };
-      await axios.put(`${API_URL}/api/users/${editForm._id}`, editForm, config);
-      alert(editForm.useSharedPassword || (editForm.password || '').trim() ? '✅ Profile updated and password changed!' : '✅ Profile updated successfully!');
+      const saved = await axios.put(`${API_URL}/api/users/${editForm._id}`, editForm, config);
+      const calNote = saved?.data?.calendarNote ? `\n\n${saved.data.calendarNote}` : ''; // ✏️ Row 56: classes renamed in Google Calendar
+      alert((editForm.useSharedPassword || (editForm.password || '').trim() ? '✅ Profile updated and password changed!' : '✅ Profile updated successfully!') + calNote);
       setIsEditModalOpen(false);
       fetchUsers();
     } catch (error) {
