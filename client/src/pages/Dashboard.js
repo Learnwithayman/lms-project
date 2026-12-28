@@ -2320,7 +2320,7 @@ function Dashboard() {
               {(isStudentVideos ? [...(fresh.on ? [NEW_VIDEO] : []), ...STUDENT_VIDEOS] : [
                 ...(fresh.launched ? [{ file: 'ar-0-lwa-classroom.mp4', title: '⭐ الفصل الجديد: ابدأ من هنا', en: 'LWA Classroom', len: '2:32' }, { file: 'ar-0-lessons-and-materials.mp4', title: '⭐ الدروس والمواد: من الحصة إلى الطالب', en: 'Lessons and materials', len: '3:17' }] : []),
                 { file: 'ar-1-monthly-report.mp4', title: '١. التقرير الشهري', en: 'Monthly report', len: '2:36' },
-                { file: 'ar-2-the-class.mp4', title: '٢. الحصة: الدخول والتأخر والغياب وإنهاء الحصة', en: 'The class: join, late, absent, end', len: '2:15' },
+                { file: fresh.launched ? 'ar-2-the-class-new.mp4' : 'ar-2-the-class.mp4', title: '٢. الحصة: الدخول والتأخر والغياب وإنهاء الحصة', en: 'The class: join, late, absent, end', len: fresh.launched ? '2:23' : '2:15' },
                 { file: 'ar-3-monthly-plan.mp4', title: '٣. الخطة الشهرية', en: 'Monthly plan', len: '1:49' },
                 { file: 'ar-4-my-schedule.mp4', title: '٤. جدولي: ساعات العمل', en: 'My Schedule', len: '2:05' },
                 { file: 'ar-5-group-class.mp4', title: '٥. الحصة الجماعية', en: 'Group class', len: '1:25' },
