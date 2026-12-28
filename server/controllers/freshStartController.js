@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Group = require('../models/Group');
 const F = require('../utils/freshStart');
+const Launch = require('../utils/launchMessages'); // 🚀 28 Dec: LAUNCH also sends the message to everyone
 const { cleanCode, codesMatch, userGroupCodes } = require('../utils/classMatch');
 const { STUDENT_PASSWORD } = require('../utils/studentLogin');
 
@@ -27,6 +28,7 @@ const getPage = asyncHandler(async (req, res) => {
   res.json({
     launched: s.launched,
     launchedAt: s.launchedAt,
+    messages: await Launch.summary(),
     ready: { // 🚀 step 12d: what to look at before the launch
       active: active.length, noSubjects: active.filter((u) => !(u.studyParts || []).length).map((u) => u.name),
       noNames: active.filter((u) => !activeChildren(u).length && /&|,|\+|\band\b/i.test(u.name)).map((u) => u.name),
@@ -39,13 +41,28 @@ const getPage = asyncHandler(async (req, res) => {
 });
 
 // 🚀 POST /api/fresh-start/launch { on, word } (admin). The word is typed by hand, so nothing can open or close by mistake
+let launching = false; // two presses at once send nothing twice
 const launch = asyncHandler(async (req, res) => {
   const on = req.body?.on === true;
   const word = on ? 'LAUNCH' : 'UNDO';
   if (String(req.body?.word || '').trim().toUpperCase() !== word) refuse(res, 400, `Type ${word} in the box first.`);
-  await F.setLaunched(on);
-  console.log(`🚀 Fresh start: ${on ? 'LAUNCHED' : 'launch undone'} by ${req.user.email}`);
-  res.json({ launched: on });
+  if (launching) refuse(res, 409, 'One moment: the last press is still working.');
+  launching = true;
+  try {
+    const was = (await F.readSafe()).launched;
+    await F.setLaunched(on);
+    console.log(`🚀 Fresh start: ${on ? 'LAUNCHED' : 'launch undone'} by ${req.user.email}`);
+    // 🚀 28 Dec (Ayman): the same word sends the launch message to every teacher and student; UNDO stops what still waits
+    let messages = null;
+    try {
+      if (on && !was) messages = await Launch.send();
+      if (!on) messages = { stopped: await Launch.stop() };
+    } catch (err) {
+      console.error('🚀 The launch messages:', err.message);
+      messages = { problem: true };
+    }
+    res.json({ launched: on, messages });
+  } finally { launching = false; }
 });
 
 // GET /api/fresh-start/me (everyone who is logged in) → what the pages show

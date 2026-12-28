@@ -133,7 +133,8 @@ describe('🌱 Fresh start (hidden part)', { skip: H.SKIP }, () => {
     assert.equal((await call(admin, 'POST', '/api/fresh-start/test-student', { ...good, email: 'b@test.local' })).status, 409);
     const page = (await call(admin, 'GET', '/api/fresh-start')).data;
     assert.equal(page.testStudent.email, good.email);
-    assert.equal(JSON.stringify(page).includes('assword'), false);
+    assert.equal(JSON.stringify({ ...page, messages: null }).includes('assword'), false); // (the text of the launch message says "choose your own password")
+    assert.equal(JSON.stringify(page).includes(require('../utils/studentLogin').STUDENT_PASSWORD), false);
   });
 
   test('pay is the same with and without made-up classes (earnings, payroll page, monthly slip, Owner Dashboard)', async () => {

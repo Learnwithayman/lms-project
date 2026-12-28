@@ -51,13 +51,15 @@ export default function FreshStart() {
   };
   // 🚀 Step 12d: the launch, and back
   const launch = (on) => {
-    if (!window.confirm(on ? 'Launch now? Every family and every teacher sees the new system from this moment, and Google Classroom disappears from the LMS.' : 'Undo the launch? Families and teachers go back to Google Classroom and the old pages. Homework already given is kept, but they do not see it.')) return;
+    if (!window.confirm(on ? 'Launch now? Every family and every teacher sees the new system from this moment, and Google Classroom disappears from the LMS.\n\nThe launch message goes by itself on WhatsApp to all teachers and all students (also paused ones), with the login details. The first one leaves after one minute.' : 'Undo the launch? Families and teachers go back to Google Classroom and the old pages. Homework already given is kept, but they do not see it.\n\nLaunch messages that did not go out yet are stopped.')) return;
     act(async () => {
-      await axios.post(`${API_URL}/api/fresh-start/launch`, { on, word }, auth());
+      const { data } = await axios.post(`${API_URL}/api/fresh-start/launch`, { on, word }, auth());
+      const m = data.messages;
       setWord('');
       askAgain();
       await load();
-      return on ? 'Launched. Everyone has the new system now.' : 'The launch is undone. Everything is as before.';
+      const sent = m?.problem ? ' But there was a problem with the messages: look at the Bot Message Log.' : m && on ? ` The message is on its way to ${m.teachers} teachers and ${m.students} students, one every 30 seconds.` : m?.stopped ? ` ${m.stopped} messages were stopped.` : '';
+      return (on ? 'Launched. Everyone has the new system now.' : 'The launch is undone. Everything is as before.') + sent;
     });
   };
   const makeTest = (e) => {
@@ -129,6 +131,14 @@ export default function FreshStart() {
             <div style={{ ...small, marginTop: '4px' }}>Only you can check: a full try on a real phone, the videos, the announcement, the privacy policy.</div>
           </div>
         )}
+        {page.messages && (page.launched ? page.messages.waiting > 0 && <p style={{ margin: '0 0 12px', fontSize: '14px' }}>📣 The launch message: {page.messages.waiting} still waiting to go out.</p> : (
+          <div style={{ fontSize: '14px', marginBottom: '12px' }}>
+            📣 <b>LAUNCH also sends the message by itself</b> to {page.messages.teachers} teachers (Arabic) and {page.messages.students} students (English and Arabic, also paused ones, each with their login details). One every 30 seconds, about {page.messages.minutes} minutes.{page.messages.noGroup.length ? ` No WhatsApp group, so no message: ${page.messages.noGroup.join(', ')}.` : ''}
+            <details style={{ marginTop: '6px' }}><summary style={{ cursor: 'pointer', color: '#0984e3', fontWeight: 'bold' }}>Read the two messages</summary>
+              {[page.messages.teacherText, page.messages.familyText].map((t) => <div key={t.slice(0, 20)} dir="auto" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', backgroundColor: '#f8f9fa', borderRadius: '8px', padding: '10px 14px', marginTop: '8px' }}>{t}</div>)}
+            </details>
+          </div>
+        ))}
         <label style={{ ...small, display: 'block' }}>Type {page.launched ? 'UNDO' : 'LAUNCH'} to open the button
           <input value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" style={{ ...input, maxWidth: '220px', display: 'block', margin: '4px 0 10px' }} />
         </label>
