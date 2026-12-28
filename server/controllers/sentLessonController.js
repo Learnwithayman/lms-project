@@ -129,7 +129,8 @@ const saveAnswers = asyncHandler(async (req, res) => {
 // The teacher may see a sent lesson at the time of their class, and only for a student they teach
 const teacherMayOpen = async (user, s, classId) => {
   if (isAdmin(user)) return { ok: true };
-  const check = await require('../utils/lessonAccess').teacherClassNow(user, classId);
+  const LA = require('../utils/lessonAccess');
+  const check = await LA.teacherClassNow(user, classId, new Date(), LA.AFTER_MINUTES);
   if (!check.ok) return check;
   const me = String(user._id);
   if (String(s.teacher || '') === me) return check;

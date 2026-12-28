@@ -1,5 +1,5 @@
 // 🔒 Item 19 B4 (15 Dec): lesson protection.
-// A teacher opens a lesson only from a class card, from 10 minutes before that class until it ends: the class is
+// A teacher opens a lesson only from a class card, from 10 minutes before that class until 5 minutes after it: the class is
 // read from Google Calendar and must be this teacher's class (same code matching as the class card).
 // Pictures need a short-lived link (signed with the server secret), given with the lesson.
 const path = require('path');
@@ -8,6 +8,7 @@ const jwt = require('jsonwebtoken');
 const { userGroupCodes, codesMatch, eventTeacherCodes, cleanCode } = require('./classMatch');
 
 const BEFORE_MINUTES = 10;
+const AFTER_MINUTES = 5; // 28 Dec (Ayman): the teacher often stays a minute or two longer with the student
 const IMAGE_LINK_HOURS = 3;
 
 let calendar = null;
@@ -29,7 +30,7 @@ const _setFetchEvent = (fn) => { fetchEvent = fn; };
 const fmt = (d) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 // → { ok: true, start, end, title, event } or { ok: false, message }
-// lateMinutes: how long after its end the class still counts (only the homework check gives it some: End Class is often pressed late)
+// lateMinutes: how long after its end the class still counts (a lesson: AFTER_MINUTES; the homework check gives more: End Class is often pressed late)
 const teacherClassNow = async (teacher, eventId, now = new Date(), lateMinutes = 0) => {
   if (!eventId || typeof eventId !== 'string' || eventId.length > 300) {
     return { ok: false, message: 'Open the lesson from your class card (Open slides), at class time.' };
@@ -58,4 +59,4 @@ const imageTokenOk = (token, lessonId) => {
   try { return jwt.verify(String(token || ''), process.env.JWT_SECRET).img === lessonId; } catch (e) { return false; }
 };
 
-module.exports = { teacherClassNow, imageToken, imageTokenOk, BEFORE_MINUTES, _setFetchEvent };
+module.exports = { teacherClassNow, imageToken, imageTokenOk, BEFORE_MINUTES, AFTER_MINUTES, _setFetchEvent };

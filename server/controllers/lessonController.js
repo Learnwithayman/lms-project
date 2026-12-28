@@ -36,14 +36,14 @@ const getLesson = asyncHandler(async (req, res) => {
   const access = { name: req.user.name || '', imageToken: LA.imageToken(l.lessonId), until: null };
   if (!admin) {
     const classId = typeof req.query.class === 'string' ? req.query.class : '';
-    const check = await LA.teacherClassNow(req.user, classId);
+    const check = await LA.teacherClassNow(req.user, classId, new Date(), LA.AFTER_MINUTES);
     try {
       await require('../models/LessonOpen').create({ lessonId: l.lessonId, user: req.user._id, userName: req.user.name || '', classId, classTitle: check.title || '', allowed: check.ok, reason: check.ok ? '' : check.message });
     } catch (logErr) {
       console.error('🔒 Could not log a lesson opening:', logErr.message);
     }
     if (!check.ok) return res.status(403).json({ message: check.message, locked: true });
-    access.until = check.end;
+    access.until = new Date(check.end.getTime() + LA.AFTER_MINUTES * 60000); // the page closes itself then
   }
   res.json({ isAdmin: admin, lesson: { ...shape(l), data: l.data }, access });
 });
