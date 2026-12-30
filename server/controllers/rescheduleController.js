@@ -262,8 +262,12 @@ const readPiece = (raw, left) => {
 
 // Credit used for a booking with this teacher: a part-used one first (finish it before starting another),
 // then the same teacher, then credits with no teacher, then the oldest
-const pickCredit = (student, teacherId) => {
-  const credits = activeCredits(student).sort((a, b) => new Date(a.expirationDate) - new Date(b.expirationDate));
+// 🎒 Row 59 (30 Dec): { familyOnly: true } = the family books. A credit from a class missed with one teacher is
+// then used ONLY with that teacher (a student with two teachers can't spend Islam's credit on the other teacher);
+// a credit with no teacher saved still fits any teacher. The admin (Manage window) keeps the free choice.
+const pickCredit = (student, teacherId, { familyOnly = false } = {}) => {
+  const credits = activeCredits(student).sort((a, b) => new Date(a.expirationDate) - new Date(b.expirationDate))
+    .filter((c) => !familyOnly || !c.teacher || String(c.teacher) === String(teacherId));
   const started = credits.filter((c) => c.minutesLeft != null && c.minutesLeft < (c.durationMinutes || 60)); // 🧩 Item 28
   return started.find((c) => String(c.teacher) === String(teacherId)) || started[0]
     || credits.find((c) => String(c.teacher) === String(teacherId)) || credits.find((c) => !c.teacher) || credits[0] || null;
@@ -276,7 +280,7 @@ const getStudentFreeSlots = handle(async (req, res) => {
   if (!teacher || teacher.role !== 'teacher') {
     throw new HttpError(404, 'Teacher not found.');
   }
-  const credit = pickCredit(student, teacher._id);
+  const credit = pickCredit(student, teacher._id, { familyOnly: true }); // 🎒 Row 59
   // 📅 16 Dec (Ayman): hours carry forward. "fresh" here means "can be booked" (the teacher has
   // hours saved), not "pressed the button since Monday" — an unpressed week no longer hides times.
   if (!credit) return res.status(200).json({ fresh: A.hasHours(teacher), slots: [], noCredit: true });
@@ -358,9 +362,9 @@ const bookMakeup = handle(async (req, res) => {
   if (!A.hasHours(teacher)) {
     throw new HttpError(400, "Your teacher's schedule is being updated. You will get a WhatsApp message when you can choose a time.");
   }
-  const credit = pickCredit(student, teacher._id);
+  const credit = pickCredit(student, teacher._id, { familyOnly: true }); // 🎒 Row 59
   if (!credit) {
-    throw new HttpError(400, 'You have no makeup credit to use.');
+    throw new HttpError(400, 'You have no makeup credit to use with this teacher.');
   }
 
   const start = new Date(req.body.start);

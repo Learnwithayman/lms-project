@@ -2231,7 +2231,7 @@ function Dashboard() {
                 {bookTeacherId && (
                   !freeSlots ? <p>Loading free times...</p>
                   : freeSlots.error ? <p style={{ color: '#d63031' }}>{freeSlots.error}</p>
-                  : freeSlots.noCredit ? <p style={{ color: '#636e72' }}>You have no makeup credit to use.</p>
+                  : freeSlots.noCredit ? <p style={{ color: '#636e72' }}>You have no makeup credit to use with this teacher. A makeup is booked with the teacher of the missed class.</p>
                   : !freeSlots.fresh ? <p style={{ color: '#d35400', fontWeight: 'bold' }}>⏳ Your teacher is updating their schedule. You will get a WhatsApp message when you can choose a time.</p>
                   : freeSlots.slots.length === 0 ? (
                     <>
