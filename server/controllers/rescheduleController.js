@@ -313,7 +313,7 @@ const studentPostpone = handle(async (req, res) => {
   }
   const start = A.eventStart(ev);
   if (start.getTime() - Date.now() < A.NOTICE_HOURS * A.HOUR) {
-    throw new HttpError(400, `It is too late to postpone this class online (less than ${A.NOTICE_HOURS} hours before). The class follows our attendance policy. For an emergency, please contact the admin.`);
+    throw new HttpError(400, `It is too late to change the time of this class online (less than ${A.NOTICE_HOURS} hours before). The class follows our attendance policy. For an emergency, please contact the admin.`);
   }
 
   const { teachers, students } = await A.loadPeople();
@@ -337,13 +337,13 @@ const studentPostpone = handle(async (req, res) => {
 
   await toStudent(student, M.studentPostponed(student, stuTime(start, msgTz(ev, student))), ev);
   if (teacher) {
-    if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(start), 'postponed by the student. They will book a new time from your free hours'), ev);
+    if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(start), 'changed by the student. They will book the new time from your free hours'), ev);
     else await toTeacher(teacher, M.teacherUpdateNow(teacher, student.name, cairo(start)), ev);
   } else {
     await send(ADMIN_GROUP_TARGET, M.adminNoFreeTimes(student.name, 'their teacher (no teacher found for this class)'));
   }
 
-  res.status(200).json({ message: 'Class postponed.', fresh, teacherId: teacher ? String(teacher._id) : null, studentId: String(student._id), studentName: student.name });
+  res.status(200).json({ message: 'Class time will be changed.', fresh, teacherId: teacher ? String(teacher._id) : null, studentId: String(student._id), studentName: student.name });
 });
 
 // @route POST /api/schedule/book-makeup { teacherId, start } (Student)
@@ -493,7 +493,7 @@ const clashError = (list) => new HttpError(409,
 const adminPostpone = handle(async (req, res) => {
   const { mode, newStart, newTeacherId, reason } = req.body;
   if (!['student', 'time', 'teacher'].includes(mode)) {
-    throw new HttpError(400, 'Choose how to postpone.');
+    throw new HttpError(400, 'Choose how to change the class time.');
   }
   const ev = await loadEvent(req.body.eventId, res);
   const { teachers, students } = await A.loadPeople();
@@ -538,16 +538,16 @@ const adminPostpone = handle(async (req, res) => {
     await student.save();
     const ch = await logChange({ ...base, action: 'postpone', credit: true });
     ctx.undo.changeId = ch && ch._id;
-    ctx.label = `Postponed ${student.name}'s class (${cairo(oldStart)} Cairo)`;
+    ctx.label = `Changed the time of ${student.name}'s class (${cairo(oldStart)} Cairo, new time later)`;
     ctx.undo.correction = `✅ The class on ${stuTime(oldStart, mtz)} stays as it was.`;
     ctx.undo.correctionTeacher = `✅ The class on ${cairo(oldStart)} Cairo stays as it was.`;
     await toStudent(student, M.studentPostponed(student, stuTime(oldStart, mtz)), ev, ctx);
     if (teacher) {
-      if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'postponed by the admin. The student will book a new time from your free hours'), ev, ctx);
+      if (fresh) await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(oldStart), 'changed by the admin. The student will book the new time from your free hours'), ev, ctx);
       else await toTeacher(teacher, M.teacherUpdateNow(teacher, student.name, cairo(oldStart)), ev, ctx);
     }
     const act = await U.saveAction(ctx);
-    return res.status(200).json({ message: (fresh ? 'Postponed. The student can choose a new time now.' : "Postponed. The teacher was asked to update their schedule first; the student will be told when they can choose.") + undoNote(act), actionId: act.actionId });
+    return res.status(200).json({ message: (fresh ? 'Time change started. The student can choose the new time now.' : "Time change started. The teacher was asked to update their schedule first; the student will be told when they can choose.") + undoNote(act), actionId: act.actionId });
   }
 
   const durationMin = A.eventMinutes(ev);
@@ -576,7 +576,7 @@ const adminPostpone = handle(async (req, res) => {
     ctx.undo.correction = `✅ The class stays at its original time: ${stuTime(oldStart, mtz)}.`;
     ctx.undo.correctionTeacher = `✅ The class stays at its original time: ${cairo(oldStart)} Cairo.`;
     await toFamily(stuTime(oldStart, mtz), stuTime(start, mtz), null);
-    if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, sName, cairo(oldStart), `moved to *${cairo(start)} Cairo*`), ev, ctx);
+    if (teacher) await toTeacher(teacher, M.teacherChanged(teacher, sName, cairo(oldStart), `changed to *${cairo(start)} Cairo*`), ev, ctx);
     const act = await U.saveAction(ctx);
     return res.status(200).json({ message: 'Class moved and both sides notified.' + familyNote + undoNote(act), actionId: act.actionId });
   }
@@ -1130,7 +1130,7 @@ const loadOwnClass = async (req) => {
   }
   const student = await User.findById((who.student || me)._id);
   const teacher = A.teacherOfEvent(ev, teachers);
-  if (!teacher || !A.hasHours(teacher)) throw new HttpError(400, "Your teacher's free times are not in the LMS yet. Please use Postpone, or message us on WhatsApp.");
+  if (!teacher || !A.hasHours(teacher)) throw new HttpError(400, "Your teacher's free times are not in the LMS yet. Please use 'Choose the new time later', or message us on WhatsApp.");
   return { ev, start, student, teacher };
 };
 
@@ -1167,7 +1167,7 @@ const studentChangeTime = handle(async (req, res) => {
   logChange({ action: 'move', by: 'student', byUser: req.user._id, student: student._id, studentName: student.name, teacher: teacher._id, teacherName: teacher.name, eventId: ev.id, title: ev.summary, oldStart: start, newStart, reason: 'Class time changed by the family (this class only)' });
   const tz = msgTz(ev, student);
   await toStudent(student, M.studentMoved(student, familyTime(start, tz), familyTime(newStart, tz), null), ev);
-  await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(start), `moved by the family to *${cairo(newStart)} Cairo* (this class only)`), ev);
+  await toTeacher(teacher, M.teacherChanged(teacher, student.name, cairo(start), `changed by the family to *${cairo(newStart)} Cairo* (this class only)`), ev);
   res.status(200).json({ message: `Done! Your class is now on ${A.fmtTime(newStart, tz)}. Your teacher has been told.`, start: newStart });
 });
 

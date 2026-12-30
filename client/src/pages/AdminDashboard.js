@@ -1162,7 +1162,7 @@ function AdminDashboard() {
                           <div style={{ color: '#d35400', fontWeight: 'bold', marginTop: '3px' }}>👥 Plans {row.plansDone} of {row.teacherCount} done · Reports {row.reportsDone} of {row.teacherCount} done</div>
                         )}
                         {row.changes && (row.changes.postponed > 0 || row.changes.cancelled > 0) && (
-                          <div style={{ color: '#6c5ce7', marginTop: '3px' }}>🔁 {row.changes.postponed} postponed · 🚫 {row.changes.cancelled} cancelled</div>
+                          <div style={{ color: '#6c5ce7', marginTop: '3px' }}>🔁 {row.changes.postponed} time changed · 🚫 {row.changes.cancelled} cancelled</div>
                         )}
                       </td>
                       <td style={{ padding: '12px 15px' }}>

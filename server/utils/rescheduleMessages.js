@@ -5,8 +5,9 @@ const SIGN = '*Learn With Ayman Admin Team* 💚';
 const hi = (student) => `السلام عليكم / Assalamu Alaikum *${student.name}* 🌿`;
 
 // 1. Postponed → choose a new time
+// 🕒 Row 58 (30 Dec): "postponed" became "the time is being changed" (a class can also move earlier).
 const studentPostponed = (student, oldTime) =>
-  `${hi(student)}\n\nYour class on *${oldTime}* has been postponed.\n📅 Please log in and choose a new time that suits you:\n${loginBlock(student)}\n${SIGN}`;
+  `${hi(student)}\n\n🔁 The time of your class on *${oldTime}* is being changed.\n📅 Please log in and choose the new time that suits you:\n${loginBlock(student)}\n${SIGN}`;
 
 // 2. Teacher schedule updated → choose a time
 const studentScheduleUpdated = (student) =>
@@ -17,12 +18,13 @@ const studentMakeupBooked = (student, newTime, teacherName) =>
   `${hi(student)}\n\n✅ Your makeup class is booked!\n🗓️ *${newTime}* with *${teacherName}*\n\nSee you then, Insha'Allah! 📚\n\n${loginBlock(student)}\n${SIGN}`;
 
 // 4. Class moved by the admin (new time and / or new teacher)
+// 🕒 Row 58: "The time of your class has changed: from X to Y" (reads right for earlier and later)
 const studentMoved = (student, oldTime, newTime, newTeacherName) =>
-  `${hi(student)}\n\n🔁 Your class on *${oldTime}* has been moved to *${newTime}*${newTeacherName ? ` with *${newTeacherName}*` : ''}.\n\n${loginBlock(student)}\n${SIGN}`;
+  `${hi(student)}\n\n${oldTime === newTime && newTeacherName ? `🔁 Your class on *${oldTime}* will now be with *${newTeacherName}*.` : `🔁 The time of your class has changed:\nfrom *${oldTime}*\nto *${newTime}*${newTeacherName ? ` with *${newTeacherName}*` : ''}.`}\n\n${loginBlock(student)}\n${SIGN}`;
 
 // 4b. 🎁 13 Dec: a FREE TRIAL moved by the admin (the family has no account: no login lines; the 1-hour reminder brings the link)
 const trialMoved = (name, oldTime, newTime, newTeacherName) =>
-  `السلام عليكم / Assalamu Alaikum *${name}* 🌿\n\n${oldTime === newTime && newTeacherName ? `🔁 Your free trial class on *${oldTime}* will now be with *Teacher ${newTeacherName}*.` : `🔁 Your free trial class on *${oldTime}* has been moved to *${newTime}*${newTeacherName ? ` with *Teacher ${newTeacherName}*` : ''}.`}\n\nWe will send you the class link 1 hour before the class, Insha'Allah.\n\n${SIGN}`;
+  `السلام عليكم / Assalamu Alaikum *${name}* 🌿\n\n${oldTime === newTime && newTeacherName ? `🔁 Your free trial class on *${oldTime}* will now be with *Teacher ${newTeacherName}*.` : `🔁 The time of your free trial class has changed:\nfrom *${oldTime}*\nto *${newTime}*${newTeacherName ? ` with *Teacher ${newTeacherName}*` : ''}.`}\n\nWe will send you the class link 1 hour before the class, Insha'Allah.\n\n${SIGN}`;
 
 // 5. Class cancelled (with or without a makeup credit)
 const studentCancelled = (student, time, withCredit) =>
@@ -36,7 +38,7 @@ const studentCreditExpiring = (student, date) =>
 
 // 7. Teacher: please update your schedule now
 const teacherUpdateNow = (teacher, studentName, oldTime) =>
-  `السلام عليكم ${teacher.name},\n\n🔁 *${studentName}* postponed the class on *${oldTime}*.\nPlease update your free hours now in *🗓️ My Schedule* and press *✅ Schedule updated*, so the student can book a new time.`;
+  `السلام عليكم ${teacher.name},\n\n🔁 *${studentName}* changed the time of the class on *${oldTime}* (the new time will be chosen later).\nPlease update your free hours now in *🗓️ My Schedule* and press *✅ Schedule updated*, so the student can book a new time.`;
 
 // 8. Teacher: a new class was booked (or assigned by the admin)
 const teacherBooked = (teacher, studentName, newTime, { makeup = false, oldTime = null, byAdmin = false } = {}) =>

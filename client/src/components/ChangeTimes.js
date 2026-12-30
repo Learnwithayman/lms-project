@@ -74,7 +74,7 @@ export function ChangeClassTime({ cls, onClose, onDone, onPostpone }) {
   return (
     <div style={overlay}>
       <div style={card}>
-        <Header title="🕒 Change this class time" onClose={onClose} />
+        <Header title="🕒 Change class time" onClose={onClose} />
         <p style={note}><strong>Only this one class</strong> moves. Your other classes stay the same.<br />Pick a free time of your teacher, earlier or later.</p>
 
         {!info && <p>Loading free times...</p>}
@@ -94,7 +94,7 @@ export function ChangeClassTime({ cls, onClose, onDone, onPostpone }) {
               Now: <strong>{fullLabel(info.start, tz)}</strong> · {info.minutes} min · {info.teacherName}
               <div style={{ fontSize: '12px', color: '#636e72', marginTop: '3px' }}>Times are in your time ({zoneName(tz)}).</div>
             </div>
-            {info.slots.length === 0 && <p style={{ color: '#d35400' }}>Your teacher has no free time near this class. You can postpone it instead (below).</p>}
+            {info.slots.length === 0 && <p style={{ color: '#d35400' }}>Your teacher has no free time near this class. You can choose the new time later instead (below).</p>}
             <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
               {Object.entries(groups).map(([label, list]) => (
                 <div key={label} style={{ marginBottom: '10px' }}>
@@ -112,10 +112,11 @@ export function ChangeClassTime({ cls, onClose, onDone, onPostpone }) {
         )}
 
         {onPostpone && (
-          <p style={{ fontSize: '13px', color: '#636e72', marginTop: '14px', textAlign: 'center' }}>
-            In a rush or no time fits?{' '}
-            <button type="button" onClick={onPostpone} style={{ background: 'none', border: 'none', color: '#6c5ce7', fontWeight: 'bold', cursor: 'pointer', fontSize: '13px', textDecoration: 'underline' }}>⏸ Postpone this class and book it later</button>
-          </p>
+          // 🕒 Row 58: the only button for this now lives here, so it is a full button, not a small link
+          <div style={{ marginTop: '14px', textAlign: 'center' }}>
+            <div style={{ fontSize: '13px', color: '#636e72', marginBottom: '6px' }}>In a rush or no time fits?</div>
+            <button type="button" onClick={onPostpone} style={{ ...btn('#6c5ce7'), width: '100%' }}>🗓️ Choose the new time later (makeup credit)</button>
+          </div>
         )}
       </div>
     </div>

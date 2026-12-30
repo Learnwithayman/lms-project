@@ -104,7 +104,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
         const info = res.data;
         if (info.student) { setStudentId(info.student.id); loadOverview(info.student.id); }
         else if ((info.studentChoices || []).length > 1) setChoices(info.studentChoices);
-        else setResolveError('The student of this class was not found in the LMS (e.g. a free trial). You can still move it (Postpone → 2 or 3: new time or another teacher) or cancel it.');
+        else setResolveError('The student of this class was not found in the LMS (e.g. a free trial). You can still move it (Change class time → 2 or 3: new time or another teacher) or cancel it.');
         openAction(focusEvent, null, info);
       } catch (e) {
         setResolveError(errText(e, 'Could not load this class.'));
@@ -174,7 +174,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
         if (a.mode === 'teacher' && !a.newTeacherId) return alert('Please choose the new teacher.');
         const newTeacher = (a.info?.teachers || []).find((x) => String(x.id) === String(a.newTeacherId));
         const what = a.mode === 'student'
-          ? `POSTPONE ${who}'s class on ${when(a.cls.startTime)}?\n\n• Removed from Google Calendar\n• The student gets a makeup credit and chooses a new time`
+          ? `CHANGE THE TIME of ${who}'s class on ${when(a.cls.startTime)}?\n\n• Removed from Google Calendar\n• The student gets a makeup credit and chooses the new time later`
           : a.mode === 'time'
             ? `MOVE ${who}'s class\nfrom ${when(a.cls.startTime)}\nto ${when(newStart)}?`
             : `MOVE ${who}'s class on ${when(a.cls.startTime)} to ${newTeacher ? newTeacher.name : 'another teacher'}${newStart ? ` at ${when(newStart)}` : ' (same time)'}?`;
@@ -251,7 +251,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
     return (
       <div style={{ marginTop: '10px', padding: '10px', backgroundColor: '#f8f9fa', borderRadius: '6px' }}>
         <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => setA({ type: 'postpone' })} style={btn(a.type === 'postpone' ? '#6c5ce7' : '#dfe6e9', a.type === 'postpone' ? 'white' : '#2d3436')}>🔁 Postpone</button>
+          <button type="button" onClick={() => setA({ type: 'postpone' })} style={btn(a.type === 'postpone' ? '#6c5ce7' : '#dfe6e9', a.type === 'postpone' ? 'white' : '#2d3436')}>🔁 Change class time</button>
           <button type="button" onClick={() => setA({ type: 'cancel' })} style={btn(a.type === 'cancel' ? '#e74c3c' : '#dfe6e9', a.type === 'cancel' ? 'white' : '#2d3436')}>🚫 Cancel</button>
         </div>
         {a.type === 'cancel' && (
@@ -269,7 +269,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
         )}
         {a.type === 'postpone' && (
           <>
-            {radio(`m-${a.cls.id}`, 'student', '1. Let the student choose (makeup credit + "choose a new time" message)', a.mode, (val) => { setA({ mode: val, newStart: '', manualTime: '' }); setActSlots(null); })}
+            {radio(`m-${a.cls.id}`, 'student', '1. The student chooses the new time later (makeup credit + "choose the new time" message)', a.mode, (val) => { setA({ mode: val, newStart: '', manualTime: '' }); setActSlots(null); })}
             {radio(`m-${a.cls.id}`, 'time', "2. I'll pick the new time", a.mode, (val) => { setA({ mode: val, newStart: '', manualTime: '' }); if (info.teacher) loadActSlots(info.teacher.id); })}
             {radio(`m-${a.cls.id}`, 'teacher', '3. Move to another teacher', a.mode, (val) => { setA({ mode: val, newStart: '', manualTime: '', newTeacherId: '' }); setActSlots(null); })}
             {a.mode === 'time' && (info.teacher
@@ -295,7 +295,7 @@ function AdminManageWindow({ apiUrl, studentId: initialStudentId, focusEvent, on
           <>
             <input type="text" placeholder="Reason (optional, saved in the history)" value={a.reason} onChange={(e) => setA({ reason: e.target.value })} style={{ ...input, marginTop: '10px' }} />
             <button onClick={submitAction} disabled={busy} style={{ ...btn(busy ? '#b2bec3' : (a.type === 'cancel' ? '#e74c3c' : '#6c5ce7')), width: '100%', marginTop: '10px', padding: '10px' }}>
-              {busy ? 'Working...' : a.type === 'cancel' ? '🚫 Cancel this class' : '🔁 Postpone this class'}
+              {busy ? 'Working...' : a.type === 'cancel' ? '🚫 Cancel this class' : '🔁 Change this class time'}
             </button>
           </>
         )}

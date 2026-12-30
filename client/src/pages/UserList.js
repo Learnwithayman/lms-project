@@ -948,7 +948,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                       <>
                         <button onClick={() => openAssignModal(user)} style={{ fontSize: '12px', padding: '5px 10px', backgroundColor: '#9b59b6', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>🧑‍🏫 Assign</button>
                         <button onClick={() => openWallet(user)} style={{ fontSize: '12px', padding: '5px 10px', backgroundColor: '#f39c12', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>💳 Wallet & Sync</button>
-                        <button onClick={() => setManageStudentId(user._id)} title="Postpone, cancel, add credits, book makeups / extra classes" style={{ fontSize: '12px', padding: '5px 10px', backgroundColor: '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>🛠️ Manage</button>
+                        <button onClick={() => setManageStudentId(user._id)} title="Change a class time, cancel, add credits, book makeups / extra classes" style={{ fontSize: '12px', padding: '5px 10px', backgroundColor: '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>🛠️ Manage</button>
                       </>
                     )}
                     <button onClick={() => handleDelete(user._id)} className="role-admin" style={{ fontSize: '12px', padding: '5px 10px', border: 'none', cursor: 'pointer', color: 'white', borderRadius: '5px' }}>Delete</button>
@@ -1218,7 +1218,7 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
 
             {/* 🛠️ STEP 11: classes, credits and booking for this student (replaces the silent "Grant Makeup Credit" form); 11b: moved to the top */}
             <div style={{ backgroundColor: '#eaf2fb', padding: '14px 16px', borderRadius: '8px', border: '1px solid #cfe2f6', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <p style={{ margin: 0, flex: '1 1 260px', fontSize: '13px', color: '#636e72' }}><b style={{ color: '#0984e3' }}>🛠️ Classes, credits & booking:</b> postpone or cancel a class, add a makeup credit, or book a makeup / extra class. Every change goes to Google Calendar and to the student's and teacher's WhatsApp groups.</p>
+              <p style={{ margin: 0, flex: '1 1 260px', fontSize: '13px', color: '#636e72' }}><b style={{ color: '#0984e3' }}>🛠️ Classes, credits & booking:</b> change a class time or cancel a class, add a makeup credit, or book a makeup / extra class. Every change goes to Google Calendar and to the student's and teacher's WhatsApp groups.</p>
               <button type="button" onClick={() => setManageStudentId(selectedStudent._id)} style={{ padding: '10px 16px', backgroundColor: '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>
                 🛠️ Open Manage window
               </button>
@@ -1464,14 +1464,14 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
               {(launched || testStudents.includes(String(selectedStudent._id))) && <button type="button" onClick={() => navigate(`/class-history?student=${selectedStudent._id}`)} style={{ float: 'right', padding: '7px 12px', backgroundColor: '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>🕰 Class history</button>}
               <h3 style={{ margin: '0 0 10px 0', color: '#2d3436', fontSize: '16px' }}>📜 Class changes</h3>
               {classChanges === null ? <p style={{ margin: 0, fontSize: '13px' }}>Loading...</p> : classChanges.length === 0 ? (
-                <p style={{ margin: 0, fontSize: '13px', color: '#636e72' }}>No postponed, moved or cancelled classes yet.</p>
+                <p style={{ margin: 0, fontSize: '13px', color: '#636e72' }}>No changed or cancelled classes yet.</p>
               ) : (
                 <div style={{ maxHeight: '220px', overflowY: 'auto' }}>
                   {classChanges.map((c) => {
                     const fmt = (d) => d ? new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
                     const label = {
-                      postpone: '🔁 Postponed',
-                      move: '🔁 Moved',
+                      postpone: '🔁 Time changed (new time later)',
+                      move: '🔁 Time changed',
                       'teacher-change': '👨‍🏫 Moved to another teacher',
                       cancel: '🚫 Cancelled',
                       book: '📅 Makeup booked'

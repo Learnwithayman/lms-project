@@ -763,7 +763,8 @@ function Dashboard() {
   };
 
   const handlePostpone = async (cls) => {
-    if (!window.confirm(`Postpone "${cls.title}"?\n\nYou will get a makeup credit and choose a new time with your teacher.`)) return;
+    // 🕒 Row 58 (30 Dec): "Postpone" is now "Change class time" (a class can move earlier too); this is the "choose the new time later" path.
+    if (!window.confirm(`Change the time of "${cls.title}" and choose the new time later?\n\nYou will get a makeup credit and choose the new time with your teacher.`)) return;
     setPostponingId(cls.id);
     try {
       let res;
@@ -784,10 +785,10 @@ function Dashboard() {
       if (res.data.fresh) {
         openBooking(res.data.teacherId, res.data.studentId);
       } else {
-        alert("✅ Class postponed.\n\nYour teacher is updating their schedule. You will get a WhatsApp message when you can choose your new time.");
+        alert("✅ Your class time will be changed.\n\nYour teacher is updating their schedule. You will get a WhatsApp message when you can choose the new time.");
       }
     } catch (error) {
-      alert(`❌ ${error.response?.data?.message || 'Could not postpone this class.'}`);
+      alert(`❌ ${error.response?.data?.message || 'Could not change the time of this class.'}`);
     } finally {
       setPostponingId(null);
     }
@@ -1225,7 +1226,7 @@ function Dashboard() {
           <div style={{ backgroundColor: needsAction ? '#fff3cd' : 'white', border: needsAction ? '2px solid #f39c12' : '1px solid #dfe6e9', padding: '15px 20px', borderRadius: '10px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <div style={{ color: '#2d3436' }}>
               {waiting.length > 0 ? (
-                <strong>🔁 {waiting.join(', ')} postponed and {waiting.length === 1 ? 'is' : 'are'} waiting for your schedule update.</strong>
+                <strong>🔁 {waiting.join(', ')} changed a class time and {waiting.length === 1 ? 'is' : 'are'} waiting for your schedule update.</strong>
               ) : !mySchedule.fresh ? (
                 <strong>🗓️ Weekly schedule check: please review your free hours for this week.</strong>
               ) : (
@@ -1707,14 +1708,14 @@ function Dashboard() {
                   {user?.role?.toLowerCase() === 'student' && cls.id && (
                     startDateObj.getTime() - nowTick >= 5 * 60 * 60 * 1000 ? (
                       <>
-                      {/* 🕒 Item 54: move only this class to a free time (a group class: the admin moves it) */}
-                      {!cls.groupId && <button onClick={() => setChangeCls(cls)} style={{ backgroundColor: '#0984e3', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>🕒 Change this class time</button>}
-                      <button onClick={() => handlePostpone(cls)} disabled={postponingId === cls.id} style={{ backgroundColor: '#6c5ce7', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: postponingId === cls.id ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                        {postponingId === cls.id ? 'Postponing...' : '⏸ Postpone (book later)'}
+                      {/* 🕒 Item 54 + Row 58: ONE "Change class time" button. Inside: pick a free time now, or choose the new
+                          time later (makeup credit). A group class can't be moved by the family, so it goes straight to "later". */}
+                      <button onClick={() => (cls.groupId ? handlePostpone(cls) : setChangeCls(cls))} disabled={postponingId === cls.id} style={{ backgroundColor: '#0984e3', color: 'white', padding: '10px 15px', border: 'none', borderRadius: '6px', cursor: postponingId === cls.id ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
+                        {postponingId === cls.id ? 'Changing...' : '🕒 Change class time'}
                       </button>
                       </>
                     ) : (
-                      <span title="Classes can be changed or postponed online up to 5 hours before they start. For an emergency, please contact the admin." style={{ color: '#b2bec3', fontSize: '13px', fontWeight: 'bold' }}>🔒 Change / Postpone closed (under 5 hours)</span>
+                      <span title="A class time can be changed online up to 5 hours before it starts. For an emergency, please contact the admin." style={{ color: '#b2bec3', fontSize: '13px', fontWeight: 'bold' }}>🔒 Changing the time is closed (under 5 hours)</span>
                     )
                   )}
                 </div>
