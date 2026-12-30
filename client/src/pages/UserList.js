@@ -15,6 +15,7 @@ const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onren
 function UserList() {
   const { launched, testStudents } = useFreshStart(); // 🌱 Item 47 step 12
   const [tempFor, setTempFor] = useState(null); // 🔐 step 12a: { id, password, text } shown once
+  const [linkFor, setLinkFor] = useState(null); // 🔗 Row 60: { id, url, backupUrl, text } shown once
   const [users, setUsers] = useState([]);
   const navigate = useNavigate();
 
@@ -752,8 +753,19 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
     } catch (err) { setTempFor({ id: editForm._id, password: '', text: `❌ ${err.response?.data?.message || 'No answer. Please try again.'}` }); }
   };
 
+  // 🔗 Row 60 (31 Dec): forgot password → a one-click login link (once, 48 hours); they choose a new password on it
+  const makeLink = async () => {
+    if (!window.confirm(`Make a login link for ${editForm.name}?\n\nThey tap it, choose a new password, and they are in. It works once, for 48 hours. An older link stops working.`)) return;
+    const send = window.confirm('Send it to their WhatsApp group too?\n\nOK = send it · Cancel = only show it to me');
+    try {
+      const { data } = await axios.post(`${API_URL}/api/passwords/${editForm._id}/link`, { send }, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      setLinkFor({ id: editForm._id, url: data.url, backupUrl: data.backupUrl, text: data.sent ? 'Sent to their WhatsApp group.' : `Shown only here, only now${send ? ` (NOT sent: ${data.why})` : ''}. Copy it and send it to ${data.name} yourself.` });
+    } catch (err) { setLinkFor({ id: editForm._id, url: '', text: `❌ ${err.response?.data?.message || 'No answer. Please try again.'}` }); }
+  };
+
   const openEditModal = (user) => {
     setTempFor(null);
+    setLinkFor(null);
     setEditForm({
       _id: user._id,
       name: user.name || '',
@@ -1090,6 +1102,25 @@ Their teacher(s) and the student group will get a WhatsApp message. You can undo
                     <div style={{ marginBottom: '6px' }}>{editForm.passwordKind === 'own' ? '✅ They chose their own password (nobody can see it).' : editForm.passwordKind === 'temp' ? '🕒 They have a temporary password.' : '🕒 They have not chosen their own password yet.'}</div>
                     <button type="button" onClick={makeTemp} style={{ padding: '7px 12px', backgroundColor: '#e17055', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>New temporary password</button>
                     {tempFor?.id === editForm._id && <p role="status" style={{ margin: '8px 0 0' }}>{tempFor.password && <>Temporary password: <b style={{ fontSize: '17px', letterSpacing: '1px', userSelect: 'all' }}>{tempFor.password}</b><br /></>}{tempFor.text}</p>}
+                  </div>
+                )}
+                {/* 🔗 Row 60: forgot password → a one-click login link (any student or teacher, before or after the launch) */}
+                {['student', 'teacher'].includes(editForm.role) && (
+                  <div style={{ marginTop: '10px', borderTop: '1px solid #f6d58e', paddingTop: '10px', fontSize: '13px' }}>
+                    <button type="button" onClick={makeLink} style={{ padding: '7px 12px', backgroundColor: '#0984e3', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>🔗 Make a login link (forgot password)</button>
+                    {linkFor?.id === editForm._id && (
+                      <div role="status" style={{ margin: '8px 0 0' }}>
+                        {linkFor.url && <>
+                          <div>Login link (once, 48 hours):</div>
+                          <div style={{ wordBreak: 'break-all', userSelect: 'all', fontWeight: 'bold', background: '#f1f2f6', padding: '6px', borderRadius: '4px', margin: '3px 0' }}>{linkFor.url}</div>
+                          <div style={{ marginTop: '4px' }}>If the normal LMS does not open (Egypt): the backup link</div>
+                          <div style={{ wordBreak: 'break-all', userSelect: 'all', background: '#f1f2f6', padding: '6px', borderRadius: '4px', margin: '3px 0' }}>{linkFor.backupUrl}</div>
+                          <button type="button" onClick={() => navigator.clipboard && navigator.clipboard.writeText(linkFor.url)} style={{ padding: '5px 10px', fontSize: '12px', cursor: 'pointer', marginRight: '6px' }}>📋 Copy link</button>
+                          <button type="button" onClick={() => navigator.clipboard && navigator.clipboard.writeText(linkFor.backupUrl)} style={{ padding: '5px 10px', fontSize: '12px', cursor: 'pointer' }}>📋 Copy backup link</button>
+                        </>}
+                        <div style={{ marginTop: '4px' }}>{linkFor.text}</div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

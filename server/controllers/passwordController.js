@@ -39,4 +39,36 @@ const temporary = asyncHandler(async (req, res) => {
   res.json({ name: user.name, password, sent, why: req.body?.send === true && !sent ? group.why || 'the phone did not take the message' : '' });
 });
 
-module.exports = { mine, temporary };
+// 🔗 Row 60 (31 Dec): a one-click login link (forgot password). Students and teachers only; works once, for 48 hours.
+const SITE = 'https://lms.learnwithayman.com';
+const BACKUP = 'https://lms-backup.dawn-fog-4fdf.workers.dev'; // 🔗 Row 57: when the normal link does not open in Egypt
+const linkText = (user, url) => `السلام عليكم / Assalamu Alaikum 🌿\n\n🔗 *Your login link, ${user.name}*\n${url}\n\nTap it, choose your new password, and you are in your account.\nThe link works *once* and for *${P.LINK_HOURS} hours*.\n\n*Learn With Ayman Team*`;
+
+// POST /api/passwords/:id/link { send } (admin) → the link, shown once
+const link = asyncHandler(async (req, res) => {
+  const user = mongoose.Types.ObjectId.isValid(req.params.id) ? await User.findById(req.params.id) : null;
+  if (!user || !['student', 'teacher'].includes(String(user.role || '').toLowerCase())) refuse(res, 404, 'A login link is only for students and teachers.');
+  const secret = await P.makeLink(user);
+  const pathPart = `/login-link?t=${secret}`;
+  const group = req.body?.send === true ? await ownGroup(user) : {};
+  let sent = false;
+  if (group.link) sent = !!(await require('../utils/whatsappBot').sendMessage(group.link, linkText(user, SITE + pathPart)));
+  res.json({ name: user.name, url: SITE + pathPart, backupUrl: BACKUP + pathPart, hours: P.LINK_HOURS, sent, why: req.body?.send === true && !sent ? group.why || 'the phone did not take the message' : '' });
+});
+
+// GET /api/passwords/link/check?t= (no login) → whose link it is, if it still works
+const linkCheck = asyncHandler(async (req, res) => {
+  const user = await P.linkUser(req.query?.t);
+  if (!user) refuse(res, 410, 'This link has expired or was already used. Please ask the academy for a new one.');
+  res.json({ name: user.name, email: user.email });
+});
+
+// POST /api/passwords/link/use { t, password } (no login) → the new password is saved and they are logged in
+const linkUse = asyncHandler(async (req, res) => {
+  let user;
+  try { user = await P.useLink(req.body?.t, req.body?.password); } catch (err) { if (err.forPage) refuse(res, 400, err.message); throw err; }
+  const token = require('jsonwebtoken').sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '30d' });
+  res.json({ _id: user.id, name: user.name, email: user.email, role: user.role, teacherGroupId: user.teacherGroupId, currency: user.currency, token });
+});
+
+module.exports = { mine, temporary, link, linkCheck, linkUse };

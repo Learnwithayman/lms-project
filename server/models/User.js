@@ -21,6 +21,9 @@ const userSchema = mongoose.Schema(
     email: { type: String, required: true, unique: true },
     password: { type: String, required: true },
     passwordKind: { type: String, enum: ['', 'own', 'temp'], default: '' }, // 🔐 Item 47 step 12a: '' = given by the academy, 'own' = chosen by the person
+    // 🔗 Row 60 (31 Dec): a one-click login link from the admin (forgot password). Only a hash is saved; it works once, for 48 hours.
+    loginLinkHash: { type: String, default: '' },
+    loginLinkExpires: { type: Date, default: null },
     role: {
       type: String,
       enum: ['student', 'teacher', 'admin', 'owner'], // 💼 Item 10: 'owner' = the separate owner account (Owner Dashboard only)
