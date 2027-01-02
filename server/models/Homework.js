@@ -32,7 +32,8 @@ const homeworkSchema = new mongoose.Schema({
   work: {
     text: { type: String, default: '' },
     note: { type: String, default: '' }, // a few words to the teacher
-    files: [{ type: mongoose.Schema.Types.ObjectId, ref: 'StoredFile' }]
+    files: [{ type: mongoose.Schema.Types.ObjectId, ref: 'StoredFile' }],
+    links: [{ type: String }] // 📎 2 Jan 2027: with every kind of homework, like the files
   },
   // ✅ Step 6 (27 Dec): every time the teacher went over it in class. again = back to "to do"; before = to undo a wrong tap
   checks: [{

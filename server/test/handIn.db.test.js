@@ -124,7 +124,7 @@ describe('📥 Hand in the homework', { skip: H.SKIP }, () => {
     await give(zed, [page({ handIn: 'writing' }), page({ handIn: 'class', page: '15' })]);
     const w = await one({ handIn: 'writing' }); const c = await one({ handIn: 'class' });
     assert.equal((await call(zed, 'PUT', `/api/homework/${w}/hand-in`, { text: '  ' })).status, 400);
-    assert.equal((await call(zed, 'POST', `/api/homework/${w}/files`, JPG)).status, 400);
+    assert.equal((await call(zed, 'POST', `/api/homework/${w}/files`, JPG)).status, 200); // 📎 2 Jan 2027: every kind of homework takes files
     const r = await call(zed, 'PUT', `/api/homework/${w}/hand-in`, { text: 'كتبتُ الواجب\nline 2' });
     assert.equal(r.data.homework.text, 'كتبتُ الواجب\nline 2');
     assert.equal((await call(zed, 'PUT', `/api/homework/${c}/hand-in`, { text: 'x' })).status, 400);

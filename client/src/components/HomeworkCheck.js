@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
+import { WorkShown } from './Attach'; // 📎 2 Jan 2027: links
 
 // ✅ ITEM 47 step 6 (27 Dec 2026): the teacher GOES OVER THE HOMEWORK IN CLASS (Ayman: no teacher work outside class time).
 // - On the class card, from 10 minutes before the class: "Homework to check", one line per homework (a group class: one line
@@ -181,6 +182,7 @@ export default function HomeworkCheck({ cls, inEndClass = false }) {
               <>
                 {W.toTeacher && <p dir="auto" style={{ background: '#fff8e1', borderRadius: '8px', padding: '8px 10px', margin: '0 0 10px' }}>💬 {W.toTeacher}</p>}
                 {W.text && <div dir="auto" style={{ background: '#f1f8ff', borderRadius: '8px', padding: '10px 12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginBottom: '10px', fontSize: '16px' }}>{W.text}</div>}
+                <WorkShown links={W.links} />
                 {W.files.map((f, i) => (
                   <a key={f.id} href={`${API_URL}${f.open}`} target="_blank" rel="noopener noreferrer" title="Open it big" style={{ display: 'block', marginBottom: '10px' }}>
                     {f.type === 'application/pdf' ? <span style={{ ...btn('#dfe6e9', '#2d3436'), display: 'inline-block' }}>📄 Open the PDF</span> : <img src={`${API_URL}${f.open}`} alt={`Homework ${i + 1}`} style={{ maxWidth: '100%', borderRadius: '8px', border: '1px solid #dfe6e9', display: 'block' }} />}

@@ -42,7 +42,7 @@ export const ClassroomsButton = ({ refresh }) => {
             {waiting.map((q) => (
               <div key={q.id} style={{ borderTop: '1px solid #f1f2f6', padding: '10px 0' }}>
                 <div style={{ fontSize: '13px', color: '#636e72' }}><b style={{ color: '#2d3436' }}>{q.name}</b> · {q.what} · {new Date(q.at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
-                <div dir="auto" style={{ margin: '4px 0 8px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{q.text}</div>
+                <div dir="auto" style={{ margin: '4px 0 8px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{q.text}{q.attached > 0 && <div style={{ fontSize: '13px', color: '#636e72' }}>📎 {q.attached} attached</div>}</div>
                 <button onClick={() => navigate(`/classroom?${q.kind}=${q.room}`)} style={btn('#1A4D2E')}>🏫 Open class</button>
               </div>
             ))}

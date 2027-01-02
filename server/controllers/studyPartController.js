@@ -4,6 +4,9 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Group = require('../models/Group');
 const SP = require('../utils/studyParts');
+const W = require('../utils/whatsappBot');
+
+const ADMIN_GROUP = process.env.ADMIN_WHATSAPP_NUMBER || 'https://chat.whatsapp.com/BYFE1IPRs2KGJNhGaxvpJd';
 
 // GET /api/study-parts → { subjects, parts } (any signed-in user)
 const getStudyParts = asyncHandler(async (req, res) => {
@@ -57,4 +60,25 @@ const getMyParts = asyncHandler(async (req, res) => {
   res.json({ subjects: SP.SUBJECTS, parts: mine });
 });
 
-module.exports = { getStudyParts, addStudyPart, saveStudentParts, saveGroupParts, getMyParts };
+// PUT /api/study-parts/class { class, part, on } → 2 Jan 2027 (Ayman): the teacher adds a subject (on) or takes their own away, for
+// the student or the group of the class they are in now. It works at once; the admin group gets one line.
+const saveClassPart = asyncHandler(async (req, res) => {
+  const { part, on } = req.body || {};
+  const now = await require('../utils/homework').classNow(req.user, typeof req.body?.class === 'string' ? req.body.class : '');
+  if (!now.ok) return res.status(403).json({ message: 'You can change the subjects at class time, from your class card: from 10 minutes before the class until 30 minutes after it.' });
+  const p = (await SP.listParts()).find((x) => x.key === part);
+  if (!p || typeof on !== 'boolean') return res.status(400).json({ message: 'Choose a subject from the list.' });
+  if (on && p.key === SP.FIQH) return res.status(400).json({ message: 'Choose the school of Fiqh (Hanafi, Maliki, Shafi\'i or Hanbali).' });
+  const where = { teacher: req.user, group: now.group, student: now.group ? null : now.users[0]._id, part: p.key };
+  const out = on ? await SP.teacherAdds(where) : await SP.teacherTakesAway(where);
+  if (out.other) return res.status(409).json({ message: `This subject is with ${out.other}. Please ask the admin.` });
+  if (!on && !out.changed) return res.status(409).json({ message: 'You can take away only a subject that is yours. Please ask the admin.' });
+  if (out.changed) {
+    const group = now.group ? await Group.findById(now.group, 'name').lean() : null;
+    const who = group ? `the group "${group.name}"` : now.users[0].name;
+    Promise.resolve(W.sendMessage(ADMIN_GROUP, `📘 *Subject ${on ? 'added' : 'taken away'}*\n${req.user.name}: *${p.label}* ${on ? 'for' : 'from'} ${who}.`)).catch(() => {});
+  }
+  res.json({ part: p.key, on, changed: out.changed });
+});
+
+module.exports = { saveClassPart, getStudyParts, addStudyPart, saveStudentParts, saveGroupParts, getMyParts };

@@ -393,11 +393,12 @@ function Dashboard() {
 
   // ⚡ Row 61 (2 Jan 2027): 1) the cards at once (light), 2) then the same cards with their extras (study parts, homework,
   // lesson), put into the cards already shown. A card removed meanwhile (End Class) stays removed.
-  const fetchClasses = async (token) => {
+  // quiet (📘 a subject was changed): the cards stay as they are until the full ones come, so nothing typed in End Class is lost
+  const fetchClasses = async (token, quiet = false) => {
     const call = ++classesCall.current;
-    let shown = false; // the quick cards are on the page
+    let shown = quiet; // the quick cards are on the page
     const config = { headers: { Authorization: `Bearer ${token}` } };
-    try {
+    if (!quiet) try {
       const res = await axios.get(`${API_URL}/api/schedule/google-calendar`, { ...config, params: { light: 1 } });
       if (call !== classesCall.current) return;
       setClasses(res.data);
@@ -1603,7 +1604,7 @@ function Dashboard() {
 
                     {/* 📘 ITEM 19 A0: TODAY'S STUDY PART (teacher taps to change; student only sees it) */}
                     {['teacher', 'student'].includes(user?.role?.toLowerCase()) && (
-                      <TodayParts cls={cls} isTeacher={user?.role?.toLowerCase() === 'teacher'} value={todayParts[classIdentifier]} onChange={(v) => setTodayParts(prev => ({ ...prev, [classIdentifier]: v }))} />
+                      <TodayParts cls={cls} isTeacher={user?.role?.toLowerCase() === 'teacher'} value={todayParts[classIdentifier]} onChange={(v) => setTodayParts(prev => ({ ...prev, [classIdentifier]: v }))} onSaved={() => fetchClasses(localStorage.getItem('token'), true)} />
                     )}
                     {/* 📖 ITEM 19 B3: today's lesson (Open slides / Choose another) + the group's catch-ups */}
                     {user?.role?.toLowerCase() === 'teacher' && cls.lessons?.length > 0 && (
@@ -2157,7 +2158,7 @@ function Dashboard() {
             {homeworkArgs(selectedClass) && (
               <>
                 <div style={{ marginTop: '14px' }} />
-                <TodayParts cls={selectedClass} isTeacher value={todayParts[currentClassId]} onChange={(v) => setTodayParts(prev => ({ ...prev, [currentClassId]: v }))} />
+                <TodayParts cls={selectedClass} isTeacher value={todayParts[currentClassId]} onChange={(v) => setTodayParts(prev => ({ ...prev, [currentClassId]: v }))} onSaved={() => fetchClasses(localStorage.getItem('token'), true)} />
                 <HomeworkForm short {...homeworkArgs(selectedClass)} classId={selectedClass.id} onChange={setHomework}
                   lessonRow={(part) => <EndClassLessons only={part} cls={selectedClass} todayKeys={todayParts[currentClassId] || selectedClass.studyParts?.guess || []} pick={lessonPick[currentClassId]} value={lessonResults} onChange={setLessonResults} presence={groupPresence} />} />
               </>

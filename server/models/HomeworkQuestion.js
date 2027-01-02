@@ -13,7 +13,11 @@ const homeworkQuestionSchema = new mongoose.Schema({
   child: { type: mongoose.Schema.Types.ObjectId, default: null }, // User.children
   group: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', default: null },
   teacher: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // who gave the homework
-  text: { type: String, required: true },
+  text: { type: String, default: '' }, // '' = only files or links
+  // 📎 2 Jan 2027 (Ayman): students attach their work freely. work = sent with "Attach my work", no homework needed (homework = its own _id)
+  work: { type: String, enum: ['', 'classwork', 'writing'], default: '' },
+  files: [{ type: mongoose.Schema.Types.ObjectId, ref: 'StoredFile' }],
+  links: [{ type: String }],
   at: { type: Date, default: Date.now },
   open: { type: Boolean, default: true },
   answer: { type: String, default: '' }, // '' = answered in class (or read)

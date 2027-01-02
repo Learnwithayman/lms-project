@@ -110,7 +110,8 @@ const attachToCards = async (cards, viewer, isTeacher) => {
     }
     if (!partEntries.length) return out;
     const mine = partEntries.filter((e) => byKey[e.part] && (!e.teacher || !teacherId || String(e.teacher) === teacherId));
-    const options = ordered(mine.map((e) => e.part));
+    const own = (p) => isTeacher && (group || mine.some((e) => e.part === p.key && String(e.teacher || '') === teacherId)); // this teacher may take it away
+    const options = ordered(mine.map((e) => e.part)).map((p) => (own(p) ? { ...p, own: true } : p));
     if (!options.length) return out;
 
     // The last class of this teacher with this student (or group) that saved its parts
@@ -183,4 +184,32 @@ const attachToCards = async (cards, viewer, isTeacher) => {
   });
 };
 
-module.exports = { SUBJECTS, DEFAULT_PARTS, listParts, addPart, cleanPartKeys, guessNext, attachToCards };
+// 📘 2 Jan 2027 (Ayman): THE TEACHER CHOOSES THE SUBJECTS of the student (or group) of the class they are in now.
+// A subject of another teacher is never touched; a general "Fiqh" (no lessons) gives way to a school of Fiqh.
+const FIQH = 'islamic_fiqh';
+const teacherAdds = async ({ teacher, student, group, part }) => {
+  const User = require('../models/User');
+  const me = teacher._id;
+  if (group) {
+    const Group = require('../models/Group');
+    const put = await Group.updateOne({ _id: group, studyParts: { $ne: part } }, { $push: { studyParts: part } });
+    if (part.startsWith(`${FIQH}_`)) await Group.updateOne({ _id: group }, { $pull: { studyParts: FIQH } });
+    return { changed: put.modifiedCount > 0 };
+  }
+  let put = await User.updateOne({ _id: student, studyParts: { $elemMatch: { part, teacher: null } } }, { $set: { 'studyParts.$.teacher': me } }); // nobody's yet
+  if (!put.modifiedCount) put = await User.updateOne({ _id: student, 'studyParts.part': { $ne: part } }, { $push: { studyParts: { part, teacher: me } } });
+  if (!put.modifiedCount) {
+    const now = ((await User.findById(student, 'studyParts').populate('studyParts.teacher', 'name').lean())?.studyParts || []).find((e) => e.part === part);
+    if (String(now?.teacher?._id || '') !== String(me)) return { changed: false, other: now?.teacher?.name || 'another teacher' };
+  }
+  if (part.startsWith(`${FIQH}_`)) await User.updateOne({ _id: student }, { $pull: { studyParts: { part: FIQH, teacher: { $in: [null, me] } } } });
+  return { changed: put.modifiedCount > 0 };
+};
+const teacherTakesAway = async ({ teacher, student, group, part }) => {
+  const put = group
+    ? await require('../models/Group').updateOne({ _id: group, studyParts: part }, { $pull: { studyParts: part } })
+    : await require('../models/User').updateOne({ _id: student, studyParts: { $elemMatch: { part, teacher: teacher._id } } }, { $pull: { studyParts: { part, teacher: teacher._id } } });
+  return { changed: put.modifiedCount > 0 };
+};
+
+module.exports = { FIQH, teacherAdds, teacherTakesAway, SUBJECTS, DEFAULT_PARTS, listParts, addPart, cleanPartKeys, guessNext, attachToCards };

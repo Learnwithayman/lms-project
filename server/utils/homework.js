@@ -9,6 +9,7 @@ const { surahInfo } = require('./surahs');
 const FIX_HOURS = 24; // the teacher can correct their own homework for a day
 const MAX_ITEMS = 3; // per subject (and child)
 const MAX_FILES = 5; // photos / PDFs of one handed-in homework
+const MAX_LINKS = 3;
 const VERBS = { memorize: 'Memorize', revise: 'Revise', read: 'Read', copy: 'Copy', write: 'Write', answer: 'Answer', practice: 'Practice' };
 const VERSE_KINDS = ['memorize', 'revise', 'read'];
 const KINDS = { verses: VERSE_KINDS, arabic: ['read', 'copy', 'write'], topic: ['read', 'answer', 'practice'] };
@@ -30,7 +31,7 @@ const pointOf = (p) => {
   return s && Number.isInteger(ayah) && ayah >= 1 && ayah <= s.ayahs ? { surah: s.number, ayah } : null;
 };
 // 📥 Step 5: the student has already sent something for this homework (✅ step 6: or the teacher went over it)
-const hasWork = (h) => h.status !== 'todo' || !!h.work?.files?.length || !!h.work?.text || !!h.checks?.length;
+const hasWork = (h) => h.status !== 'todo' || !!h.work?.files?.length || !!h.work?.links?.length || !!h.work?.text || !!h.checks?.length;
 const dayOf = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
 // "Memorize Al-Mulk 11-15" · "Copy page 14 (My book)" · the typed text
@@ -277,4 +278,4 @@ const markListed = async (work) => {
   work.forEach((w) => { if (rows.some((h) => String(h.sentLesson) === w.id && String(h.child || '') === (w.child || ''))) w.inHomework = true; });
 };
 
-module.exports = { classNow, isForClass, checkedNow, toCheck, markListed, FIX_HOURS, MAX_FILES, formOf, whatText, activeChildren, isOnForSession, saveForSession, saveFromEndClass, lastOf, cardInfo };
+module.exports = { classNow, isForClass, checkedNow, toCheck, markListed, FIX_HOURS, MAX_FILES, MAX_LINKS, formOf, whatText, activeChildren, isOnForSession, saveForSession, saveFromEndClass, lastOf, cardInfo };

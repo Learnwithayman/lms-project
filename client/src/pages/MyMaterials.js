@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import HandIn, { Checked } from '../components/HandIn'; // 📥 step 5
+import { WorkShown } from '../components/Attach'; // 📎 2 Jan 2027: links
 import OpenMaterial, { kindText } from '../components/OpenMaterial'; // 📎 step 7
 import { MyLetters } from '../components/LetterTracker'; // 🔤 step 8
 import { RecentHomework } from '../components/HomeworkForm'; // ✏️ the teacher's correction
@@ -56,6 +57,7 @@ const TeacherLine = ({ h, label, material, questions, admin }) => (
     {h.note && <div style={{ fontSize: '14px', marginTop: '2px' }}>💬 {h.note}</div>}
     {h.text && <div dir="auto" style={{ background: '#f8f9fa', borderRadius: '8px', padding: '8px 10px', marginTop: '6px', fontSize: '14px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{h.text}</div>}
     {h.files.length > 0 && <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>{h.files.map((f, i) => <OpenMaterial key={f.id} m={f} label={f.type === 'application/pdf' ? `📄 PDF ${i + 1}` : `📷 Photo ${i + 1}`} />)}</div>}
+    <WorkShown links={h.links} />
     {h.toTeacher && <div dir="auto" style={{ ...small, marginTop: '4px' }}>The student says: {h.toTeacher}</div>}
     <Checked h={h} />
     <AskBox h={h} list={questions.filter((q) => admin || !q.open)} />

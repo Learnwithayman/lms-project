@@ -31,7 +31,7 @@ const listOf = async (teacher) => {
     mine.forEach((q) => {
       const u = users.find((y) => String(y._id) === String(q.student));
       const child = q.child && (u.children || []).find((c) => String(c._id) === String(q.child));
-      waiting.push({ id: String(q._id), kind, room: String(x._id), name: [child ? child.name : u.name, kind === 'group' ? x.name : ''].filter(Boolean).join(', '), what: q.what, text: q.text, at: q.at });
+      waiting.push({ id: String(q._id), kind, room: String(x._id), name: [child ? child.name : u.name, kind === 'group' ? x.name : ''].filter(Boolean).join(', '), what: q.what, text: q.text, attached: (q.files || []).length + (q.links || []).length, at: q.at });
     });
     return { id: String(x._id), name: x.name, questions: mine.length };
   };

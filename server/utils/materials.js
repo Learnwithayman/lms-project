@@ -19,6 +19,12 @@ const cleanUrl = (raw) => {
   if (u.username || u.password || !/\.[a-z][a-z0-9-]+$/i.test(u.hostname) || u.href.length > 600) throw say('This link is not complete. Please copy it again.');
   return u.href;
 };
+// 📎 The links a student adds to their work → clean addresses, each once
+const cleanLinks = (list, max) => {
+  const out = [...new Set((Array.isArray(list) ? list : []).filter((x) => typeof x === 'string' && x.trim()).slice(0, 20).map(cleanUrl))];
+  if (out.length > max) throw say(`Up to ${max} links.`);
+  return out;
+};
 // A YouTube video plays inside the LMS page → its id ('' = another site, or not one video)
 const youtubeId = (url) => {
   try {
@@ -109,4 +115,4 @@ const dropFile = async (fileId) => {
   await file.save();
 };
 
-module.exports = { MAX_EXTRAS, isId, cleanUrl, youtubeId, opener, filesOf, shown, ofStudent, classParts, childrenOf, recipients, giveLibrary, forHomework, dropFile };
+module.exports = { MAX_EXTRAS, isId, cleanUrl, cleanLinks, youtubeId, opener, filesOf, shown, ofStudent, classParts, childrenOf, recipients, giveLibrary, forHomework, dropFile };

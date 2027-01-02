@@ -1,25 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { prepareFile, sizeText } from '../utils/photo';
+import { LinkAdder } from './Attach'; // 📎 2 Jan 2027
 
 // 📥 ITEM 47 step 5 (26 Dec 2026): the student HANDS IN a homework. h = one homework from the server; onChange gets it back
 // after every change. One clear button, by the way the teacher picked: a photo or file, writing, or "I practiced it"
 // (say it in class: nothing to send). open = always open (the lesson page: "I finished the homework").
+// 📎 2 Jan 2027 (Ayman): photos, PDF files and links go with EVERY kind of homework (writing, and "say it in class" too).
 // Each photo is sent the moment it is chosen; what is typed is kept on this phone until it is sent.
 const API_URL = process.env.REACT_APP_API_URL || 'https://lms-backend-02zs.onrender.com';
 const auth = (more) => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}`, ...more } });
 const MAX_FILES = 5;
 
 const EN = {
-  file: '📷 Hand in', writing: '✍️ Write it', practiced: '👍 I practiced it', practicedOn: '👍 Practiced', undo: 'Undo',
+  file: '📷 Hand in', writing: '✍️ Write it or attach it', attach: '📎 Attach my work', maybe: 'You say this in class. If you like, you can send something too.', practiced: '👍 I practiced it', practicedOn: '👍 Practiced', undo: 'Undo',
   done: 'Handed in ✓', see: 'See or change', close: 'Close', take: '📷 Take a photo', choose: '📁 Choose photos or PDF',
   only: 'Only your homework in the photo, please. Up to 5 photos or PDF files.', sending: 'Sending', saving: 'Saving...', wait: 'One moment...', saved: 'Saved ✓',
   notSaved: 'NOT saved', again: 'Try again', off: 'Take off', text: 'Write your homework here', textMore: 'Write something (optional)', note: 'A note to your teacher (optional)',
   hand: 'Hand in', change: 'Save the change', finish: '✅ I finished the homework', quiz: 'First do the quiz above. Then tap "I finished the homework".', more: 'You can add a photo or write something. You don\'t have to.',
-  pending: 'One file is not saved. Tap "Try again", or take it off.', full: 'Up to 5 photos or files for one homework.', noNet: 'No answer from the LMS. Check the internet and try again.', wrong: 'Something went wrong. Please try again.', photo: 'Photo', letters: 'letters left'
+  orPhoto: 'Or attach a photo of your writing, a PDF or a link:', pending: 'One file is not saved. Tap "Try again", or take it off.', full: 'Up to 5 photos or files for one homework.', noNet: 'No answer from the LMS. Check the internet and try again.', wrong: 'Something went wrong. Please try again.', photo: 'Photo', letters: 'letters left'
 };
 const AR = {
-  ...EN, done: 'تم التسليم ✓', see: 'شاهد أو عدّل', close: 'إغلاق', take: '📷 التقط صورة', choose: '📁 اختر صورًا أو ملف PDF',
+  ...EN, orPhoto: 'أو أرفق صورة لما كتبته، أو ملف PDF، أو رابطًا:', done: 'تم التسليم ✓', see: 'شاهد أو عدّل', close: 'إغلاق', take: '📷 التقط صورة', choose: '📁 اختر صورًا أو ملف PDF',
   only: 'من فضلك، الواجب فقط في الصورة. حتى ٥ صور أو ملفات PDF.', sending: 'جارٍ الإرسال', saving: 'جارٍ الحفظ...', wait: 'لحظة...', saved: 'حُفظ ✓',
   notSaved: 'لم يُحفظ', again: 'حاول مرة أخرى', off: 'احذف', textMore: 'اكتب شيئًا (اختياري)', note: 'ملاحظة لمعلمك (اختياري)',
   change: 'احفظ التعديل', finish: '✅ أنهيت الواجب', quiz: 'أجب عن الاختبار أعلاه أولًا، ثم اضغط «أنهيت الواجب».', more: 'يمكنك إضافة صورة أو كتابة شيء، وليس ذلك مطلوبًا.',
@@ -57,6 +59,8 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
   const [open, setOpen] = useState(always);
   const [text, setText] = useState(draft?.text ?? h.text);
   const [note, setNote] = useState(draft?.note ?? h.toTeacher);
+  const [links, setLinks] = useState(draft?.links ?? h.links ?? []);
+  const [typed, setTyped] = useState('');
   const [queue, setQueue] = useState([]); // chosen, not saved yet: [{ key, blob, isPdf, preview, pct, error }]
   const [previews, setPreviews] = useState({}); // saved file id → the picture that is still on this phone
   const [busy, setBusy] = useState(false);
@@ -70,8 +74,8 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
   }, []);
 
   const type = (patch) => {
-    const next = { text, note, ...patch };
-    setText(next.text); setNote(next.note); setProblem('');
+    const next = { text, note, links, ...patch };
+    setText(next.text); setNote(next.note); setLinks(next.links); setProblem('');
     keepDraft(h.id, next);
   };
   const patchOne = (key, patch) => { if (alive.current) setQueue((q) => q.map((x) => (x.key === key ? { ...x, ...patch } : x))); };
@@ -133,8 +137,10 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
   const takeOff = (f) => act(() => axios.delete(`${url}/files/${f.id}`, auth()));
   const handIn = async () => {
     if (queue.length) { setProblem(S.pending); return; }
-    if (await act(() => axios.put(`${url}/hand-in`, { text, note }, { ...auth(), timeout: 60000 }))) {
+    const all = [...links, typed.trim()].filter(Boolean);
+    if (await act(() => axios.put(`${url}/hand-in`, { text, note, links: all }, { ...auth(), timeout: 60000 }))) {
       keepDraft(h.id, null);
+      if (alive.current) { setLinks(all); setTyped(''); }
       if (alive.current && !always) setOpen(false);
     }
   };
@@ -142,12 +148,13 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
 
   if (h.checked?.result === 'done') return always ? <Checked h={h} ar={ar} /> : null; // gone over: nothing to change any more
   const wrong = problem && <p role="alert" style={{ color: '#c0392b', margin: '8px 0 0', fontSize: '14px' }}>{problem}</p>;
-  if (h.handIn === 'class') {
+  if (h.handIn === 'class' && !open && !h.handedAt) {
     return (
       <div>
         {h.practicedAt
           ? <span style={{ color: '#1e8449', fontWeight: 'bold', fontSize: '14px' }}>{S.practicedOn} <button type="button" disabled={busy} onClick={() => practiced(false)} style={{ background: 'none', border: 'none', color: '#636e72', textDecoration: 'underline', cursor: 'pointer', fontSize: '13px', padding: '4px' }}>{S.undo}</button></span>
           : <button type="button" disabled={busy} onClick={() => practiced(true)} style={btn('#dfe6e9', '#2d3436')}>{S.practiced}</button>}
+        {' '}<button type="button" onClick={() => setOpen(true)} style={btn('#dfe6e9', '#2d3436')}>{S.attach}</button>
         {wrong}
       </div>
     );
@@ -161,7 +168,6 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
   }
 
   const lesson = h.handIn === 'lesson';
-  const files = h.handIn === 'file' || lesson;
   const writes = h.handIn === 'writing' || lesson;
   const thumb = { width: '92px', height: '92px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #dfe6e9', display: 'block' };
   const card = { width: '92px', fontSize: '12px', textAlign: 'center' };
@@ -171,13 +177,22 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
     <label style={{ ...btn(color), opacity: busy ? 0.5 : 1 }}>{label}<input type="file" disabled={busy} onChange={pick} style={hidden} {...extra} /></label>
   );
   const notYet = lesson && !quizDone;
-  const empty = (h.handIn === 'file' && !h.files.length) || (h.handIn === 'writing' && !text.trim()) || notYet;
+  const empty = lesson ? notYet : !h.files.length && !links.length && !typed.trim() && !(writes && text.trim());
+  const writing = writes && (
+    <>
+      <textarea dir="auto" aria-label={lesson ? S.textMore : S.text} value={text} maxLength={3000} rows={lesson ? 3 : 7} onChange={(e) => type({ text: e.target.value })} placeholder={lesson ? S.textMore : S.text} style={field} />
+      {text.length > 2700 && <span style={small}>{3000 - text.length} {S.letters}</span>}
+    </>
+  );
   return (
     <div dir={ar ? 'rtl' : 'ltr'} style={{ border: '2px solid #00b894', borderRadius: '10px', padding: '12px 14px', background: '#fff', width: '100%', boxSizing: 'border-box' }}>
       {always && <Checked h={h} ar={ar} />}
       {handed && <div style={{ marginBottom: '8px' }}>{handed}</div>}
       {lesson && <p style={{ ...small, margin: '0 0 8px' }}>{notYet ? S.quiz : S.more}</p>}
-      {files && (
+      {h.handIn === 'class' && <p style={{ ...small, margin: '0 0 8px' }}>{S.maybe}</p>}
+      {!lesson && writing}
+      {!lesson && writes && <p style={{ ...small, margin: '10px 0 8px' }}>{S.orPhoto}</p>}
+      {(
         <>
           {(h.files.length > 0 || queue.length > 0) && (
             <div style={{ ...row, alignItems: 'flex-start', marginBottom: '10px' }}>
@@ -210,14 +225,10 @@ export default function HandIn({ h, onChange, open: always = false, quizDone, ar
             </div>
           )}
           <p style={{ ...small, margin: '8px 0 0' }}>{busy && !queue.length ? S.wait : S.only}{h.files.length > 0 && ` (${sizeText(h.files.reduce((n, f) => n + f.size, 0))})`}</p>
+          <LinkAdder links={links} typed={typed} disabled={busy} ar={ar} onLinks={(l) => type({ links: l })} onTyped={(t) => { setTyped(t); setProblem(''); }} />
         </>
       )}
-      {writes && (
-        <>
-          <textarea dir="auto" aria-label={lesson ? S.textMore : S.text} value={text} maxLength={3000} rows={lesson ? 3 : 7} onChange={(e) => type({ text: e.target.value })} placeholder={lesson ? S.textMore : S.text} style={field} />
-          {text.length > 2700 && <span style={small}>{3000 - text.length} {S.letters}</span>}
-        </>
-      )}
+      {lesson && writing}
       <input dir="auto" aria-label={S.note} value={note} maxLength={500} onChange={(e) => type({ note: e.target.value })} placeholder={S.note} style={field} />
       {wrong}
       <div style={{ ...row, marginTop: '12px' }}>

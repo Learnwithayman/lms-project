@@ -20,7 +20,7 @@ const page = async () => {
     const child = f.child && (u?.children || []).find((c) => String(c._id) === String(f.child));
     const p = forPage(f);
     const video = f.purpose === 'recording'; // 🎥 step 12e: watched from the class history ("Keep" is there too)
-    return { id: p.id, type: p.type, size: p.size, open: video ? '' : p.open, video, at: f.createdAt, who: video ? 'Recording' : `${u?.name || '(account deleted)'}${child ? ` (${child.name})` : ''}`, what: video ? f.name : h ? HW.whatText(h) : f.purpose === 'homework' ? 'Homework' : 'Material taken off' };
+    return { id: p.id, type: p.type, size: p.size, open: video ? '' : p.open, video, at: f.createdAt, who: video ? 'Recording' : `${u?.name || '(account deleted)'}${child ? ` (${child.name})` : ''}`, what: video ? f.name : h ? HW.whatText(h) : f.purpose === 'homework' ? 'Homework' : f.purpose === 'message' ? 'Student\'s work or message' : 'Material taken off' };
   };
   return {
     auto: await C.isAuto(), days: C.DAYS,
@@ -47,7 +47,7 @@ const run = asyncHandler(async (req, res) => {
 
 // PUT /api/file-cleanup/keep/:id { on } (a homework file)
 const keep = asyncHandler(async (req, res) => {
-  const f = C.isId(req.params.id) ? await StoredFile.findOneAndUpdate({ _id: req.params.id, purpose: 'homework', deletedAt: null }, { keep: req.body?.on === true }) : null;
+  const f = C.isId(req.params.id) ? await StoredFile.findOneAndUpdate({ _id: req.params.id, purpose: { $in: ['homework', 'message'] }, deletedAt: null }, { keep: req.body?.on === true }) : null;
   if (!f) refuse(res, 404, 'File not found.');
   res.json(await page());
 });

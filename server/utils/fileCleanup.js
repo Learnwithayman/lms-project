@@ -59,6 +59,14 @@ const due = async (now = new Date()) => {
   const owner = new Map(homework.flatMap((h) => h.work.files.map((f) => [id(f), h])));
   const out = files.filter((f) => !f.keep && !samples.has(id(f._id))).map((file) => ({ file, homework: owner.get(id(file._id)) || null }))
     .filter(({ file, homework: h }) => (h ? ['done', 'closed'].includes(h.status) && lastCheck(h)?.at < old : file.createdAt < old));
+  // 📎 2 Jan 2027: files of messages, questions and free work: 90 days after the teacher has seen it; one that was never sent: 2 days
+  const sent = await StoredFile.find({ purpose: 'message', deletedAt: null, keep: false }).lean();
+  const asked = sent.length ? await require('../models/HomeworkQuestion').find({ files: { $in: sent.map((f) => f._id) } }, 'files open answeredAt').lean() : [];
+  const question = new Map(asked.flatMap((q) => q.files.map((f) => [id(f), q])));
+  for (const file of sent) {
+    const q = question.get(id(file._id));
+    if (q ? !q.open && q.answeredAt < old : file.createdAt < new Date(now.getTime() - 2 * DAY)) out.push({ file, homework: null });
+  }
   // 📚 Step 7: taken out of the library / an extra taken off, when Google did not answer
   const marked = await StoredFile.find({ purpose: { $in: ['library', 'extra'] }, deletedAt: null, deleteAfter: { $lte: now } }).lean();
   for (const file of marked) {
@@ -71,7 +79,7 @@ const due = async (now = new Date()) => {
 
 // 👋 The files of one student: homework photos, and the extras nobody else has
 const ofStudent = async (studentId) => {
-  const files = await homeworkFiles({ account: studentId });
+  const files = [...(await homeworkFiles({ account: studentId })), ...(await StoredFile.find({ account: studentId, purpose: 'message', deletedAt: null }).lean())];
   const extras = await GivenMaterial.find({ student: studentId, source: 'extra', file: { $ne: null }, removedAt: null }, 'file').lean();
   for (const fileId of new Set(extras.map((e) => id(e.file)))) {
     if (await GivenMaterial.exists({ file: fileId, student: { $ne: studentId }, removedAt: null }) || await LibraryItem.exists({ file: fileId })) continue;
@@ -87,7 +95,7 @@ const quiet = async (now = new Date()) => {
   const User = require('../models/User');
   const ClassSession = require('../models/ClassSession');
   const old = new Date(now.getTime() - DAYS * DAY);
-  const ids = [...new Set([...(await StoredFile.distinct('account', { purpose: 'homework', deletedAt: null })), ...(await GivenMaterial.distinct('student', { source: 'extra', file: { $ne: null }, removedAt: null }))].map(id))];
+  const ids = [...new Set([...(await StoredFile.distinct('account', { purpose: { $in: ['homework', 'message'] }, deletedAt: null })), ...(await GivenMaterial.distinct('student', { source: 'extra', file: { $ne: null }, removedAt: null }))].map(id))];
   const out = [];
   for (const one of ids) {
     const s = await ClassSession.findOne({ $or: [{ student: one }, { 'attendance.student': one }], status: 'completed' }, 'startTime').sort({ startTime: -1 }).lean();

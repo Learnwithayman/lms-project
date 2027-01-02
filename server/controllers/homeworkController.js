@@ -26,7 +26,7 @@ const forStudent = (h, files = [], quizDone = undefined) => ({
   teacherName: h.teacherName, at: h.createdAt, lesson: h.sentLesson ? String(h.sentLesson) : '',
   checked: lastCheck(h) && h.status !== 'handedIn' ? { result: lastCheck(h).result, comment: lastCheck(h).comment, at: lastCheck(h).at } : null, // ✅ step 6
   handedAt: h.status === 'handedIn' ? h.handedAt : null, practicedAt: h.practicedAt || null, quizDone,
-  text: h.work?.text || '', toTeacher: h.work?.note || '',
+  text: h.work?.text || '', toTeacher: h.work?.note || '', links: h.work?.links || [],
   files: (h.work?.files || []).map((id) => files.find((f) => String(f._id) === String(id))).filter(Boolean).map((f) => { const p = Files.forPage(f); return { id: p.id, type: p.type, size: p.size, open: p.open }; })
 });
 const filesOf = (list) => StoredFile.find({ _id: { $in: list.flatMap((h) => h.work?.files || []) }, deletedAt: null }).lean();
@@ -176,11 +176,9 @@ const stillOpen = async (req, res, next) => {
   if (!OPEN.includes(req.homework.status)) refuse(res, 400, 'Your teacher has already gone over this homework.');
   next();
 };
-const takesFiles = (h) => ['file', 'lesson'].includes(h.handIn);
 
-// Before the file itself is read: may this homework get one more?
+// Before the file itself is read: may this homework get one more? (📎 2 Jan 2027, Ayman: every kind of homework takes files and links)
 const mayAddFile = async (req, res, next) => {
-  if (!takesFiles(req.homework)) refuse(res, 400, 'This homework is not handed in with a photo.');
   if (req.homework.work.files.length >= HW.MAX_FILES) refuse(res, 400, `Up to ${HW.MAX_FILES} photos or files for one homework.`);
   next();
 };
@@ -206,24 +204,27 @@ const removeFile = asyncHandler(async (req, res) => {
   if (!file) refuse(res, 404, 'File not found.');
   await Files.binFile(res, file);
   h.work.files.pull(file._id);
-  if (h.handIn === 'file' && !h.work.files.length) { h.status = 'todo'; h.handedAt = null; }
+  if (h.handIn !== 'lesson' && !h.work.files.length && !h.work.links.length && !h.work.text) { h.status = 'todo'; h.handedAt = null; }
   await h.save();
   await answer(res, h._id);
 });
 
-// PUT /api/homework/:id/hand-in { text, note } → handed in (again = changed)
+// PUT /api/homework/:id/hand-in { text, note, links } → handed in (again = changed). No links in the body = they stay as they are
 const handIn = asyncHandler(async (req, res) => {
   const h = req.homework;
   const words = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-  if (h.handIn === 'class') refuse(res, 400, 'This homework is said in class. There is nothing to send.');
-  if (h.handIn === 'file' && !h.work.files.length) refuse(res, 400, 'Please add a photo or a file first.');
-  const text = h.handIn === 'file' ? '' : words(req.body?.text, MAX_TEXT);
-  if (h.handIn === 'writing' && !text) refuse(res, 400, 'Please write your homework first.');
+  let links = [...h.work.links];
+  if (req.body?.links !== undefined) { try { links = require('../utils/materials').cleanLinks(req.body.links, HW.MAX_LINKS); } catch (err) { refuse(res, 400, err.message); } }
+  const text = ['file', 'class'].includes(h.handIn) ? '' : words(req.body?.text, MAX_TEXT);
+  const nothing = !h.work.files.length && !links.length && !text;
+  if (nothing && h.handIn === 'class') refuse(res, 400, 'This homework is said in class. To send something too, add a photo, a file or a link first.');
+  if (nothing && h.handIn === 'file') refuse(res, 400, 'Please add a photo, a file or a link first.');
+  if (nothing && h.handIn === 'writing') refuse(res, 400, 'Please write your homework first, or add a photo of it.');
   if (h.handIn === 'lesson') {
     const lesson = await SentLesson.findById(h.sentLesson, 'quizTotal tries kids').lean();
     if (lesson && !SL.quizDoneBy(lesson, h.child)) refuse(res, 400, 'Please do the quiz of this lesson first.');
   }
-  const put = await Homework.updateOne({ _id: h._id, status: { $in: OPEN } }, { 'work.text': text, 'work.note': words(req.body?.note, MAX_NOTE), status: 'handedIn', handedAt: new Date() });
+  const put = await Homework.updateOne({ _id: h._id, status: { $in: OPEN } }, { 'work.text': text, 'work.links': links, 'work.note': words(req.body?.note, MAX_NOTE), status: 'handedIn', handedAt: new Date() });
   if (!put.matchedCount) refuse(res, 400, 'Your teacher has already gone over this homework.'); // in this very moment
   await answer(res, h._id);
 });
@@ -266,7 +267,7 @@ const cardRows = async (rows, now, teacher) => {
     return {
       id: String(h._id), item: String(h.item), who: childName(h, now), what: HW.whatText(h), partLabel: label[h.part] || '', handIn: h.handIn, given: h.createdAt,
       handedAt: h.status === 'handedIn' ? h.handedAt : null, practicedAt: h.practicedAt || null, quizDone: l ? SL.quizDoneBy(l, h.child) : undefined,
-      hasWork: !!(h.work?.files?.length || h.work?.text || h.work?.note), checked: mineNow ? { result: mineNow.result, comment: mineNow.comment, shown: mineNow.shown === true } : null
+      hasWork: !!(h.work?.files?.length || h.work?.links?.length || h.work?.text || h.work?.note), checked: mineNow ? { result: mineNow.result, comment: mineNow.comment, shown: mineNow.shown === true } : null
     };
   });
 };
@@ -287,7 +288,7 @@ const classHomework = asyncHandler(async (req, res, next) => {
 const seeWork = asyncHandler(async (req, res) => {
   const h = req.homework.toObject();
   const s = forStudent(h, await filesOf([h]));
-  res.json({ work: { id: s.id, who: childName(h, req.now), what: s.what, note: s.note, handedAt: s.handedAt, text: s.text, toTeacher: s.toTeacher, files: s.files, keep: req.homework.work.files.length > 0 && !(await StoredFile.exists({ _id: { $in: req.homework.work.files }, deletedAt: null, keep: false })) } });
+  res.json({ work: { id: s.id, who: childName(h, req.now), what: s.what, note: s.note, handedAt: s.handedAt, text: s.text, toTeacher: s.toTeacher, files: s.files, links: s.links, keep: req.homework.work.files.length > 0 && !(await StoredFile.exists({ _id: { $in: req.homework.work.files }, deletedAt: null, keep: false })) } });
 });
 
 // ⭐ PUT /api/homework/:id/keep { class, on } (step 11) → a special piece of work: its photos are not deleted after 90 days

@@ -18,6 +18,9 @@ router.put('/questions/:id', teacher, C.answer);
 router.post('/homework/:id/question', protect, freshOnly, C.ask);
 router.post('/messages', protect, freshOnly, C.write); // ✏️ "Write to your teacher"
 router.delete('/questions/:id', protect, freshOnly, C.takeBack);
+router.post('/work', protect, freshOnly, C.sendWork); // 📎 "Attach my work"
+router.post('/attach', protect, allowRoles('student'), freshOnly, C.mayAttach, express.raw({ type: () => true, limit: `${MAX_MB}mb` }), C.attach); // after the checks
+router.delete('/attach/:id', protect, freshOnly, C.detach);
 
 router.get('/all', protect, allowRoles('admin'), C.all);
 router.delete('/all/:id', protect, allowRoles('admin'), C.adminRemove);

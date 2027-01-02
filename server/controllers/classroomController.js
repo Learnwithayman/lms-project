@@ -85,40 +85,94 @@ const takeOff = async (a) => {
 };
 const removeAnnouncement = asyncHandler(async (req, res) => { await takeOff(req.announcement); await list(req, res); });
 
-// ❓ THE STUDENT. POST /api/classroom/homework/:id/question { text }
+// 📎 2 Jan 2027 (Ayman): the student ATTACHES photos, PDFs and links to a message, a question, or free work. A file is saved the
+// moment it is chosen (POST /attach, the file is the body); it goes to the teacher only with "Send".
+const StoredFile = require('../models/StoredFile');
+const mayAttach = asyncHandler(async (req, res, next) => {
+  const OP = require('../utils/ownPassword');
+  if (OP.mustChoose(req.user, await OP.settings())) refuse(res, 403, 'Please choose your own password first. Then you can send photos and files. Open the page again to choose it.');
+  if (await StoredFile.countDocuments({ account: req.user._id, purpose: 'message', createdAt: { $gte: new Date(Date.now() - 86400000) } }) >= P.MAX_UPLOADS) refuse(res, 400, 'That is a lot of files for one day. Please send the rest tomorrow.');
+  next();
+});
+const attach = asyncHandler(async (req, res) => {
+  const f = Files.forPage(await Files.saveUpload(req, res, { purpose: 'message' }));
+  res.status(201).json({ file: { id: f.id, type: f.type, size: f.size, open: f.open } });
+});
+const unsent = async (req, ids) => {
+  const mine = await StoredFile.find({ _id: { $in: ids }, account: req.user._id, purpose: 'message', deletedAt: null });
+  const used = await HomeworkQuestion.find({ files: { $in: ids } }, 'files').lean();
+  return mine.filter((f) => !used.some((q) => q.files.some((x) => String(x) === String(f._id))));
+};
+// DELETE /api/classroom/attach/:id → only one that is not sent yet
+const detach = asyncHandler(async (req, res) => {
+  const [file] = isId(req.params.id) ? await unsent(req, [req.params.id]) : [];
+  if (!file) refuse(res, 404, 'File not found.');
+  await Files.binFile(res, file);
+  res.json({ removed: true });
+});
+// { files: [ids], links } of a message → only their own files, each in one message only
+const attached = async (req, res) => {
+  const raw = Array.isArray(req.body?.files) ? [...new Set(req.body.files.map(String))] : [];
+  if (raw.length > HW.MAX_FILES) refuse(res, 400, `Up to ${HW.MAX_FILES} photos or files.`);
+  if (raw.some((x) => !/^[a-f0-9]{24}$/i.test(x)) || (await unsent(req, raw)).length !== raw.length) refuse(res, 400, 'One file is no longer here. Please take it off and add it again.');
+  try { return { files: raw, links: M.cleanLinks(req.body?.links, HW.MAX_LINKS) }; } catch (err) { return refuse(res, 400, err.message); }
+};
+const sentBack = async (res, q) => { res.status(201).json({ question: (await P.questionsFor([q]))[0] }); };
+
+// ❓ THE STUDENT. POST /api/classroom/homework/:id/question { text, files, links }
 const ask = asyncHandler(async (req, res) => {
   const h = isId(req.params.id) ? await Homework.findOne({ _id: req.params.id, student: req.user._id }).lean() : null;
   if (!h) refuse(res, 404, 'Homework not found.');
   if (!['todo', 'handedIn'].includes(h.status)) refuse(res, 400, 'Your teacher has already gone over this homework.');
   const text = words(req.body?.text, P.MAX_QUESTION);
   if (!text) refuse(res, 400, 'Write your question first.');
+  const more = await attached(req, res);
   const no = 'Your question is already with your teacher. You can ask a new one after the answer.';
   if (await HomeworkQuestion.exists({ homework: h._id, open: true })) refuse(res, 400, no);
-  const q = await HomeworkQuestion.create({ homework: h._id, what: HW.whatText(h), part: h.part, student: h.student, child: h.child, group: h.group, teacher: h.teacher, text })
+  const q = await HomeworkQuestion.create({ homework: h._id, what: HW.whatText(h), part: h.part, student: h.student, child: h.child, group: h.group, teacher: h.teacher, text, ...more })
     .catch((err) => (err.code === 11000 ? refuse(res, 400, no) : Promise.reject(err))); // two taps at the same moment
-  res.status(201).json({ question: P.questionFor(q) });
+  await sentBack(res, q);
 });
-// ✏️ POST /api/classroom/messages { to, child, text } → "Write to your teacher": one waiting message for each subject
-const write = asyncHandler(async (req, res) => {
+// Whom it goes to, and for which child
+const addressed = async (req, res) => {
   const to = (await P.writeTo(req.user._id)).find((x) => x.to === req.body?.to);
   if (!to) refuse(res, 400, 'Choose the subject.');
   const children = HW.activeChildren(await User.findById(req.user._id, 'children').lean());
   const child = children.find((c) => c.id === String(req.body.child || '')) || null;
   if (children.length && !child) refuse(res, 400, 'Choose the child first.');
+  return { to, key: { student: req.user._id, child: child ? child.id : null, group: to.group, part: to.part } };
+};
+// ✏️ POST /api/classroom/messages { to, child, text, files, links } → "Write to your teacher": one waiting message for each subject
+const write = asyncHandler(async (req, res) => {
+  const { to, key: where } = await addressed(req, res);
+  const key = { ...where, post: true };
   const text = words(req.body.text, P.MAX_QUESTION);
-  if (!text) refuse(res, 400, 'Write your message first.');
-  const key = { student: req.user._id, child: child ? child.id : null, group: to.group, part: to.part, post: true };
+  const more = await attached(req, res);
+  if (!text && !more.files.length && !more.links.length) refuse(res, 400, 'Write your message first.');
   const no = `Your last message about ${to.label} is still waiting. You can write a new one after your teacher reads it.`;
   if (await HomeworkQuestion.exists({ ...key, open: true })) refuse(res, 400, no);
   const _id = new mongoose.Types.ObjectId();
-  const q = await HomeworkQuestion.create({ ...key, _id, homework: _id, what: `Message about ${to.label}`, teacher: to.teacher, text })
+  const q = await HomeworkQuestion.create({ ...key, _id, homework: _id, what: `Message about ${to.label}`, teacher: to.teacher, text, ...more })
     .catch((err) => (err.code === 11000 ? refuse(res, 400, no) : Promise.reject(err)));
-  res.status(201).json({ question: P.questionFor(q) });
+  await sentBack(res, q);
+});
+// 📎 POST /api/classroom/work { to, child, work: classwork | writing, text, files, links } → "Attach my work", with or without a homework
+const sendWork = asyncHandler(async (req, res) => {
+  const work = req.body?.work;
+  if (!['classwork', 'writing'].includes(work)) refuse(res, 400, 'Choose Classwork or Writing.');
+  const { to, key } = await addressed(req, res);
+  const text = words(req.body.text, P.MAX_WORK_TEXT);
+  const more = await attached(req, res);
+  if (!text && !more.files.length && !more.links.length) refuse(res, 400, 'Add a photo, a file or a link first, or write something.');
+  if (await HomeworkQuestion.countDocuments({ ...key, work: { $in: ['classwork', 'writing'] }, open: true }) >= P.MAX_WORK) refuse(res, 400, `${P.MAX_WORK} pieces of work about ${to.label} are still waiting. You can send more after your teacher sees them.`);
+  const _id = new mongoose.Types.ObjectId();
+  await sentBack(res, await HomeworkQuestion.create({ ...key, _id, homework: _id, work, what: `${work === 'writing' ? 'Writing' : 'Classwork'}: ${to.label}`, teacher: to.teacher, text, ...more }));
 });
 // DELETE /api/classroom/questions/:id → taken back, only while it waits
 const takeBack = asyncHandler(async (req, res) => {
-  const out = isId(req.params.id) ? await HomeworkQuestion.deleteOne({ _id: req.params.id, student: req.user._id, open: true }) : { deletedCount: 0 };
-  if (!out.deletedCount) refuse(res, 400, 'Your teacher has already answered. Open the page again to see it.');
+  const q = isId(req.params.id) ? await HomeworkQuestion.findOneAndDelete({ _id: req.params.id, student: req.user._id, open: true }).lean() : null;
+  if (!q) refuse(res, 400, 'Your teacher has already answered. Open the page again to see it.');
+  for (const f of q.files || []) await M.dropFile(f);
   res.json({ removed: true });
 });
 
@@ -129,26 +183,31 @@ const cardQuestions = asyncHandler(async (req, res) => {
     const c = q.child && (u.children || []).find((x) => String(x._id) === String(q.child));
     return c ? c.name : req.now.group ? u.name : '';
   };
-  res.json({ questions: (await P.waiting(req.now, req.user)).map((q) => ({ ...P.questionFor(q), who: name(q) })) });
+  const rows = await P.waiting(req.now, req.user);
+  res.json({ questions: (await P.questionsFor(rows)).map((q, i) => ({ ...q, who: name(rows[i]) })) });
 });
-// PUT /api/classroom/questions/:id { class | student | group, inClass | answer | read (a message only) | undo }
+// PUT /api/classroom/questions/:id { class | student | group, inClass | answer | read (a message or free work) | undo | keep: true / false (⭐ its files stay after the 90 days) }
 const answer = asyncHandler(async (req, res) => {
   const q = isId(req.params.id) ? await HomeworkQuestion.findById(req.params.id) : null;
   if (!q || !P.mayAnswer(q, req.now, req.user)) refuse(res, 404, 'This question is no longer here. Please open the page again.');
+  if (typeof req.body.keep === 'boolean') {
+    await StoredFile.updateMany({ _id: { $in: q.files }, deletedAt: null }, { keep: req.body.keep });
+    return res.json({ question: (await P.questionsFor([q]))[0] });
+  }
   if (req.body.undo === true) {
     if (q.open || String(q.answeredBy) !== String(req.user._id)) refuse(res, 400, 'There is nothing to undo.');
     const same = q.post ? { post: true, student: q.student, child: q.child, group: q.group, part: q.part } : { homework: q.homework };
-    if (await HomeworkQuestion.exists({ ...same, open: true })) refuse(res, 400, 'The student has already written a new one.');
+    if (!q.work && await HomeworkQuestion.exists({ ...same, open: true })) refuse(res, 400, 'The student has already written a new one.');
     Object.assign(q, { open: true, answer: '', read: false, answeredAt: null, answeredBy: null, answeredName: '' });
   } else {
     if (!q.open && String(q.answeredBy) !== String(req.user._id)) refuse(res, 400, 'Another teacher has already answered.');
-    const read = q.post && req.body.read === true;
+    const read = (q.post || !!q.work) && req.body.read === true;
     const text = read || req.body.inClass === true ? '' : words(req.body.answer, P.MAX_TEXT);
     if (!read && req.body.inClass !== true && !text) refuse(res, 400, 'Write the answer first, or tap "Answered in class".');
     Object.assign(q, { open: false, answer: text, read, answeredAt: new Date(), answeredBy: req.user._id, answeredName: req.user.name || '' });
   }
   await q.save();
-  res.json({ question: P.questionFor(q) });
+  return res.json({ question: (await P.questionsFor([q]))[0] });
 });
 
 // 🗂️ THE ADMIN: the newest announcements and questions of everybody
@@ -156,9 +215,10 @@ const all = asyncHandler(async (req, res) => {
   const a = await Announcement.find({ removedAt: null }).sort({ at: -1 }).limit(50).populate('student', 'name').populate('group', 'name').lean();
   const q = await HomeworkQuestion.find({}).sort({ at: -1 }).limit(50).populate('student', 'name').populate('teacher', 'name').lean();
   const shown = await P.announcementsFor(a);
+  const asked = await P.questionsFor(q);
   res.json({
     announcements: shown.map((x, i) => ({ ...x, to: a[i].student?.name || a[i].group?.name || '' })),
-    questions: q.map((x) => ({ ...P.questionFor({ ...x, student: x.student?._id }), from: x.student?.name || '', teacherName: x.teacher?.name || '' }))
+    questions: q.map((x, i) => ({ ...asked[i], student: String(x.student?._id || ''), from: x.student?.name || '', teacherName: x.teacher?.name || '' }))
   });
 });
 const adminRemove = asyncHandler(async (req, res) => {
@@ -168,4 +228,4 @@ const adminRemove = asyncHandler(async (req, res) => {
   res.json({ removed: true });
 });
 
-module.exports = { mayTeach, announce, ownAnnouncement, changeAnnouncement, announcementFile, removeAnnouncement, ask, write, takeBack, cardQuestions, answer, all, adminRemove };
+module.exports = { mayTeach, announce, ownAnnouncement, changeAnnouncement, announcementFile, removeAnnouncement, mayAttach, attach, detach, sendWork, ask, write, takeBack, cardQuestions, answer, all, adminRemove };
