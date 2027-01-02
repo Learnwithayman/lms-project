@@ -186,6 +186,25 @@ const approveReport = asyncHandler(async (req, res) => {
     throw new Error('Report not found');
   }
 
+  // ✏️ Row 63 (2 Jan 2027): "Edit & Approve" = the admin's note (it was sent but never saved) + on a report, the marks
+  const SUBJECT_NAMES = { quran: 'Quran', arabic: 'Arabic', islamicStudies: 'Islamic Studies' };
+  const newScores = {};
+  if (req.body.scores && typeof req.body.scores === 'object' && report.isFinalized) {
+    for (const key of Object.keys(SUBJECT_NAMES)) {
+      const v = req.body.scores[key];
+      if (v === undefined || v === null || v === '' || !report[key]?.enrolled) continue;
+      const n = Number(v);
+      const max = Number(report[key].maxPossible) || 0;
+      if (!Number.isFinite(n) || n < 0 || n > max || !Number.isInteger(n * 2)) {
+        return res.status(400).json({ message: `The ${SUBJECT_NAMES[key]} mark must be from 0 to ${max} (halves like 2.5 are fine).` }); // nothing saved
+      }
+      newScores[key] = n;
+    }
+  }
+  Object.entries(newScores).forEach(([key, n]) => { report[key].score = n; });
+  if (Object.keys(newScores).length) report.totalScore = (report.quran?.score || 0) + (report.arabic?.score || 0) + (report.islamicStudies?.score || 0);
+  if (typeof req.body.editedNote === 'string') report.teacherNote = req.body.editedNote.trim();
+
   report.approvalStatus = 'approved';
 
   // 👥 Step 5: "Approve and wait for {name}" → approved, but the student message waits for the other teacher

@@ -1013,6 +1013,22 @@ function Dashboard() {
     return hit ? classroomOfClass(hit) : '';
   })();
 
+  // 🏫 Row 62 (2 Jan 2027): after the launch, the student's LWA Classroom instead (the same page as the card's 🏫 button).
+  // From the card the form was opened from, else this student's class on the dashboard; none found → the list of my students.
+  const lwaPathOf = (c) => {
+    if (!c) return '';
+    if (c.groupId) return `/classroom?group=${encodeURIComponent(c.groupId)}`;
+    return c.studyParts?.studentId ? `/classroom?student=${encodeURIComponent(c.studyParts.studentId)}` : ''; // any day (?class= works only at class time)
+  };
+  const planLwaPath = (() => {
+    if (lwaPathOf(planClass)) return lwaPathOf(planClass);
+    const who = String(planStudentIdentifier || '').toLowerCase().trim();
+    if (!who) return '';
+    const hit = (classes || []).find((c) => lwaPathOf(c) && [c.studentGroupName, c.studyParts?.studentName, c.title, c.studentGroupId]
+      .some((v) => { const s = String(v || '').toLowerCase().trim(); return s && (s === who || s.includes(who) || who.includes(s)); }));
+    return hit ? lwaPathOf(hit) : '';
+  })();
+
   // 📋 26 Nov: "Open" on the red panel / missing list → that student's plan or report form, on the right month
   const openDutyFor = (studentName, kind, monthKey, monthLabel) => {
     openAsReportRef.current = kind === 'report';
@@ -1862,6 +1878,11 @@ function Dashboard() {
             {!fresh.launched && <button type="button" onClick={() => window.open(planClassroomLink || 'https://classroom.google.com', '_blank', 'noopener,noreferrer')}
               style={{ width: '100%', backgroundColor: '#fdcb6e', color: '#2d3436', border: 'none', padding: '10px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', marginBottom: '16px' }}>
               📚 Open Google Classroom{planClassroomLink ? '' : ' (no link saved for this student)'}
+            </button>}
+            {/* 🏫 Row 62: after the launch, the student's LWA Classroom (new tab: the form stays open) */}
+            {fresh.launched && <button type="button" onClick={() => window.open(planLwaPath || '/classrooms', '_blank', 'noopener,noreferrer')}
+              style={{ width: '100%', backgroundColor: '#1A4D2E', color: 'white', border: 'none', padding: '10px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', marginBottom: '16px' }}>
+              🏫 Open LWA Classroom{planLwaPath ? '' : ' (my students list)'}
             </button>}
             
             <form onSubmit={handleSavePlan} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>

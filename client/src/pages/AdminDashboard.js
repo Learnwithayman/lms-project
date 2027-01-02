@@ -33,6 +33,7 @@ function AdminDashboard() {
   // Edit & Approve Modal State
   const [isEditApproveModalOpen, setIsEditApproveModalOpen] = useState(false);
   const [editedNote, setEditedNote] = useState('');
+  const [editedScores, setEditedScores] = useState({}); // ✏️ Row 63: { quran, arabic, islamicStudies } on a report
 
   // Legacy PDF Vault States
   const [studentsList, setStudentsList] = useState([]);
@@ -376,6 +377,7 @@ function AdminDashboard() {
   };
 
   const handleApproveReport = async (studentId, monthYear, customNote = null, opts = {}) => {
+    // ✏️ Row 63: opts.scores = the marks the admin typed (report only)
     const confirmText = opts.mode === 'wait'
       ? `Approve now, and send the student message after ${(opts.waitingFor || []).join(', ')} saves their part and you approve it?`
       : 'Approve this report exactly as the teacher wrote it?';
@@ -390,7 +392,7 @@ function AdminDashboard() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}` 
         },
-        body: JSON.stringify({ studentId, monthYear, editedNote: customNote, mode: opts.mode, waitingFor: opts.waitingFor }) 
+        body: JSON.stringify({ studentId, monthYear, editedNote: customNote, mode: opts.mode, waitingFor: opts.waitingFor, scores: opts.scores }) 
       });
       if (response.ok) {
         const result = await response.json().catch(() => ({}));
@@ -400,7 +402,8 @@ function AdminDashboard() {
         // Refresh tracker if open
         if (trackData.summary) fetchTrackingData();
       } else {
-        alert('❌ Failed to approve report.');
+        const why = await response.json().catch(() => ({})); // ✏️ Row 63: e.g. a mark above the maximum
+        alert(`❌ Failed to approve report.${why.message ? `\n\n${why.message}` : ''}`);
       }
     } catch (error) {
       console.error('Error approving report:', error);
@@ -903,6 +906,7 @@ function AdminDashboard() {
                       onClick={() => { 
                         setSelectedReport(report); 
                         setEditedNote(report.teacherNote || ''); 
+                        setEditedScores(Object.fromEntries(['quran', 'arabic', 'islamicStudies'].filter((k) => report[k]?.enrolled).map((k) => [k, report[k]?.score ?? '']))); // ✏️ Row 63
                         setIsEditApproveModalOpen(true); 
                       }}
                       style={{ backgroundColor: '#f39c12', color: 'white', border: 'none', padding: '8px 15px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>
@@ -1472,8 +1476,20 @@ function AdminDashboard() {
       {isEditApproveModalOpen && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
           <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '15px', width: '500px', color: '#2d3436' }}>
-            <h2 style={{ margin: '0 0 10px 0', color: '#f39c12' }}>✏️ Edit General Feedback</h2>
-            <p style={{ margin: '0 0 20px 0', color: '#636e72', fontSize: '14px' }}>Edit the teacher's note before publishing it to {selectedReport?.studentName}'s parent.</p>
+            <h2 style={{ margin: '0 0 10px 0', color: '#f39c12' }}>✏️ {selectedReport?.isFinalized ? 'Edit the marks and the feedback' : 'Edit General Feedback'}</h2>
+            <p style={{ margin: '0 0 20px 0', color: '#636e72', fontSize: '14px' }}>Edit the teacher's {selectedReport?.isFinalized ? 'marks and note' : 'note'} before publishing {selectedReport?.isFinalized ? 'them' : 'it'} to {selectedReport?.studentName}'s parent.</p>
+            {/* ✏️ Row 63 (2 Jan 2027): on a report, the admin can change each subject's mark; the total adds up by itself */}
+            {selectedReport?.isFinalized && Object.keys(editedScores).length > 0 && (
+              <div style={{ marginBottom: '15px', padding: '12px', backgroundColor: '#fff8e6', border: '1px solid #f6d58e', borderRadius: '8px' }}>
+                {Object.keys(editedScores).map((k) => (
+                  <label key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '8px', fontWeight: 'bold' }}>
+                    {{ quran: '📖 Quran', arabic: '✍️ Arabic', islamicStudies: '🕌 Islamic Studies' }[k]}
+                    <span><input type="number" step="0.5" min="0" max={selectedReport[k]?.maxPossible} value={editedScores[k]} onChange={(e) => setEditedScores((s) => ({ ...s, [k]: e.target.value }))} style={{ width: '80px', padding: '6px', borderRadius: '6px', border: '1px solid #b2bec3' }} /> / {selectedReport[k]?.maxPossible}</span>
+                  </label>
+                ))}
+                <div style={{ textAlign: 'right', fontWeight: 'bold', color: '#2d3436' }}>Total: {Object.values(editedScores).reduce((a, v) => a + (Number(v) || 0), 0)} / 10</div>
+              </div>
+            )}
             
             <textarea 
               value={editedNote} 
@@ -1484,7 +1500,7 @@ function AdminDashboard() {
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '20px' }}>
               <button type="button" onClick={() => setIsEditApproveModalOpen(false)} disabled={isSubmittingReport} style={{ padding: '10px 15px', cursor: 'pointer', border: '1px solid #b2bec3', borderRadius: '6px', backgroundColor: 'transparent', fontWeight: 'bold', color: '#636e72' }}>Cancel</button>
               <button 
-                onClick={() => handleApproveReport(selectedReport.studentId, selectedReport.monthYear, editedNote)} 
+                onClick={() => handleApproveReport(selectedReport.studentId, selectedReport.monthYear, editedNote, selectedReport.isFinalized ? { scores: editedScores } : {})} 
                 disabled={isSubmittingReport} 
                 style={{ padding: '10px 15px', cursor: 'pointer', backgroundColor: '#2ecc71', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold' }}>
                 {isSubmittingReport ? 'Saving...' : '💾 Save & Approve'}
