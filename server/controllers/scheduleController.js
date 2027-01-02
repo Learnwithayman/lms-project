@@ -723,6 +723,9 @@ const getTeacherSchedule = async (req, res) => {
       }
     }
 
+    // ⚡ Row 61 (2 Jan 2027): ?light=1 = the cards at once, without the extras below; the page then asks again for them
+    if (req.query?.light === '1') return res.status(200).json(finalSchedule);
+
     // 📘 Item 19 A0 (13 Dec): each card's study parts + today's guess (a card without parts stays as before)
     try {
       await require('../utils/studyParts').attachToCards(finalSchedule, databaseUser, isTeacher);

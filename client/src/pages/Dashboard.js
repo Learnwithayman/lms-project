@@ -71,6 +71,8 @@ const FEEDBACK_TEMPLATES = {
 
 function Dashboard() {
   const [classes, setClasses] = useState([]);
+  const [loadingClasses, setLoadingClasses] = useState(true); // ⚡ Row 61: "Loading your schedule..." until the cards come
+  const classesCall = useRef(0); // ⚡ Row 61: only the newest load may change the cards
   const [todayParts, setTodayParts] = useState({}); // 📘 Item 19 A0: class id → the part(s) the teacher chose (else the guess)
   const [lessonPick, setLessonPick] = useState({}); // 📖 Item 19 B3: class id → { part: lesson number } chosen with "Choose another"
   const [lessonResults, setLessonResults] = useState({}); // 📖 Item 19 B3: End Class → { part: { result, next, passed } }
@@ -389,13 +391,29 @@ function Dashboard() {
     });
   };
 
+  // ⚡ Row 61 (2 Jan 2027): 1) the cards at once (light), 2) then the same cards with their extras (study parts, homework,
+  // lesson), put into the cards already shown. A card removed meanwhile (End Class) stays removed.
   const fetchClasses = async (token) => {
+    const call = ++classesCall.current;
+    let shown = false; // the quick cards are on the page
+    const config = { headers: { Authorization: `Bearer ${token}` } };
     try {
-      const config = { headers: { Authorization: `Bearer ${token}` } };
-      const res = await axios.get(`${API_URL}/api/schedule/google-calendar`, config);
+      const res = await axios.get(`${API_URL}/api/schedule/google-calendar`, { ...config, params: { light: 1 } });
+      if (call !== classesCall.current) return;
       setClasses(res.data);
+      shown = true;
     } catch (error) {
       console.error("Error fetching classes:", error);
+    } finally {
+      if (call === classesCall.current) setLoadingClasses(false);
+    }
+    try {
+      const res = await axios.get(`${API_URL}/api/schedule/google-calendar`, config);
+      if (call !== classesCall.current || !Array.isArray(res.data)) return;
+      const full = Object.fromEntries(res.data.map((c) => [c.id, c]));
+      setClasses((prev) => (shown ? prev.map((c) => full[c.id] || c) : res.data));
+    } catch (error) {
+      console.error("Error fetching the class extras:", error);
     }
   };
 
@@ -1507,7 +1525,9 @@ function Dashboard() {
       </div>
       
       <div style={{ display: 'grid', gap: '20px', marginBottom: '40px' }}>
-        {classes.length === 0 ? (
+        {classes.length === 0 && loadingClasses ? (
+           <p style={{ fontStyle: 'italic', color: 'gray' }}>⏳ Loading your schedule...</p>
+        ) : classes.length === 0 ? (
            <p style={{ fontStyle: 'italic', color: 'gray' }}>No upcoming classes found on your calendar.</p>
         ) : (
           classes.filter(cls => cls.status !== 'completed').map((cls, idx) => {

@@ -68,6 +68,17 @@ const guessNext = (optionKeys, lastKeys) => {
 
 // 📘 Adds `studyParts: { options: [{ key, label, subject }], guess: [keys] }` to each class card.
 // Never throws: a card without parts simply has none (the card works as before).
+// ⚡ Row 61 (2 Jan 2027): a teacher with 62 cards waited about 38 s, because every card did its own database trips,
+// one card after another. Now the cards of the same student (or group) with the same teacher share ONE result
+// (the same student, parts and last class give the same answer), and several cards are prepared at the same time.
+const POOL = 6; // cards prepared at the same time
+const inPool = async (items, size, fn) => {
+  let next = 0;
+  const worker = async () => { while (next < items.length) { const item = items[next++]; await fn(item); } };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+};
+const once = (cache, key, make) => { if (!(key in cache)) cache[key] = make(); return cache[key]; }; // a shared promise per key
+
 const attachToCards = async (cards, viewer, isTeacher) => {
   const User = require('../models/User');
   const Group = require('../models/Group');
@@ -83,82 +94,93 @@ const attachToCards = async (cards, viewer, isTeacher) => {
   const teacherCache = {};
   const lessonCaches = {}; // 📖 Item 19 B3
   const homeworkCache = {}; // 🏠 Item 47 step 4
+  const extrasCache = {}; // ⚡ Row 61: one result per student (or group) + teacher
 
-  for (const cls of cards) {
+  // Everything a card gets, for one student (or group) with one teacher → { homework, studyParts, lessons, sentWork }
+  const extrasFor = async ({ student, group, partEntries, teacherId }) => {
+    const out = {};
+    // 🏠 Item 47 step 4: the homework form (only for students the new system is on for; nothing is added for the others)
+    if (isTeacher && (group || student)) {
+      try {
+        const homework = await require('./homework').cardInfo({ student, group }, homeworkCache);
+        if (homework) out.homework = homework;
+      } catch (homeworkErr) {
+        console.error('🏠 Homework: could not prepare a card:', homeworkErr.message);
+      }
+    }
+    if (!partEntries.length) return out;
+    const mine = partEntries.filter((e) => byKey[e.part] && (!e.teacher || !teacherId || String(e.teacher) === teacherId));
+    const options = ordered(mine.map((e) => e.part));
+    if (!options.length) return out;
+
+    // The last class of this teacher with this student (or group) that saved its parts
+    const q = { studyParts: { $exists: true, $ne: [] } };
+    if (group) q.group = group._id; else if (student) q.student = student._id;
+    if (teacherId) q.teacher = teacherId;
+    const last = (group || student) ? await ClassSession.findOne(q, 'studyParts startTime').sort({ startTime: -1 }).lean() : null;
+    out.studyParts = { options, guess: guessNext(options.map((p) => p.key), last?.studyParts) };
+    if (student) { out.studyParts.studentId = String(student._id); out.studyParts.studentName = student.name; } // 🎙️ Item 19 A: for the recitation counter
+    // 📖 Item 19 B3: the teacher's card gets today's lesson per part with a course (+ the group's catch-ups)
+    if (isTeacher && (group || student)) {
+      try {
+        const lessons = await require('./lessonPath').cardInfo({ options, student, group }, lessonCaches);
+        if (lessons.length) out.lessons = lessons;
+      } catch (lessonErr) {
+        console.error('📖 Lesson path: could not prepare a card:', lessonErr.message);
+      }
+      // 📤 Item 19 C (17 Dec): sent lessons that need the class: "Quiz not done" / "Answers to go over"
+      try {
+        const work = await require('./sentLessons').cardWork({ partKeys: options.map((p) => p.key), student, group });
+        if (work.length && out.homework) await require('./homework').markListed(work); // ✅ Item 47 step 6
+        if (work.length) out.sentWork = work;
+      } catch (workErr) {
+        console.error('📤 Sent lessons: could not prepare a card:', workErr.message);
+      }
+    }
+    return out;
+  };
+
+  await inPool(cards, POOL, async (cls) => {
     try {
       let partEntries = [];   // [{ part, teacher }]
       let student = null;
       let group = null;
       if (cls.groupId) {
-        if (!(cls.groupId in groupCache)) groupCache[cls.groupId] = await Group.findById(cls.groupId, 'studyParts teacher lessonPath catchUp members').lean(); // 📤 Item 19 C: + members
-        group = groupCache[cls.groupId];
+        group = await once(groupCache, cls.groupId, () => Group.findById(cls.groupId, 'studyParts teacher lessonPath catchUp members').lean()); // 📤 Item 19 C: + members
         partEntries = (group?.studyParts || []).map((k) => ({ part: k, teacher: null }));
       } else if (isTeacher) {
         const key = `${cls.studentGroupId}|${cls.studentGroupName}|${cls.title}`;
-        if (!(key in studentCache)) {
-          if (!allStudents) allStudents = await User.find({ role: 'student' });
-          studentCache[key] = await findClassStudent({ studentGroupId: cls.studentGroupId, studentGroupName: cls.studentGroupName, title: cls.title, students: allStudents });
-        }
-        student = studentCache[key];
+        student = await once(studentCache, key, async () => {
+          if (!allStudents) allStudents = User.find({ role: 'student' }).exec(); // one shared load (a promise, awaited by every card)
+          return findClassStudent({ studentGroupId: cls.studentGroupId, studentGroupName: cls.studentGroupName, title: cls.title, students: await allStudents });
+        });
         partEntries = student?.studyParts || [];
       } else {
         student = viewer;
         partEntries = viewer.studyParts || [];
       }
-      // 🏠 Item 47 step 4: the homework form (only for students the new system is on for; nothing is added for the others)
-      if (isTeacher && (group || student)) {
-        try {
-          const homework = await require('./homework').cardInfo({ student, group }, homeworkCache);
-          if (homework) cls.homework = homework;
-        } catch (homeworkErr) {
-          console.error('🏠 Homework: could not prepare a card:', homeworkErr.message);
-        }
-      }
-      if (!partEntries.length) continue;
 
       // Which teacher is on this card: the teacher viewing it, or (for a student) the assigned teacher whose codes match
       let teacherId = null;
       if (isTeacher) teacherId = String(viewer._id);
-      else if ((viewer.assignedTeachers || []).length) {
+      else if (partEntries.length && (viewer.assignedTeachers || []).length) {
         for (const tId of viewer.assignedTeachers) {
           const id = String(tId);
-          if (!(id in teacherCache)) teacherCache[id] = await User.findById(id, 'teacherGroupId whatsappGroupId legacyGroupIds').lean();
-          const t = teacherCache[id];
+          const t = await once(teacherCache, id, () => User.findById(id, 'teacherGroupId whatsappGroupId legacyGroupIds').lean());
           if (t && codesMatch(cls.teacherCodes || [], userGroupCodes(t, 'teacherGroupId'))) { teacherId = id; break; }
         }
       }
-      const mine = partEntries.filter((e) => byKey[e.part] && (!e.teacher || !teacherId || String(e.teacher) === teacherId));
-      const options = ordered(mine.map((e) => e.part));
-      if (!options.length) continue;
 
-      // The last class of this teacher with this student (or group) that saved its parts
-      const q = { studyParts: { $exists: true, $ne: [] } };
-      if (group) q.group = group._id; else if (student) q.student = student._id;
-      if (teacherId) q.teacher = teacherId;
-      const last = (group || student) ? await ClassSession.findOne(q, 'studyParts startTime').sort({ startTime: -1 }).lean() : null;
-      cls.studyParts = { options, guess: guessNext(options.map((p) => p.key), last?.studyParts) };
-      if (student) { cls.studyParts.studentId = String(student._id); cls.studyParts.studentName = student.name; } // 🎙️ Item 19 A: for the recitation counter
-      // 📖 Item 19 B3: the teacher's card gets today's lesson per part with a course (+ the group's catch-ups)
-      if (isTeacher && (group || student)) {
-        try {
-          const lessons = await require('./lessonPath').cardInfo({ options, student, group }, lessonCaches);
-          if (lessons.length) cls.lessons = lessons;
-        } catch (lessonErr) {
-          console.error('📖 Lesson path: could not prepare a card:', lessonErr.message);
-        }
-        // 📤 Item 19 C (17 Dec): sent lessons that need the class: "Quiz not done" / "Answers to go over"
-        try {
-          const work = await require('./sentLessons').cardWork({ partKeys: options.map((p) => p.key), student, group });
-          if (work.length && cls.homework) await require('./homework').markListed(work); // ✅ Item 47 step 6
-          if (work.length) cls.sentWork = work;
-        } catch (workErr) {
-          console.error('📤 Sent lessons: could not prepare a card:', workErr.message);
-        }
-      }
+      const who = group ? `g:${group._id}` : student ? `s:${student._id}` : `c:${cls.id}`;
+      const extras = await once(extrasCache, `${who}|${teacherId || ''}`, () => extrasFor({ student, group, partEntries, teacherId }));
+      if (extras.homework) cls.homework = extras.homework;
+      if (extras.studyParts) cls.studyParts = { ...extras.studyParts };
+      if (extras.lessons) cls.lessons = extras.lessons;
+      if (extras.sentWork) cls.sentWork = extras.sentWork;
     } catch (err) {
       console.error('📘 Study parts: could not prepare a card:', err.message); // never break the class list
     }
-  }
+  });
 };
 
 module.exports = { SUBJECTS, DEFAULT_PARTS, listParts, addPart, cleanPartKeys, guessNext, attachToCards };
